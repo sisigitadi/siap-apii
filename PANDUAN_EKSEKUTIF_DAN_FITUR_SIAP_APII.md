@@ -405,19 +405,120 @@ flowchart TD
 
 ---
 
-## 9\. KESIMPULAN & NILAI STRATEGIS BAGI YAYASAN APII
+## 9\. KERANGKA KERJA IMPLEMENTASI, INVESTASI BIAYA & HASIL KERJA (KAK & ROADMAP)
 
-Dengan mengadopsi sistem **SIAP APII v3.0.0**, Yayasan Apologet Islam Indonesia tidak hanya memodernisasi tata kelola kantornya, tetapi juga:
+Sebagai wujud tata kelola yang profesional, tertib administrasi, dan transparan bagi Dewan Pembina, Dewan Pengawas, dan para donatur, seluruh proses pengadaan dan pengembangan sistem SIAP APII dipayungi oleh **Kerangka Acuan Kerja (KAK) / *Terms of Reference* (TOR)** resmi.
 
-* 🏛️ **Menegakkan Wibawa Kelembagaan:** Persuratan resmi, KTA digital, dan SK kepengurusan tampil profesional setara lembaga negara.  
-* 🛡️ **Menjaga Kehormatan & Amanah Umat:** Kas keuangan transparan, dual-approval, 4 kantong fiqih kas, dan bebas dari fitnah pengelolaan dana.  
-* 🤝 **Mempererat Ukhuwah & Kelancaran Kerja:** Estafet WhatsApp pintar menghilangkan kebiasaan saling tunggu dan mempercepat eksekusi program dakwah.  
-* 🌍 **Mempersatukan Dakwah Sabang Sampai Merauke:** Seluruh DPW se-Indonesia terintegrasi dalam satu sistem komando nasional yang rapi dan terukur.
+Bagian ini menguraikan secara transparan mengenai model pengadaan infrastruktur, skema garansi dan pemeliharaan berkesinambungan, rincian komponen investasi biaya, jadwal implementasi 4 minggu, serta hasil kerja nyata (*deliverables*) yang diterima yayasan.
+
+### A. Model Pengadaan Infrastruktur Awal & Transparansi Aset (Pihak Ketiga)
+
+Pengembangan SIAP APII mengadopsi arsitektur awan nir-server (*serverless cloud*) yang efisien. Yayasan tidak perlu membeli komputer server fisik yang mahal, tidak perlu menyewa ruangan server ber-AC khusus, dan tidak perlu khawatir sistem mati saat listrik kantor padam. Seluruh infrastruktur menggunakan penyedia layanan awan kelas dunia dengan kepemilikan mutlak 100% milik Yayasan APII.
+
+1. **Domain Resmi Organisasi (`apologetislamindonesia.org`):**  
+   - Menggunakan ekstensi internasional **`*.org`** (organisasi nirlaba resmi), bukan domain komersial atau personal. Hal ini memperkuat kredibilitas yayasan di mata instansi pemerintah, kepolisian, mitra perbankan, dan ormas Islam lainnya.  
+   - **Satu Domain untuk Seluruh Nusantara:** Menggunakan arsitektur *Wildcard DNS*, sehingga satu alamat utama ini menaungi pusat (DPP) sekaligus 38 provinsi (DPW) di masa depan (misal: `jabodetabek.apologetislamindonesia.org`, `riau.apologetislamindonesia.org`) tanpa perlu membeli domain baru setiap kali membuka cabang wilayah.  
+   - **Perlindungan Pemalsuan Surat (Anti-Phishing & Anti-Spam):** Dilengkapi sistem otentikasi surat elektronik resmi tingkat tinggi (SPF, DKIM 2048-bit, DMARC), memastikan surat maklumat digital tidak dapat dipalsukan dan tidak masuk ke folder spam penerima.
+2. **Web Hosting Berkecepatan Tinggi & Distribusi Global (Cloud CDN):**  
+   - Menggunakan jaringan distribusi konten global (*Content Delivery Network*) yang membuat website dapat dibuka sangat cepat (kurang dari 1 detik) dari HP atau komputer di mana pun di seluruh Indonesia.  
+   - Dilengkapi sertifikat keamanan resmi ganda (SSL/TLS HTTPS Enkripsi Penuh) dan benteng penangkal serangan siber (*Web Application Firewall* & Anti-DDoS), menjamin website tetap stabil saat diakses puluhan ribu jamaah secara serentak.
+3. **Ekosistem Google Workspace & Brankas Digital Terpadu:**  
+   - Mengintegrasikan akun resmi organisasi yayasan, basis data Google Sheets cerdas berkeamanan tinggi, dan ruang penyimpanan awan Google Drive Vault dengan hierarki folder terstruktur (DPP, DPW, dan 7 Divisi Kerja).  
+   - Dilengkapi sistem pemulihan cadangan data (*backup*) otomatis dan tempat sampah pemulihan 30 hari (*Recycle Bin*) guna mencegah terhapusnya dokumen legal secara tidak sengaja.
+4. **Prinsip Kepemilikan Mutlak Aset Yayasan (100% Milik APII):**  
+   - Seluruh akun langganan domain, hosting, dan Google Workspace didaftarkan langsung atas nama resmi Yayasan Apologet Islam Indonesia.  
+   - Pelaksana pekerjaan tidak memiliki hak milik apa pun atas aset tersebut. Hak kendali penuh (*Master Superadmin*) diserahkan seutuhnya kepada yayasan saat serah terima pekerjaan.
+
+### B. Skema Pemeliharaan Berkala & Jaminan Layanan (Garansi 12 Bulan)
+
+Untuk memastikan sistem berjalan stabil dan pengurus mendapatkan pendampingan yang memadai, sistem dilindungi oleh garansi dan layanan pemeliharaan teknis resmi:
+
+1. **Durasi Garansi & Masa Berlaku:**  
+   Garansi sistem dan pemeliharaan teknis berlaku selama **1 (satu) tahun penuh (12 bulan)** sejak tanggal penandatanganan Berita Acara Serah Terima (BAST Final) dan peluncuran resmi (*Go Live*).
+2. **Ruang Lingkup Pendampingan Rutin:**  
+   - *Penanganan Galat (Bug Fixing):* Perbaikan segera jika terjadi gangguan sistem, anomali penomoran surat, atau kesalahan kalkulasi pembukuan kas.  
+   - *Pembaruan Keamanan Berkala:* Penyesuaian kode terhadap pembaruan sistem Google, perpanjangan sertifikat keamanan, dan kepatuhan perlindungan data pribadi (UU PDP).  
+   - *Pemantauan Kesehatan Data:* Optimasi kecepatan basis data dan pengawasan kapasitas ruang simpan berkas.  
+   - *Asistensi & Bantuan Pengurus:* Layanan konsultasi teknis jarak jauh melalui grup koordinasi WhatsApp untuk membantu BPH DPP dan DPW yang mengalami kendala operasional harian.  
+   - *Penyempurnaan Minor:* Penyesuaian tampilan teks redaksional warta atau template kop surat dinas tanpa mengubah struktur inti.
+3. **Standar Kecepatan Penanganan Insiden (SLA):**  
+   - *Gangguan Kritis (Sistem Tidak Bisa Diakses / Kas Terhenti):* Respon awal di bawah 2 jam, penyelesaian teknis ditargetkan maksimal 12 jam.  
+   - *Gangguan Mayor (Satu Fitur Terkendala, Lainnya Normal):* Respon di bawah 6 jam, target penyelesaian maksimal 24 jam.  
+   - *Gangguan Minor (Konsultasi / Penyesuaian Tampilan):* Respon di bawah 12 jam, target penyelesaian 48 jam.
+
+### C. Rincian Komponen Investasi Biaya & Struktur Termin Pembayaran
+
+Anggaran pengembangan dan operasional tahun pertama disusun secara transparan, memisahkan secara tegas antara biaya pengadaan infrastruktur pihak ketiga dengan biaya jasa pemeliharaan sistem:
+
+1. **Biaya Pengadaan Infrastruktur Tahun Pertama (Pihak Ketiga):**  
+   - Langganan tahun pertama domain resmi organisasi (`*.org`) dan web hosting Cloud CDN: **Rp 3.330.000**  
+   - Langganan tahun pertama Google Workspace Business (Akun Resmi, Basis Data, Drive Vault): **Rp 3.062.268**  
+   - *Subtotal Biaya Infrastruktur Tahun Pertama:* **Rp 6.392.268** (dibayarkan langsung ke penyedia layanan untuk masa aktif 1 tahun penuh).
+2. **Biaya Pemeliharaan (Maintenance Fee) 3 Bulan di Awal Pengembangan:**  
+   - Untuk memberikan pendampingan intensif sejak awal pembuatan sistem, migrasi data lama, pelatihan pengurus, hingga masa transisi stabil pasca rilis, disepakati komitmen biaya pemeliharaan 3 bulan pertama (Bulan ke-1 s.d. Bulan ke-3) sebesar **Rp 3.000.000** (3 bulan x Rp 1.000.000).  
+   - *Subtotal Biaya Pemeliharaan 3 Bulan Awal Development:* **Rp 3.000.000**.
+3. **Total Pembayaran Komitmen Awal (Infrastruktur 1 Tahun + Maintenance 3 Bulan Awal):**  
+   - Subtotal Infrastruktur Tahun Pertama (Rp 6.392.268) + Subtotal Pemeliharaan 3 Bulan Awal (Rp 3.000.000) = **Rp 9.392.268**.  
+   - Dana ini disiapkan dan dibayarkan di awal saat penandatanganan KAK / dimulainya pengembangan. Dengan demikian, kepemilikan aset infrastruktur resmi terkunci aman selama setahun penuh dan operasional 3 bulan pertama terbebas dari beban penagihan berkala.
+4. **Jadwal Penagihan Pemeliharaan Berkala Pasca Go Live (Dimulai Bulan Keempat):**  
+   - Karena pemeliharaan 3 bulan pertama telah diselesaikan dalam komitmen awal pengembangan, maka **penagihan berkala pertama (*Termin I Pasca Go Live*) baru akan ditagihkan pada BULAN KEEMPAT (Bulan ke-4) setelah sistem resmi dinyatakan Go Live!**  
+   - Sisa biaya pemeliharaan tahun pertama adalah untuk **9 (sembilan) bulan** (Bulan ke-4 s.d. Bulan ke-12) sebesar **Rp 9.000.000**, yang ditagihkan secara berkala per kuartal (setiap 3 bulan):  
+     - *Termin I Pasca Go Live (Bulan ke-4 setelah Go Live):* Ditagihkan untuk kuartal berjalan (Bulan 4, 5, dan 6) sebesar **Rp 3.000.000**.  
+     - *Termin II Pasca Go Live (Bulan ke-7 setelah Go Live):* Ditagihkan untuk kuartal berjalan (Bulan 7, 8, dan 9) sebesar **Rp 3.000.000**.  
+     - *Termin III Pasca Go Live (Bulan ke-10 setelah Go Live):* Ditagihkan untuk kuartal penutup tahun pertama (Bulan 10, 11, dan 12) sebesar **Rp 3.000.000**.
+
+| No | Komponen Investasi Biaya | Keterangan & Alokasi | Nominal (Rp) |
+| :---: | :--- | :--- | :---: |
+| **I** | **BIAYA PENGADAAN INFRASTRUKTUR TAHUN PERTAMA (UPFRONT COST)** | | |
+| 1 | Langganan Domain Resmi Organisasi (`*.org`) & Web Hosting Cloud CDN | Domain resmi `*.org` + Hosting serverless global CDN high-availability 1 tahun dengan SSL/TLS aktif | Rp 3.330.000 |
+| 2 | Langganan Google Workspace Business | Lisensi resmi organisasi 1 tahun, akun `@apologetislamindonesia.org`, Google Sheets DB, kuota API, dan Drive Vault storage | Rp 3.062.268 |
+| | **Subtotal Biaya Infrastruktur Tahun Pertama** | **Alokasi Pembelian Pihak Ketiga (1 Tahun Penuh)** | **Rp 6.392.268** |
+| **II** | **BIAYA PEMELIHARAAN (MAINTENANCE FEE) 3 BULAN DI AWAL DEVELOPMENT** | | |
+| 3 | Biaya Pemeliharaan 3 Bulan Awal (Fase Development & Garansi Awal) | Pendampingan teknis intensif, pengawalan setup, dan garansi awal (3 bulan x Rp 1.000.000) | Rp 3.000.000 |
+| | **Subtotal Biaya Pemeliharaan 3 Bulan di Awal Development** | **Alokasi 3 Bulan Pertama** | **Rp 3.000.000** |
+| | **TOTAL PEMBAYARAN KOMITMEN AWAL (Infrastruktur 1 Thn + Maintenance 3 Bln Awal)** | **Total yang Dibayarkan di Muka pada Awal Pengembangan** | **Rp 9.392.268** |
+| **III**| **SISA BIAYA PEMELIHARAAN TAHUN PERTAMA (DITAGIHKAN PASCA GO LIVE)** | | |
+| 4 | Biaya Pemeliharaan Sisa 9 Bulan (Bulan ke-4 s.d. Bulan ke-12) | Pemeliharaan sistem, bug fixing, pembaruan keamanan, dan dukungan SLA.<br/>*Penagihan termin pertama pasca Go Live baru dimulai pada **Bulan ke-4 setelah Go Live** (Termin I: Bln 4-6 @Rp 3jt, Termin II: Bln 7-9 @Rp 3jt, Termin III: Bln 10-12 @Rp 3jt)* | Rp 9.000.000 |
+| | **Subtotal Sisa Biaya Pemeliharaan Pasca Go Live (9 Bulan)** | **Ditagihkan Berkala per Kuartal Mulai Bulan ke-4** | **Rp 9.000.000** |
+| | **TOTAL KESELURUHAN BIAYA TAHUN PERTAMA (I + II + III)** | **Infrastruktur 1 Tahun + Maintenance Penuh 12 Bulan** | **Rp 18.392.268** |
+
+### D. Peta Jalan Implementasi Cepat & Terukur (Roadmap 4 Minggu)
+
+Pengembangan sistem dirancang terstruktur dan selesai dalam waktu singkat, yaitu **4 (empat) minggu**, tanpa mengganggu jalannya kegiatan dakwah harian:
+
+* **Tahap I: Persiapan Fondasi & Pembangunan Sistem (Minggu ke-1 & ke-2)**  
+  Menyiapkan domain resmi `apologetislamindonesia.org`, membangun brankas data Google Sheets dan Drive Vault, serta merakit seluruh 9 modul Portal Pengurus (persuratan A4 live preview, kas dual-approval, KTA digital, disposisi) dan Portal Publik mandiri ber-watermark KTP otomatis.
+* **Tahap II: Pemindahan Data & Simulasi Bersama Pengurus / UAT (Minggu ke-3)**  
+  Memindahkan data keanggotaan lama, merapikan buku kas dan inventaris ke dalam sistem baru, serta melakukan simulasi uji coba (*User Acceptance Testing*) bersama jajaran BPH (Ketua, Sekretaris, Bendahara) untuk memastikan seluruh fitur berjalan lancar sesuai kebutuhan organisasi.
+* **Tahap III: Pelatihan Pengguna, Serah Terima Kunci Master, & Peluncuran Resmi (Minggu ke-4)**  
+  Menyelenggarakan bimbingan teknis (*Bimtek*) khusus per jabatan (pelatihan Ketua untuk pengesahan surat & kas, Sekretaris untuk administrasi A4, Bendahara untuk kwitansi & kas 4 kantong, Divisi untuk proposal & LPJ). Dilanjutkan penyerahan buku panduan (*User Manual*), alih kredensial master akun resmi, penandatanganan BAST Final, dan peluncuran resmi portal ke publik.
+
+### E. Enam Hasil Kerja Nyata yang Diterima Yayasan (Deliverables)
+
+Sebagai hasil akhir dari pelaksanaan pekerjaan ini, Yayasan APII menerima 6 aset berwujud:
+
+1. **Seluruh Kode Program Aplikasi (Source Code Milik 100% Yayasan):** Seluruh kode program diserahkan dan disimpan di repositori resmi milik yayasan tanpa royalti atau biaya tersembunyi di masa depan.
+2. **Aplikasi Web Dwimoda Aktif di Domain Resmi (`*.org`):** Portal Publik di `apologetislamindonesia.org` dan Portal Pengurus di `/portal`, siap digunakan melalui HP (PWA Ready) dan komputer dengan perlindungan keamanan HTTPS resmi.
+3. **Ekosistem Basis Data & Brankas Digital Terpadu:** 10 tabel Google Sheets terproteksi dan struktur Google Drive Vault 3-tingkat yang rapi untuk mengamankan seluruh dokumen yayasan.
+4. **Berita Acara Pengujian Sistem (UAT Sign-off Sheet):** Dokumen hasil uji coba resmi yang membuktikan seluruh modul telah berfungsi sempurna dan disetujui oleh pengurus yayasan.
+5. **Buku Panduan Pengurus (User Manual), SOP Digital, & Panduan Eksekutif:** Buku pedoman praktis bergambar langkah-demi-langkah untuk 8 jabatan, SOP tata persuratan dan kas syar'i, serta dokumen panduan eksekutif ini.
+6. **Berita Acara Serah Terima (BAST Final) & Amplop Kredensial Master:** Dokumen hukum serah terima pekerjaan resmi beserta seluruh kata sandi master akun Google Workspace Superadmin dan domain yang diserahkan tertutup dan rahasia kepada dewan pimpinan yayasan.
+
+---
+
+## 10\. KESIMPULAN & NILAI STRATEGIS BAGI YAYASAN APII
+
+Dengan mengadopsi sistem **SIAP APII v3.1.0**, Yayasan Apologet Islam Indonesia tidak hanya memodernisasi tata kelola kantornya, tetapi juga:
+
+* **Menegakkan Wibawa Kelembagaan:** Persuratan resmi, KTA digital, dan SK kepengurusan tampil profesional setara lembaga negara.  
+* **Menjaga Kehormatan & Amanah Umat:** Kas keuangan transparan, dual-approval, 4 kantong fiqih kas, dan bebas dari fitnah pengelolaan dana.  
+* **Mempererat Ukhuwah & Kelancaran Kerja:** Estafet WhatsApp pintar menghilangkan kebiasaan saling tunggu dan mempercepat eksekusi program dakwah.  
+* **Mempersatukan Dakwah Sabang Sampai Merauke:** Seluruh DPW se-Indonesia terintegrasi dalam satu sistem komando nasional yang rapi dan terukur.
 
 Dokumen ini menjadi bukti komitmen bersama untuk mewujudkan tata kelola dakwah apologetika Islam yang **akuntabel, syar'i, modern, dan berkepastian hukum**.
 
 ---
 
-*Dokumen Resmi Penjelasan Sistem SIAP APII v3.0.0*  
+*Dokumen Resmi Penjelasan Sistem SIAP APII v3.1.0*  
 *Diselaraskan oleh RetroBOT Software Engineering Framework*  
 **Sigit Adi Irianto (Freelance Software Engineer)** \| [https\://wa.me/6281358575678](https://wa.me/6281358575678) \| [sigitadi.id](https://sigitadi.id)
