@@ -5,15 +5,16 @@
  */
 
 const CONFIG = {
-  VERSION: '3.0.0 Enterprise',
+  VERSION: '3.2.0 Enterprise',
   APP_TITLE: 'Yayasan Apologet Islam Indonesia',
   LEGAL_NAME: 'Yayasan Apologet Islam Indonesia',
   LEGAL_SK: 'AHU-0014970.AH.01.04.Tahun 2023',
   DEV_CREDIT: 'Sigit Adi Irianto (Freelance Software Engineer) | https://wa.me/6281358575678 | sigitadi.id',
   LOGO_URL: './logo_apii.png',
 
-  // Shared Storage Key dengan Portal Pengurus (/portal)
+  // Shared Storage Key dengan Portal Pengurus (/portal) pada Mode Demo
   SHARED_STORAGE_KEY: 'siap_apii_shared_db_v3',
+  RUNTIME_SESSION_KEY: 'siap_apii_runtime_mode',
 
   // Google Apps Script Web App Endpoint (otomatis deteksi /api di localhost atau /exec)
   API_URL: (function detectApiUrl() {
@@ -31,6 +32,8 @@ const CONFIG = {
     } catch (e) {}
     return '';
   })(),
+
+  RUNTIME_MODE: 'server',
 
   DEFAULT_TENANT: 'DPP_PUSAT',
 
@@ -169,15 +172,88 @@ if (typeof Object.freeze === 'function') {
 }
 
 /**
- * Dual-Mode Transport Client: Cloud GAS (/exec), Local Dev Bridge (/api), & Offline Fallback Signal
+ * Strict Transport Client & Runtime Mode Resolver for Public Portal
  */
+const Config = (() => {
+  const DEMO_HOST_RE = /^(www\.)?siapii\.sigitadi\.id$/i;
+  const RUNTIME_KEY = CONFIG.RUNTIME_SESSION_KEY || 'siap_apii_runtime_mode';
+  const UPLOAD_ACTIONS = new Set([
+    'registerMember',
+    'submitAdvokasiIntake'
+  ]);
+
+  function resolveRuntimeMode() {
+    try {
+      if (typeof window !== 'undefined' && window.location) {
+        const host = String(window.location.hostname || '').trim().toLowerCase();
+        if (DEMO_HOST_RE.test(host)) {
+          return 'demo';
+        }
+        const search = String(window.location.search || '');
+        if (search) {
+          const params = new URLSearchParams(search);
+          const demoParam = params.get('demo');
+          if (demoParam === '1') {
+            try {
+              if (window.sessionStorage) window.sessionStorage.setItem(RUNTIME_KEY, 'demo');
+            } catch (e) {}
+            return 'demo';
+          }
+          if (demoParam === '0') {
+            try {
+              if (window.sessionStorage) window.sessionStorage.removeItem(RUNTIME_KEY);
+            } catch (e) {}
+            return 'server';
+          }
+        }
+      }
+      if (typeof window !== 'undefined' && window.sessionStorage) {
+        if (window.sessionStorage.getItem(RUNTIME_KEY) === 'demo') {
+          return 'demo';
+        }
+      }
+    } catch (e) {}
+    return 'server';
+  }
+
+  function getRuntimeMode() {
+    const mode = resolveRuntimeMode();
+    CONFIG.RUNTIME_MODE = mode;
+    return mode;
+  }
+
+  function isDemoMode() {
+    return getRuntimeMode() === 'demo';
+  }
+
+  function getDefaultTimeoutMs(action) {
+    return UPLOAD_ACTIONS.has(String(action || '')) ? 30000 : 10000;
+  }
+
+  CONFIG.RUNTIME_MODE = resolveRuntimeMode();
+
+  return {
+    resolveRuntimeMode,
+    getRuntimeMode,
+    isDemoMode,
+    getDefaultTimeoutMs
+  };
+})();
+
+CONFIG.isDemoMode = Config.isDemoMode;
+CONFIG.getRuntimeMode = Config.getRuntimeMode;
+
 const ApiClient = (() => {
   const GET_ACTIONS = new Set([
     'ping',
     'verifyPublic',
+    'verifyDocument',
     'getPublicContent',
     'getWilayahList',
-    'checkConsultation'
+    'checkConsultation',
+    'getPublicCauses',
+    'getPublicAgenda',
+    'getKasTransparency'
   ]);
 
   function detectApiUrl(explicitUrl) {
@@ -224,26 +300,37 @@ const ApiClient = (() => {
   }
 
   async function request(action, payload = {}, options = {}) {
-    const apiUrl = options.apiUrl || getApiUrl();
-    const offlineSignal = {
-      ok: false,
-      offline: true,
-      fallback: true,
-      mode: 'LOCAL_STORAGE_MOCK',
-      error: 'Mode offline atau endpoint API belum tersedia. Menggunakan fallback penyimpanan lokal.'
-    };
+    const apiUrl = options.apiUrl !== undefined ? options.apiUrl : getApiUrl();
 
-    if (!apiUrl || (typeof navigator !== 'undefined' && navigator.onLine === false && !options.forceFetch)) {
-      return offlineSignal;
+    if (!apiUrl) {
+      return {
+        ok: false,
+        code: 'NETWORK',
+        error: 'Endpoint server API belum dikonfigurasi.'
+      };
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false && !options.forceFetch) {
+      return {
+        ok: false,
+        code: 'NETWORK',
+        error: 'Perangkat sedang offline. Periksa koneksi internet Anda.'
+      };
     }
 
     if (typeof fetch !== 'function') {
-      return offlineSignal;
+      return {
+        ok: false,
+        code: 'NETWORK',
+        error: 'Layanan HTTP (fetch) tidak tersedia pada lingkungan ini.'
+      };
     }
 
     const method = String(options.method || (GET_ACTIONS.has(action) ? 'GET' : 'POST')).toUpperCase();
     const token = options.token !== undefined ? options.token : getStoredToken();
-    const timeoutMs = options.timeoutMs || 10000;
+    const timeoutMs = Number(options.timeoutMs) > 0
+      ? Number(options.timeoutMs)
+      : Config.getDefaultTimeoutMs(action);
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
@@ -274,29 +361,32 @@ const ApiClient = (() => {
       if (timer) clearTimeout(timer);
 
       if (!response.ok) {
-        const isTransportFallback = response.status === 404 || response.status >= 500;
         return {
           ok: false,
-          offline: isTransportFallback,
-          fallback: isTransportFallback,
+          code: response.status === 404 ? 'NOT_FOUND' : 'NETWORK',
           status: response.status,
-          error: `HTTP ${response.status} dari server API`
+          error: `Gagal menghubungi server API (HTTP ${response.status}).`
         };
       }
 
       const data = await response.json();
       if (data && typeof data === 'object') {
-        return Object.assign({ offline: false, fallback: false }, data);
+        return data;
       }
-      return { ok: false, offline: true, fallback: true, error: 'Respons API bukan JSON valid.' };
-    } catch (err) {
-      if (timer) clearTimeout(timer);
       return {
         ok: false,
-        offline: true,
-        fallback: true,
-        mode: 'LOCAL_STORAGE_MOCK',
-        error: err && err.message ? err.message : 'Koneksi ke server API gagal.'
+        code: 'NETWORK',
+        error: 'Respons server API bukan format JSON yang valid.'
+      };
+    } catch (err) {
+      if (timer) clearTimeout(timer);
+      const isTimeout = err && err.name === 'AbortError';
+      return {
+        ok: false,
+        code: 'NETWORK',
+        error: isTimeout
+          ? 'Permintaan ke server API melebihi batas waktu.'
+          : ((err && err.message) ? err.message : 'Koneksi ke server API gagal.')
       };
     }
   }
@@ -313,5 +403,6 @@ CONFIG.detectApiUrl = ApiClient.detectApiUrl;
 
 if (typeof window !== 'undefined') {
   window.CONFIG = CONFIG;
+  window.Config = Config;
   window.ApiClient = ApiClient;
 }

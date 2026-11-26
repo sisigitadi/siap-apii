@@ -1301,10 +1301,71 @@ const State = (() => {
     return res;
   }
 
-  function loadDatabase() {
+  function isDemoMode() {
+    if (typeof Config !== 'undefined' && typeof Config.isDemoMode === 'function') {
+      return Config.isDemoMode();
+    }
+    if (typeof CONFIG !== 'undefined' && typeof CONFIG.isDemoMode === 'function') {
+      return CONFIG.isDemoMode();
+    }
+    return typeof CONFIG !== 'undefined' && CONFIG.RUNTIME_MODE === 'demo';
+  }
+
+  function createEmptyDb() {
+    return {
+      surat: [],
+      suratMasuk: [],
+      kas: {
+        balances: {},
+        transactions: [],
+        closings: []
+      },
+      proker: [],
+      anggota: [],
+      advokasi: [],
+      tabayyun: [],
+      muallaf: [],
+      attendance: [],
+      assets: [],
+      assetLoans: [],
+      consultations: [],
+      knowledgeBase: [],
+      meetings: [],
+      cms: [],
+      drive: [],
+      driveQuota: {
+        usedMb: 0,
+        limitMb: 15360,
+        warningThresholdPct: 80,
+        criticalThresholdPct: 90,
+        recycleBinRetentionDays: 30,
+        recycleBin: []
+      },
+      causes: [],
+      auditLogs: [],
+      settings: {
+        activeSettingsScope: 'DPP_PUSAT',
+        tenants: {}
+      },
+      settingsAudit: [],
+      sessions: [],
+      wilayah: [],
+      users: []
+    };
+  }
+
+  function loadDatabase(forceReset = false) {
+    if (!isDemoMode()) {
+      // UU PDP: Server mode uses in-memory cache only, never reads/writes siap_apii_shared_db_v3 in localStorage
+      if (!db || forceReset) {
+        db = createEmptyDb();
+      }
+      return;
+    }
+
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
+      if (raw && !forceReset) {
         db = normalizeDatesInObject(JSON.parse(raw));
         if (!db.settings) db.settings = JSON.parse(JSON.stringify(INITIAL_DB.settings));
         if (!db.settingsAudit) db.settingsAudit = JSON.parse(JSON.stringify(INITIAL_DB.settingsAudit));
@@ -1345,12 +1406,32 @@ const State = (() => {
   }
 
   function saveDatabase() {
-    if (!db) return;
+    if (!db || !isDemoMode()) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
     } catch (e) {
       console.error('Gagal menyimpan basis data bersama ke LocalStorage:', e);
     }
+  }
+
+  function resetInMemoryDb() {
+    db = createEmptyDb();
+    return db;
+  }
+
+  function patchDb(patch) {
+    const database = getDb();
+    if (!patch || typeof patch !== 'object') return database;
+    Object.keys(patch).forEach((key) => {
+      if (key === 'kas' && patch.kas && typeof patch.kas === 'object') {
+        database.kas = Object.assign({}, database.kas || { balances: {}, transactions: [], closings: [] }, patch.kas);
+      } else if (key === 'settings' && patch.settings && typeof patch.settings === 'object') {
+        database.settings = Object.assign({}, database.settings || { activeSettingsScope: 'DPP_PUSAT', tenants: {} }, patch.settings);
+      } else {
+        database[key] = patch[key];
+      }
+    });
+    return database;
   }
 
   function getDb() {
@@ -1800,8 +1881,11 @@ const State = (() => {
 
   return {
     init,
+    isDemoMode,
     getDb,
     saveDatabase,
+    resetInMemoryDb,
+    patchDb,
     getHijriDate,
     computeSha256,
     hashConsultToken,

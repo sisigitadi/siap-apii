@@ -9,7 +9,7 @@
     "build:gas": "node scripts/build-apps-script.mjs",
     "build:docs": "node scripts/generate-html.mjs",
     "build": "npm run build:gas && npm run build:docs",
-    "test": "node scripts/test-superadmin-suite.mjs"
+    "test": "node scripts/test-superadmin-suite.mjs && node scripts/test-fullstack-e2e.mjs"
   },
   "engines": {
     "node": ">=18.0.0"

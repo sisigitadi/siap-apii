@@ -27,14 +27,25 @@ jobs:
       - name: Validate Frontend & Tooling JavaScript Syntax
         run: |
           node --check portal/config.js
-          node --check portal/auth.js
           node --check portal/state.js
+          node --check portal/repo.js
+          node --check portal/adapters.js
+          node --check portal/demo/core.js
+          node --check portal/demo/accounts.js
+          node --check portal/lib/a4.js
+          node --check portal/auth.js
+          for f in portal/workspaces/*.js; do node --check "$f"; done
           node --check portal/app.js
+          node --check portal/sw.js
           node --check public/config.js
           node --check public/app.js
+          node --check public/sw.js
+          node --check scripts/lib/gas-vm.mjs
           node --check scripts/dev-server.mjs
           node --check scripts/build-apps-script.mjs
           node --check scripts/generate-html.mjs
+          node --check scripts/test-superadmin-suite.mjs
+          node --check scripts/test-fullstack-e2e.mjs
 
       - name: Build Apps Script & Docs
         run: npm run build

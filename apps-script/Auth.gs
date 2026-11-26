@@ -1,14 +1,11 @@
 /**
- * SIAP APII v3.0.0 Enterprise - Auth.gs
- * Manajemen Otentikasi, Kredensial SHA-256 + Salt, Sesi UUID 7-Hari & 8-Role RBAC
- * 
+ * SIAP APII v3.2.0 Enterprise - Auth.gs
+ * Manajemen Otentikasi, Kredensial SHA-256 + Salt, Sesi UUID 7-Hari, Forced Password Change & 8-Role RBAC
+ *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
  */
 
-/**
- * Mendapatkan atau Menghasilkan Salt Kriptografi Dinamis dari ScriptProperties
- */
 function getPasswordSalt_() {
   var props = PropertiesService.getScriptProperties();
   var salt = props.getProperty('APII_PASSWORD_SALT');
@@ -19,50 +16,34 @@ function getPasswordSalt_() {
   return salt;
 }
 
-/**
- * Hash Kata Sandi dengan Algoritma SHA-256 + Salt
- */
 function hashPassword_(plainPassword) {
   var salt = getPasswordSalt_();
   return sha256Hex_(plainPassword + ':' + salt);
 }
 
-/**
- * Helper Pemeriksaan Role Read-Only (Pembina & Pengawas)
- */
 function isReadOnlyRole_(role) {
   return role === 'pembina' || role === 'pengawas';
 }
 
-/**
- * Helper Guard Otorisasi Peran Mutasi (RBAC & SoD)
- * Menolak tegas seluruh mutasi oleh peran Read-Only (pembina & pengawas)
- */
 function assertAllowedRoles_(session, allowedRoles) {
   if (!session || !session.valid) {
-    return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak valid atau telah kedaluwarsa.' };
+    return apiErr_('AUTH_EXPIRED', 'Sesi pengurus tidak valid atau telah kedaluwarsa.');
   }
   if (isReadOnlyRole_(session.role)) {
-    return { ok: false, code: 'READ_ONLY_ROLE', error: 'Akses Ditolak: Peran "' + session.role + '" bersifat Read-Only (hanya baca) dan dilarang melakukan mutasi data.' };
+    return apiErr_('READ_ONLY_ROLE', 'Akses Ditolak: Peran "' + session.role + '" bersifat Read-Only (hanya baca) dan dilarang melakukan mutasi data.');
   }
   if (allowedRoles && allowedRoles.indexOf(session.role) === -1) {
-    return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Akses Ditolak: Peran "' + session.role + '" tidak memiliki otoritas untuk aksi ini.' };
+    return apiErr_('FORBIDDEN_ROLE', 'Akses Ditolak: Peran "' + session.role + '" tidak memiliki otoritas untuk aksi ini.');
   }
   return { ok: true };
 }
 
-/**
- * Helper Pemeriksaan Otoritas Eksekutif Nasional (DPP Pusat)
- */
 function isNationalExecutive_(session) {
   if (!session) return false;
   if (session.role === 'superadmin') return true;
   return ['ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas'].indexOf(session.role) !== -1 && session.wilayahId === 'DPP_PUSAT';
 }
 
-/**
- * Resolusi Wilayah Tenant yang Sah Berdasarkan Yurisdiksi Sesi Pemanggil
- */
 function resolveAuthorizedWilayah_(session, requestedWilayahId) {
   var sessionWilayah = (session && session.wilayahId) ? session.wilayahId : 'DPP_PUSAT';
   if (isNationalExecutive_(session)) {
@@ -71,71 +52,139 @@ function resolveAuthorizedWilayah_(session, requestedWilayahId) {
   return sessionWilayah;
 }
 
-/**
- * Guard Isolasi Tenant Pada Mutasi/Pembacaan Rekod Spesifik
- */
 function assertRecordTenantAccess_(session, recordWilayahId) {
   if (!session || !session.valid) {
-    return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak valid.' };
+    return apiErr_('AUTH_EXPIRED', 'Sesi pengurus tidak valid.');
   }
   if (isNationalExecutive_(session)) {
     return { ok: true };
   }
   if (recordWilayahId && String(recordWilayahId) !== String(session.wilayahId)) {
-    return { ok: false, code: 'TENANT_FORBIDDEN', error: 'Akses Tenant Ditolak: Anda tidak memiliki hak akses terhadap data wilayah "' + recordWilayahId + '".' };
+    return apiErr_('FORBIDDEN_TENANT', 'Akses Tenant Ditolak: Anda tidak memiliki hak akses terhadap data wilayah "' + recordWilayahId + '".');
   }
   return { ok: true };
 }
 
-/**
- * Autentikasi Login Pengurus
- */
+function mapUserRow_(userRow) {
+  var userRole = userRow[COL_USERS.ROLE] || 'anggota_divisi';
+  var userWilayah = userRow[COL_USERS.WILAYAH_ID] || 'DPP_PUSAT';
+  return {
+    user_id: userRow[COL_USERS.USER_ID],
+    wilayah_id: userWilayah,
+    username: userRow[COL_USERS.USERNAME],
+    fullname: userRow[COL_USERS.FULLNAME] || userRow[COL_USERS.USERNAME],
+    email: userRow[COL_USERS.EMAIL] || '',
+    phone: userRow[COL_USERS.PHONE] || '',
+    role: userRole,
+    permissions: userRow[COL_USERS.PERMISSIONS] || '',
+    divisi: userRow[COL_USERS.DIVISI] || '',
+    is_active: isTrueFlag_(userRow[COL_USERS.IS_ACTIVE]),
+    must_change_password: isTrueFlag_(userRow[COL_USERS.MUST_CHANGE_PASSWORD]),
+    is_national_executive: ['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas'].indexOf(userRole) !== -1 && userWilayah === 'DPP_PUSAT',
+    created_at: userRow[COL_USERS.CREATED_AT] || ''
+  };
+}
+
+function getRolePermissionsMeta_(role, divisi) {
+  var map = {
+    superadmin: {
+      permissions: ['*'],
+      allowed_workspaces: ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'muallaf', 'maktabah', 'sistem']
+    },
+    ketua: {
+      permissions: ['surat:approve', 'surat:reject', 'kas:approve_dual', 'kta:approve', 'disposisi:instruct', 'proker:approve', 'report:view_all', 'risalah:paraf'],
+      allowed_workspaces: ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan']
+    },
+    sekretaris: {
+      permissions: ['surat:compose', 'surat:revisi', 'sk:generate', 'surat_masuk:manage', 'disposisi:recommend', 'kta:verify', 'arsip:manage', 'cms:write', 'risalah:compose'],
+      allowed_workspaces: ['dashboard', 'surat', 'disposisi', 'keanggotaan', 'maktabah']
+    },
+    bendahara: {
+      permissions: ['kas:record_bkm', 'kas:submit_bkk', 'kas:verify_dual', 'kwitansi:issue', 'keuangan:closing', 'lpj:audit', 'simulator:run', 'proker:view'],
+      allowed_workspaces: ['dashboard', 'kas', 'maktabah']
+    },
+    pembina: {
+      permissions: ['report:view_macro', 'policy:review', 'dashboard:inspect'],
+      allowed_workspaces: ['dashboard', 'kas', 'proker', 'keanggotaan', 'advokasi', 'maktabah']
+    },
+    pengawas: {
+      permissions: ['audit:view_forensic', 'kas:inspect_receipts', 'surat:inspect', 'log:read_all', 'psak409:audit'],
+      allowed_workspaces: ['dashboard', 'surat', 'kas', 'proker', 'maktabah', 'sistem']
+    },
+    ketua_divisi: {
+      permissions: ['proker:compose', 'dana:request', 'lpj:submit', 'disposisi:report', 'aset:loan'],
+      allowed_workspaces: ['dashboard', 'proker', 'disposisi', 'maktabah']
+    },
+    anggota_divisi: {
+      permissions: ['profile:view', 'kta:download', 'maktabah:access', 'presensi:scan'],
+      allowed_workspaces: ['dashboard', 'keanggotaan', 'maktabah']
+    }
+  };
+
+  var base = map[role] || map.anggota_divisi;
+  var perms = base.permissions.slice();
+  var workspaces = base.allowed_workspaces.slice();
+  var div = String(divisi || '').toLowerCase();
+
+  if (role === 'ketua_divisi') {
+    if (div === 'hukum') {
+      perms.push('advokasi:manage');
+      workspaces.push('advokasi');
+    } else if (div === 'dakwah') {
+      perms.push('muallaf:manage');
+      workspaces.push('muallaf');
+    }
+  } else if (role === 'anggota_divisi' && div === 'dakwah') {
+    workspaces.push('muallaf');
+  }
+
+  return { permissions: perms, allowed_workspaces: workspaces };
+}
+
 function handleLogin_(username, password, requestedWilayahId, meta) {
   if (!username || !password) {
-    return { ok: false, error: 'Username dan kata sandi wajib diisi.' };
+    return apiErr_('VALIDATION', 'Username dan kata sandi wajib diisi.');
   }
 
   var users = dbFind('Sheet_Users', { username: username });
   if (users.length === 0) {
-    // Coba cari berdasarkan email
     users = dbFind('Sheet_Users', { email: username });
   }
 
   if (users.length === 0) {
-    return { ok: false, error: 'Akun pengurus tidak ditemukan.' };
+    return apiErr_('NOT_FOUND', 'Akun pengurus tidak ditemukan.');
   }
 
   var userRow = users[0];
-  var isActive = String(userRow[COL_USERS.IS_ACTIVE]).toLowerCase() === 'true' || String(userRow[COL_USERS.IS_ACTIVE]) === '1';
-  if (!isActive) {
-    return { ok: false, error: 'Akun Anda dinonaktifkan oleh administrator. Silakan hubungi Sekretaris Jenderal atau Superadmin.' };
+  var userRole = userRow[COL_USERS.ROLE] || 'anggota_divisi';
+  if (userRole === 'kader_biasa') {
+    return apiErr_('FORBIDDEN_ROLE', 'Akses Ditolak: Kader non-pengurus tidak diizinkan masuk ke Portal Pengurus. Silakan gunakan Portal Publik.');
   }
 
-  // Verifikasi hash password
+  if (!isTrueFlag_(userRow[COL_USERS.IS_ACTIVE])) {
+    return apiErr_('AUTH_EXPIRED', 'Akun Anda dinonaktifkan oleh administrator. Silakan hubungi Sekretaris Jenderal atau Superadmin.');
+  }
+
   var inputHash = hashPassword_(password);
   var storedHash = userRow[COL_USERS.PASSWORD_HASH];
 
   if (inputHash !== storedHash) {
-    // Audit kegagalan login
     logAudit(username, requestedWilayahId || userRow[COL_USERS.WILAYAH_ID], 'LOGIN_FAILED', 'User', userRow[COL_USERS.USER_ID], { reason: 'Password salah' });
-    return { ok: false, error: 'Kata sandi tidak sesuai. Silakan periksa kembali.' };
+    return apiErr_('VALIDATION', 'Kata sandi tidak sesuai. Silakan periksa kembali.');
   }
 
-  // Pengurus Berhasil Login -> Terbitkan Token UUID 7 Hari
   var token = Utilities.getUuid();
   var now = new Date();
-  var expireDate = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000); // 7 Hari
+  var expireDate = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
   var loginAtStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
   var expireStr = Utilities.formatDate(expireDate, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
 
   var userWilayah = userRow[COL_USERS.WILAYAH_ID] || 'DPP_PUSAT';
-  var userRole = userRow[COL_USERS.ROLE] || 'anggota_divisi';
   var userDivisi = userRow[COL_USERS.DIVISI] || '';
   var userFullname = userRow[COL_USERS.FULLNAME] || userRow[COL_USERS.USERNAME];
   var deviceLabel = (meta && meta.device) ? meta.device : 'Web Portal Browser';
   var ipAddr = (meta && meta.ipAddress) ? meta.ipAddress : 'GAS-WebApp';
 
-  // Simpan Sesi Baru (Multi-device concurrent session didukung)
   dbInsert('Sheet_Sessions', [
     token,
     userRow[COL_USERS.USER_ID],
@@ -150,32 +199,19 @@ function handleLogin_(username, password, requestedWilayahId, meta) {
     loginAtStr
   ]);
 
-  // Bersihkan sesi lama yang sudah kedaluwarsa secara berkala (atomic lock)
   purgeExpiredSessions_();
 
-  // Audit sukses login
   logAudit(userRow[COL_USERS.USER_ID], userWilayah, 'LOGIN_SUCCESS', 'Session', token, { role: userRole, divisi: userDivisi });
 
-  return {
-    ok: true,
+  var userDto = mapUserRow_(userRow);
+  return apiOk_({
     token: token,
-    user: {
-      userId: userRow[COL_USERS.USER_ID],
-      username: userRow[COL_USERS.USERNAME],
-      fullname: userFullname,
-      email: userRow[COL_USERS.EMAIL],
-      phone: userRow[COL_USERS.PHONE],
-      role: userRole,
-      divisi: userDivisi,
-      wilayahId: userWilayah,
-      isNationalExecutive: ['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas'].indexOf(userRole) !== -1 && userWilayah === 'DPP_PUSAT'
-    }
-  };
+    expires_at: expireStr,
+    must_change_password: userDto.must_change_password,
+    user: userDto
+  });
 }
 
-/**
- * Validasi Token Sesi Aktif & Status Keaktifan Akun Pengurus
- */
 function validateSession_(token) {
   if (!token) return { valid: false };
 
@@ -187,12 +223,10 @@ function validateSession_(token) {
   var now = new Date();
 
   if (now > expireDate) {
-    // Sesi telah kedaluwarsa -> hapus
     dbDelete('Sheet_Sessions', COL_SESSIONS.TOKEN, token);
     return { valid: false };
   }
 
-  // Periksa status is_active terkini di Sheet_Users (Mencegah akses token lama oleh pejabat demisioner)
   var userId = session[COL_SESSIONS.USER_ID];
   var userRow = dbFindOne('Sheet_Users', { user_id: userId });
   if (!userRow) {
@@ -202,8 +236,7 @@ function validateSession_(token) {
     dbDelete('Sheet_Sessions', COL_SESSIONS.TOKEN, token);
     return { valid: false };
   }
-  var isActive = String(userRow[COL_USERS.IS_ACTIVE]).toLowerCase() === 'true' || String(userRow[COL_USERS.IS_ACTIVE]) === '1';
-  if (!isActive) {
+  if (!isTrueFlag_(userRow[COL_USERS.IS_ACTIVE])) {
     revokeAllUserSessions_(userRow[COL_USERS.USER_ID]);
     return { valid: false, error: 'Akun telah dinonaktifkan (Demisioner).' };
   }
@@ -216,14 +249,13 @@ function validateSession_(token) {
     fullname: userRow[COL_USERS.FULLNAME] || session[COL_SESSIONS.FULLNAME] || userRow[COL_USERS.USERNAME],
     role: userRow[COL_USERS.ROLE] || session[COL_SESSIONS.ROLE],
     divisi: userRow[COL_USERS.DIVISI] || session[COL_SESSIONS.DIVISI] || '',
-    wilayahId: userRow[COL_USERS.WILAYAH_ID] || session[COL_SESSIONS.WILAYAH_ID]
+    wilayahId: userRow[COL_USERS.WILAYAH_ID] || session[COL_SESSIONS.WILAYAH_ID],
+    mustChangePassword: isTrueFlag_(userRow[COL_USERS.MUST_CHANGE_PASSWORD]),
+    userRow: userRow
   };
 }
 
-/**
- * Pencabutan Seluruh Sesi Aktif Milik Pengguna (Saat Demisioner, Ganti Sandi, atau Reset Sandi)
- */
-function revokeAllUserSessions_(usernameOrUserId) {
+function revokeAllUserSessions_(usernameOrUserId, exceptToken) {
   if (!usernameOrUserId) return 0;
   return withScriptLock_(function() {
     try {
@@ -237,6 +269,10 @@ function revokeAllUserSessions_(usernameOrUserId) {
       var removed = 0;
 
       for (var i = data.length - 1; i >= 0; i--) {
+        var rowToken = String(data[i][COL_SESSIONS.TOKEN]);
+        if (exceptToken && rowToken === String(exceptToken)) {
+          continue;
+        }
         if (String(data[i][COL_SESSIONS.USER_ID]) === target || String(data[i][COL_SESSIONS.USERNAME]) === target) {
           sheet.deleteRow(i + 2);
           removed++;
@@ -253,9 +289,6 @@ function revokeAllUserSessions_(usernameOrUserId) {
   }, 10000);
 }
 
-/**
- * Pembersihan Sesi Kedaluwarsa secara Bottom-Up di dalam Atomic ScriptLock
- */
 function purgeExpiredSessions_() {
   return withScriptLock_(function() {
     try {
@@ -287,73 +320,124 @@ function purgeExpiredSessions_() {
   }, 10000);
 }
 
-/**
- * Logout Pengurus
- */
 function handleLogout_(token) {
   if (token) {
     dbDelete('Sheet_Sessions', COL_SESSIONS.TOKEN, token);
   }
-  return { ok: true, message: 'Berhasil keluar dari portal SIAP APII.' };
+  return apiOk_({ message: 'Berhasil keluar dari portal SIAP APII.' });
 }
 
-/**
- * Ganti Kata Sandi Mandiri (Sekaligus Mencabut Sesi Lama)
- */
-function handleChangePassword_(userId, oldPassword, newPassword) {
-  if (!oldPassword || !newPassword) {
-    return { ok: false, error: 'Kata sandi lama dan baru wajib diisi.' };
+function handleGetBootstrap_(session) {
+  var userRow = session.userRow || dbFindOne('Sheet_Users', { user_id: session.userId });
+  if (!userRow) {
+    return apiErr_('AUTH_EXPIRED', 'Data pengguna tidak ditemukan.');
   }
-  if (newPassword.length < 6) {
-    return { ok: false, error: 'Kata sandi baru minimal 6 karakter.' };
+  var userDto = mapUserRow_(userRow);
+  var meta = getRolePermissionsMeta_(userDto.role, userDto.divisi);
+
+  var rawWilayah = dbFind('Sheet_Wilayah', { is_active: 'TRUE' });
+  var wilayahList = rawWilayah.map(function(r) {
+    return {
+      id: r[COL_WILAYAH.ID],
+      nama: r[COL_WILAYAH.NAMA],
+      kode: r[COL_WILAYAH.KODE],
+      slug: r[COL_WILAYAH.SLUG],
+      alamat: r[COL_WILAYAH.ALAMAT],
+      is_active: isTrueFlag_(r[COL_WILAYAH.IS_ACTIVE])
+    };
+  });
+
+  var settingsRows = dbFind('Sheet_Settings', null, 500);
+  var settings = {};
+  for (var i = 0; i < settingsRows.length; i++) {
+    settings[settingsRows[i][COL_SETTINGS.KEY]] = settingsRows[i][COL_SETTINGS.VALUE];
+  }
+
+  return apiOk_({
+    user: userDto,
+    permissions: meta.permissions,
+    allowed_workspaces: meta.allowed_workspaces,
+    must_change_password: userDto.must_change_password,
+    wilayah_list: wilayahList,
+    settings: settings
+  });
+}
+
+function handleChangePassword_(userId, oldPassword, newPassword, currentToken) {
+  if (!oldPassword || !newPassword) {
+    return apiErr_('VALIDATION', 'Kata sandi lama dan baru wajib diisi.');
+  }
+  if (String(newPassword).length < 6) {
+    return apiErr_('VALIDATION', 'Kata sandi baru minimal 6 karakter.');
+  }
+  if (String(newPassword) === String(oldPassword)) {
+    return apiErr_('VALIDATION', 'Kata sandi baru tidak boleh sama dengan kata sandi lama.');
   }
 
   var user = dbFindOne('Sheet_Users', { user_id: userId });
-  if (!user) return { ok: false, error: 'Pengguna tidak ditemukan.' };
-  if (isReadOnlyRole_(user[COL_USERS.ROLE])) {
-    // Tetap izinkan ganti sandi pribadi? Tidak perlu memblokir jika memang ada di Code.gs, atau ikuti guard.
+  if (!user) {
+    return apiErr_('NOT_FOUND', 'Pengguna tidak ditemukan.');
   }
 
   var oldHash = hashPassword_(oldPassword);
   if (oldHash !== user[COL_USERS.PASSWORD_HASH]) {
-    return { ok: false, error: 'Kata sandi lama tidak tepat.' };
+    return apiErr_('VALIDATION', 'Kata sandi lama tidak tepat.');
   }
 
   var newHash = hashPassword_(newPassword);
-  dbUpdate('Sheet_Users', COL_USERS.USER_ID, userId, { 6: newHash });
-  revokeAllUserSessions_(userId);
+  var updateFields = {};
+  updateFields[COL_USERS.PASSWORD_HASH] = newHash;
+  updateFields[COL_USERS.MUST_CHANGE_PASSWORD] = 'FALSE';
+  dbUpdate('Sheet_Users', COL_USERS.USER_ID, userId, updateFields);
 
-  logAudit(userId, user[COL_USERS.WILAYAH_ID], 'CHANGE_PASSWORD', 'User', userId, { sessionsRevoked: true });
-  return { ok: true, message: 'Kata sandi berhasil diperbarui dan seluruh sesi perangkat lain telah dicabut.' };
+  revokeAllUserSessions_(userId, currentToken || null);
+  var updatedUser = dbFindOne('Sheet_Users', { user_id: userId });
+
+  logAudit(userId, user[COL_USERS.WILAYAH_ID], 'CHANGE_PASSWORD', 'User', userId, { sessions_revoked: true });
+  return apiOk_({
+    user: mapUserRow_(updatedUser),
+    token: currentToken || '',
+    must_change_password: false,
+    message: 'Kata sandi berhasil diperbarui dan seluruh sesi perangkat lain telah dicabut.'
+  });
 }
 
-/**
- * Reset Kata Sandi Darurat oleh Superadmin (Tanpa Mencatat Plaintext ke Audit Log)
- */
 function handleResetUserPassword_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin']);
   if (!roleGuard.ok) return roleGuard;
 
-  var targetUserId = payload.target_user_id;
+  var targetUserId = payload && (payload.target_user_id || payload.user_id);
   if (!targetUserId) {
-    return { ok: false, error: 'ID pengguna target wajib diisi.' };
+    return apiErr_('VALIDATION', 'ID pengguna target wajib diisi.');
   }
-  var temporaryPassword = payload.new_temporary_password || 'APII@2026Baru';
+
+  var existing = dbFindOne('Sheet_Users', { user_id: targetUserId });
+  if (!existing) {
+    return apiErr_('NOT_FOUND', 'Pengguna target tidak ditemukan.');
+  }
+
+  var temporaryPassword = (payload && payload.new_temporary_password) || generateRandomPassword_(12);
+  if (String(temporaryPassword).length < 6) {
+    return apiErr_('VALIDATION', 'Kata sandi sementara minimal 6 karakter.');
+  }
   var newHash = hashPassword_(temporaryPassword);
 
-  var updated = dbUpdate('Sheet_Users', COL_USERS.USER_ID, targetUserId, { 6: newHash });
-  if (!updated) {
-    return { ok: false, error: 'Pengguna target tidak ditemukan.' };
-  }
+  var updateFields = {};
+  updateFields[COL_USERS.PASSWORD_HASH] = newHash;
+  updateFields[COL_USERS.MUST_CHANGE_PASSWORD] = 'TRUE';
+  dbUpdate('Sheet_Users', COL_USERS.USER_ID, targetUserId, updateFields);
 
-  // Cabut seluruh sesi aktif pengguna target seketika
   revokeAllUserSessions_(targetUserId);
+  var updatedUser = dbFindOne('Sheet_Users', { user_id: targetUserId });
 
   logAudit(session.userId, session.wilayahId, 'SUPERADMIN_RESET_PASSWORD', 'User', targetUserId, {
-    actionBy: 'Superadmin',
-    sessionsRevoked: true
+    action_by: 'Superadmin',
+    sessions_revoked: true
   });
 
-  return { ok: true, message: 'Kata sandi pengguna berhasil direset menjadi kata sandi sementara dan seluruh sesi aktifnya dicabut.', temporaryPassword: temporaryPassword };
+  return apiOk_({
+    user: mapUserRow_(updatedUser),
+    temp_password: temporaryPassword,
+    message: 'Kata sandi pengguna berhasil direset menjadi kata sandi sementara dan seluruh sesi aktifnya dicabut.'
+  });
 }
-

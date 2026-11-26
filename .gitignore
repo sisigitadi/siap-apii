@@ -32,6 +32,10 @@ PANDUAN EKSEKUTIF & PENJELASAN SISTEM SIAP APII.pdf
 # Mockup desain sumber Stitch (bukan bagian runtime produksi)
 public/*/
 portal/*/
+!portal/demo/
+!portal/lib/
+!portal/modules/
+!portal/workspaces/
 
 # Logs & Scratch
 *.log

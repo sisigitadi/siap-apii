@@ -1,520 +1,651 @@
 /**
- * SIAP APII Enterprise - Authentication & RBAC Session Manager
- * Yayasan Apologet Islam Indonesia (SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023)
- * Pengembang: Sigit Adi Irianto (https://wa.me/6281358575678 | sigitadi.id)
- * 8 Role IDs & 18 Official Roster Accounts for DPP & DPWs
+ * SIAP APII Enterprise v3.2.0 - Authentication & RBAC Session Manager
+ * Routes login, logout, restoreSession, and changePassword through Repo.call.
+ * Server mode stores ONLY minimal session meta + token (never db snapshot, never demo passwords).
  */
 
 const Auth = (() => {
-  const STORAGE_KEY = 'siap_apii_session_v3';
+  const STORAGE_KEY = (typeof CONFIG !== 'undefined' && CONFIG.SESSION_STORAGE_KEY) || 'siap_apii_session_v3';
+  let currentSession = null;
+  let lastAuthMessage = '';
 
-  function buildMonogramAvatar(name, role) {
-    if (typeof window !== 'undefined' && window.State && typeof window.State.createMonogramAvatar === 'function') {
-      return window.State.createMonogramAvatar(name, role);
+  function isDemoMode() {
+    if (typeof Config !== 'undefined' && typeof Config.isDemoMode === 'function') {
+      return Config.isDemoMode();
     }
-    const raw = String(name || 'APII').trim();
-    const titles = /^(ust\.?|ustadz|prof\.?|dr\.?|drs\.?|k\.?h\.?|h\.?|hj\.?|adv\.?|ir\.?)$/i;
-    const words = raw
-      .replace(/[,]/g, ' ')
-      .split(/\s+/)
-      .filter(w => w && !titles.test(w) && !/^[A-Z]\.[A-Za-z.]+$/.test(w));
-    const sourceWords = words.length > 0 ? words : raw.split(/\s+/).filter(Boolean);
-    let initials = 'AP';
-    if (sourceWords.length >= 2) {
-      initials = (sourceWords[0][0] + sourceWords[1][0]).toUpperCase();
-    } else if (sourceWords.length === 1) {
-      initials = sourceWords[0].slice(0, 2).toUpperCase();
+    if (typeof CONFIG !== 'undefined' && typeof CONFIG.isDemoMode === 'function') {
+      return CONFIG.isDemoMode();
     }
-    initials = initials.replace(/[^A-Z0-9]/g, '') || 'AP';
-    const palette = {
-      superadmin: '#0F172A',
-      ketua: '#064E3B',
-      sekretaris: '#0F766E',
-      bendahara: '#B45309',
-      pembina: '#1E3A8A',
-      pengawas: '#4338CA',
-      ketua_divisi: '#047857',
-      anggota_divisi: '#334155',
-      kader_biasa: '#475569'
-    };
-    const bg = palette[String(role || '').toLowerCase()] || '#064E3B';
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="${initials}"><rect width="100" height="100" rx="18" fill="${bg}"/><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="1.5"/><text x="50" y="57" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="36" font-weight="700" fill="#FFFFFF" letter-spacing="1">${initials}</text></svg>`;
-    return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+    return typeof CONFIG !== 'undefined' && CONFIG.RUNTIME_MODE === 'demo';
   }
 
-  const DEFAULT_PASSWORD = 'Demo123';
-
-  const USERNAME_ALIASES = {
-    superadmin: 'admin',
-    administrator: 'admin',
-    ketua_umum: 'ketua',
-    ketum: 'ketua',
-    sekretaris_umum: 'sekretaris',
-    sekjen: 'sekretaris',
-    bendahara_umum: 'bendahara',
-    bendum: 'bendahara',
-    dewan_pembina: 'pembina',
-    dewan_pengawas: 'pengawas',
-    ketua_divisi_humas: 'kadiv_humas',
-    ketua_divisi_litbang: 'kadiv_litbang',
-    ketua_divisi_sosmed: 'kadiv_sosmed',
-    ketua_divisi_dakwah: 'kadiv_dakwah',
-    ketua_divisi_bisnis: 'kadiv_bisnis',
-    ketua_divisi_hukum: 'kadiv_hukum',
-    ketua_divisi_umum: 'kadiv_umum',
-    dai_muda: 'anggota',
-    anggota_divisi: 'anggota',
-    ketua_dpw_jabo: 'ketua_jabo',
-    sekretaris_dpw_jabo: 'sekretaris_jabo',
-    bendahara_dpw_jabo: 'bendahara_jabo',
-    dai_jabo: 'anggota_jabo'
-  };
-
-  // Roster 21 Akun Pengurus Resmi Lengkap Sesuai PRD Bab 2.2 & ART Pasal 16 (Sandi Seragam: Demo123)
-  const DEMO_ACCOUNTS = [
-    // === 1. PIMPINAN HARIAN & DEWAN PIMPINAN TINGGI DPP PUSAT ===
-    {
-      id: 'USR-001',
-      username: 'admin',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Super Administrator Nasional',
-      role: 'superadmin',
-      category: 'Administrator Utama',
-      tenantId: 'DPP_PUSAT',
-      phone: '6281358575678',
-      email: 'admin@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Super Administrator Nasional', 'superadmin')
-    },
-    {
-      id: 'USR-002',
-      username: 'ketua',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Ust. H. Ahmad Fauzi, Lc., M.A.',
-      role: 'ketua',
-      category: 'Ketua Umum DPP',
-      tenantId: 'DPP_PUSAT',
-      phone: '6281358575678',
-      email: 'ketua@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Ust. H. Ahmad Fauzi, Lc., M.A.', 'ketua')
-    },
-    {
-      id: 'USR-003',
-      username: 'sekretaris',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Ust. M. Ridwan, S.Pd.I.',
-      role: 'sekretaris',
-      category: 'Sekretaris Umum DPP',
-      tenantId: 'DPP_PUSAT',
-      phone: '6281298765432',
-      email: 'sekretaris@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Ust. M. Ridwan, S.Pd.I.', 'sekretaris')
-    },
-    {
-      id: 'USR-004',
-      username: 'bendahara',
-      password: DEFAULT_PASSWORD,
-      fullName: 'H. Syamsuddin, S.E., Ak.',
-      role: 'bendahara',
-      category: 'Bendahara Umum DPP',
-      tenantId: 'DPP_PUSAT',
-      phone: '6281287654321',
-      email: 'bendahara@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('H. Syamsuddin, S.E., Ak.', 'bendahara')
-    },
-    {
-      id: 'USR-005',
-      username: 'pembina',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Prof. Dr. K.H. Ma\'ruf Syafi\'i',
-      role: 'pembina',
-      category: 'Dewan Pembina (Executive Read-Only)',
-      tenantId: 'DPP_PUSAT',
-      phone: '628111222333',
-      email: 'pembina@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Prof. Dr. K.H. Ma\'ruf Syafi\'i', 'pembina')
-    },
-    {
-      id: 'USR-006',
-      username: 'pengawas',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Drs. H. Sudirman, Ak., CA',
-      role: 'pengawas',
-      category: 'Dewan Pengawas (Forensic Audit Read-Only)',
-      tenantId: 'DPP_PUSAT',
-      phone: '628111444555',
-      email: 'pengawas@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Drs. H. Sudirman, Ak., CA', 'pengawas')
-    },
-
-    // === 2. KETUA 7 DIVISI RESMI ART PASAL 16 & ANGGOTA (DPP PUSAT) ===
-    {
-      id: 'USR-007',
-      username: 'kadiv_humas',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Ilham Kurniawan, S.I.Kom.',
-      role: 'ketua_divisi',
-      divisi: 'humas',
-      category: 'Ketua Divisi 1: Humas',
-      tenantId: 'DPP_PUSAT',
-      phone: '6281234567801',
-      email: 'humas@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Ilham Kurniawan, S.I.Kom.', 'ketua_divisi')
-    },
-    {
-      id: 'USR-008',
-      username: 'kadiv_litbang',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Ust. Dani Ramadhan, M.Ag.',
-      role: 'ketua_divisi',
-      divisi: 'litbang',
-      category: 'Ketua Divisi 2: Litbang Teologi',
-      tenantId: 'DPP_PUSAT',
-      phone: '6281234567802',
-      email: 'litbang@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Ust. Dani Ramadhan, M.Ag.', 'ketua_divisi')
-    },
-    {
-      id: 'USR-009',
-      username: 'kadiv_sosmed',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Ahmad Farhan, S.Kom.',
-      role: 'ketua_divisi',
-      divisi: 'sosmed',
-      category: 'Ketua Divisi 3: Sosmed & Digital',
-      tenantId: 'DPP_PUSAT',
-      phone: '6281234567803',
-      email: 'sosmed@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Ahmad Farhan, S.Kom.', 'ketua_divisi')
-    },
-    {
-      id: 'USR-010',
-      username: 'kadiv_dakwah',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Ust. Yohanes Fachruddin',
-      role: 'ketua_divisi',
-      divisi: 'dakwah',
-      category: 'Ketua Divisi 4: Dakwah & Pendidikan',
-      tenantId: 'DPP_PUSAT',
-      phone: '6281234567804',
-      email: 'dakwah@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Ust. Yohanes Fachruddin', 'ketua_divisi')
-    },
-    {
-      id: 'USR-011',
-      username: 'kadiv_bisnis',
-      password: DEFAULT_PASSWORD,
-      fullName: 'H. Bambang Hermawan',
-      role: 'ketua_divisi',
-      divisi: 'bisnis',
-      category: 'Ketua Divisi 5: Bisnis & Kaderisasi',
-      tenantId: 'DPP_PUSAT',
-      phone: '6281234567805',
-      email: 'bisnis@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('H. Bambang Hermawan', 'ketua_divisi')
-    },
-    {
-      id: 'USR-012',
-      username: 'kadiv_hukum',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Adv. M. Rizqi, S.H., M.H.',
-      role: 'ketua_divisi',
-      divisi: 'hukum',
-      category: 'Ketua Divisi 6: Hukum & Advokasi (LBH)',
-      tenantId: 'DPP_PUSAT',
-      phone: '6281234567806',
-      email: 'hukum@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Adv. M. Rizqi, S.H., M.H.', 'ketua_divisi')
-    },
-    {
-      id: 'USR-013',
-      username: 'kadiv_umum',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Fathur Rahman, S.Pd.',
-      role: 'ketua_divisi',
-      divisi: 'umum',
-      category: 'Ketua Divisi 7: Umum & Aset',
-      tenantId: 'DPP_PUSAT',
-      phone: '6281234567807',
-      email: 'umum@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Fathur Rahman, S.Pd.', 'ketua_divisi')
-    },
-    {
-      id: 'USR-014',
-      username: 'anggota',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Ust. Zulkifli, S.Th.I.',
-      role: 'anggota_divisi',
-      divisi: 'dakwah',
-      category: 'Kader Da\'i Muda (Lisensi Tingkat 1)',
-      tenantId: 'DPP_PUSAT',
-      phone: '6281234567899',
-      email: 'zulkifli@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Ust. Zulkifli, S.Th.I.', 'anggota_divisi')
-    },
-
-    // === 3. PIMPINAN & DIVISI WILAYAH (DPW JABODETABEK) - KUNCI YURISDIKSI WILAYAH ===
-    {
-      id: 'USR-015',
-      username: 'ketua_jabo',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Ust. Bambang Hidayat, M.Si.',
-      role: 'ketua',
-      isPengurus: true,
-      category: 'Ketua DPW Jabodetabek',
-      tenantId: 'DPW_JABO',
-      phone: '6281234567891',
-      email: 'ketua.jabo@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Ust. Bambang Hidayat, M.Si.', 'ketua')
-    },
-    {
-      id: 'USR-016',
-      username: 'sekretaris_jabo',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Ust. Irwan Setiawan, S.Pd.I.',
-      role: 'sekretaris',
-      isPengurus: true,
-      category: 'Sekretaris DPW Jabodetabek',
-      tenantId: 'DPW_JABO',
-      phone: '6281234567898',
-      email: 'sekretaris.jabo@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Ust. Irwan Setiawan, S.Pd.I.', 'sekretaris')
-    },
-    {
-      id: 'USR-017',
-      username: 'bendahara_jabo',
-      password: DEFAULT_PASSWORD,
-      fullName: 'H. Achmad Syafi’i, S.T.',
-      role: 'bendahara',
-      isPengurus: true,
-      category: 'Bendahara DPW Jabodetabek',
-      tenantId: 'DPW_JABO',
-      phone: '6281234567897',
-      email: 'bendahara.jabo@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('H. Achmad Syafi’i, S.T.', 'bendahara')
-    },
-    {
-      id: 'USR-018',
-      username: 'kadiv_dakwah_jabo',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Ust. Hendra Gunawan, S.Pd.I.',
-      role: 'ketua_divisi',
-      divisi: 'dakwah',
-      isPengurus: true,
-      category: 'Ketua Divisi Dakwah DPW Jabodetabek',
-      tenantId: 'DPW_JABO',
-      phone: '6281234567895',
-      email: 'dakwah.jabo@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Ust. Hendra Gunawan, S.Pd.I.', 'ketua_divisi')
-    },
-    {
-      id: 'USR-019',
-      username: 'kadiv_hukum_jabo',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Adv. Syarif Hidayatullah, S.H.',
-      role: 'ketua_divisi',
-      divisi: 'hukum',
-      isPengurus: true,
-      category: 'Ketua Divisi Hukum DPW Jabodetabek',
-      tenantId: 'DPW_JABO',
-      phone: '6281234567894',
-      email: 'hukum.jabo@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Adv. Syarif Hidayatullah, S.H.', 'ketua_divisi')
-    },
-    {
-      id: 'USR-020',
-      username: 'anggota_jabo',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Ust. Fajar Ramadhan, S.Sos.',
-      role: 'anggota_divisi',
-      divisi: 'dakwah',
-      isPengurus: true,
-      category: 'Anggota Divisi Dakwah DPW Jabodetabek',
-      tenantId: 'DPW_JABO',
-      phone: '6281234567896',
-      email: 'anggota.jabo@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Ust. Fajar Ramadhan, S.Sos.', 'anggota_divisi')
-    },
-
-    // === 4. SIMULASI KADER BIASA / BUKAN PENGURUS (AKSES PORTAL DITOLAK) ===
-    {
-      id: 'KAD-001',
-      username: 'kader_ahmad',
-      password: DEFAULT_PASSWORD,
-      fullName: 'Ahmad Fauzan (Kader Umum)',
-      role: 'kader_biasa',
-      isPengurus: false,
-      category: 'Kader Biasa (Bukan Pengurus - Akses Ditolak)',
-      tenantId: 'DPW_JABO',
-      phone: '6281299998888',
-      email: 'ahmad.fauzan@gmail.com',
-      avatar: buildMonogramAvatar('Ahmad Fauzan (Kader Umum)', 'kader_biasa'),
-      isActive: true
+  function normalizeUser(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    if (typeof Adapters !== 'undefined' && typeof Adapters.normalizeUser === 'function') {
+      return Adapters.normalizeUser(raw);
     }
-  ];
+    const role = raw.role || 'anggota_divisi';
+    const tenantId = raw.tenantId || raw.wilayah_id || 'DPP_PUSAT';
+    const fullName = raw.fullName || raw.fullname || raw.username || '';
+    const isNationalExecutive = raw.isNationalExecutive !== undefined
+      ? Boolean(raw.isNationalExecutive)
+      : (raw.is_national_executive !== undefined
+        ? Boolean(raw.is_national_executive)
+        : (['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas'].includes(role) && tenantId === 'DPP_PUSAT'));
+    return {
+      id: raw.id || raw.userId || raw.user_id || '',
+      userId: raw.userId || raw.user_id || raw.id || '',
+      username: raw.username || '',
+      fullName,
+      role,
+      divisi: raw.divisi || null,
+      category: raw.category || ((typeof CONFIG !== 'undefined' && CONFIG.ROLES && CONFIG.ROLES[role]) ? CONFIG.ROLES[role].label : role),
+      tenantId,
+      wilayahId: tenantId,
+      phone: raw.phone || '',
+      email: raw.email || '',
+      avatar: raw.avatar || '',
+      isActive: raw.isActive !== false && raw.is_active !== false,
+      isPengurus: raw.isPengurus !== false && raw.is_pengurus !== false && role !== 'kader_biasa',
+      mustChangePassword: Boolean(raw.mustChangePassword || raw.must_change_password),
+      isNationalExecutive,
+      isPembinaReadOnly: role === 'pembina',
+      isPengawasReadOnly: role === 'pengawas'
+    };
+  }
 
-  let currentSession = null;
+  function serializeMinimalSession(session) {
+    if (!session || !session.user) return null;
+    const u = session.user;
+    return {
+      token: session.token || '',
+      userId: u.id || u.userId || '',
+      username: u.username || '',
+      fullName: u.fullName || '',
+      role: u.role || '',
+      tenantId: u.tenantId || 'DPP_PUSAT',
+      divisi: u.divisi || null,
+      expiresAt: session.expiresAt || '',
+      mustChangePassword: Boolean(session.mustChangePassword || u.mustChangePassword),
+      user: {
+        id: u.id || u.userId || '',
+        userId: u.userId || u.id || '',
+        username: u.username || '',
+        fullName: u.fullName || '',
+        role: u.role || '',
+        divisi: u.divisi || null,
+        category: u.category || '',
+        tenantId: u.tenantId || 'DPP_PUSAT',
+        wilayahId: u.tenantId || 'DPP_PUSAT',
+        phone: u.phone || '',
+        email: u.email || '',
+        avatar: u.avatar || '',
+        isActive: u.isActive !== false,
+        isPengurus: u.isPengurus !== false,
+        mustChangePassword: Boolean(session.mustChangePassword || u.mustChangePassword),
+        isNationalExecutive: Boolean(u.isNationalExecutive),
+        isPembinaReadOnly: u.role === 'pembina',
+        isPengawasReadOnly: u.role === 'pengawas'
+      }
+    };
+  }
 
-  function resolveAccountByUsername(rawUsername) {
-    const clean = String(rawUsername || '').trim().toLowerCase();
-    if (!clean) return null;
-    const mapped = USERNAME_ALIASES[clean] || clean;
-    return DEMO_ACCOUNTS.find(
-      u => u.username.toLowerCase() === mapped || u.username.toLowerCase() === clean
-    ) || null;
+  function saveSessionToStorage(session) {
+    currentSession = serializeMinimalSession(session);
+    try {
+      if (typeof localStorage !== 'undefined' && currentSession) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(currentSession));
+      }
+    } catch (e) {
+      console.warn('Gagal menyimpan sesi pengurus:', e);
+    }
+    return currentSession;
+  }
+
+  function clearStoredSession() {
+    currentSession = null;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(STORAGE_KEY);
+      }
+    } catch (e) {}
+  }
+
+  function loadStoredSession() {
+    try {
+      if (typeof localStorage === 'undefined') return null;
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.user || !parsed.token) return null;
+      if (parsed.user.isActive === false || parsed.user.isPengurus === false || parsed.user.role === 'kader_biasa') {
+        clearStoredSession();
+        return null;
+      }
+      parsed.user = normalizeUser(parsed.user);
+      currentSession = parsed;
+      return currentSession;
+    } catch (e) {
+      clearStoredSession();
+      return null;
+    }
+  }
+
+  function syncDemoReferenceVisibility() {
+    if (typeof document === 'undefined') return;
+    const demo = isDemoMode();
+    const refBox = document.getElementById('login-jabatan-reference');
+    if (refBox) {
+      if (demo) {
+        refBox.classList.remove('hidden');
+        refBox.hidden = false;
+        if (refBox.style) refBox.style.display = '';
+      } else {
+        refBox.classList.add('hidden');
+        refBox.hidden = true;
+        if (refBox.style) refBox.style.display = 'none';
+      }
+    }
+    const pwdInput = document.getElementById('login-password');
+    if (pwdInput) {
+      pwdInput.placeholder = demo
+        ? 'Masukkan kata sandi pengurus (Demo: Demo123)'
+        : 'Masukkan kata sandi pengurus';
+    }
+  }
+
+  function ensureDemoBanner() {
+    if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') return;
+    const demo = isDemoMode();
+    let banner = document.getElementById('portal-demo-mode-banner');
+    if (!demo) {
+      if (banner) {
+        banner.classList.add('hidden');
+        if (banner.style) banner.style.display = 'none';
+      }
+      return;
+    }
+
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'portal-demo-mode-banner';
+      banner.setAttribute('role', 'status');
+      banner.setAttribute('aria-live', 'polite');
+      banner.className = 'w-full bg-[#FEF3C7] text-[#78350F] border-b border-amber-400 px-4 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 z-[60] relative';
+      banner.innerHTML = `
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="px-2 py-0.5 rounded bg-[#78350F] text-white text-[11px] font-extrabold tracking-wide shrink-0">MODE DEMO</span>
+          <span class="leading-snug">Simulasi lokal aktif: data tersimpan di peramban ini dan bukan data server produksi.</span>
+        </div>
+        <button type="button" id="btn-exit-demo-mode" class="min-h-[44px] px-3 py-1.5 rounded-lg bg-white border border-amber-700 text-[#78350F] hover:bg-amber-50 font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#78350F]">
+          Kembali ke Mode Server
+        </button>
+      `;
+      if (typeof document.body.insertBefore === 'function' && document.body.firstChild) {
+        document.body.insertBefore(banner, document.body.firstChild);
+      } else {
+        document.body.appendChild(banner);
+      }
+      const exitBtn = document.getElementById('btn-exit-demo-mode');
+      if (exitBtn) {
+        exitBtn.addEventListener('click', () => {
+          try {
+            if (typeof window !== 'undefined' && window.sessionStorage) {
+              window.sessionStorage.removeItem((typeof CONFIG !== 'undefined' && CONFIG.RUNTIME_SESSION_KEY) || 'siap_apii_runtime_mode');
+            }
+            if (typeof window !== 'undefined' && window.location) {
+              const url = new URL(window.location.href);
+              url.searchParams.set('demo', '0');
+              window.location.href = url.toString();
+            }
+          } catch (e) {}
+        });
+      }
+    }
+
+    // Hide exit button on dedicated siapii.sigitadi.id demo host
+    const exitBtn = document.getElementById('btn-exit-demo-mode');
+    if (exitBtn) {
+      const host = (typeof window !== 'undefined' && window.location && window.location.hostname)
+        ? String(window.location.hostname).toLowerCase()
+        : '';
+      const isDedicatedDemoHost = /^(www\.)?siapii\.sigitadi\.id$/i.test(host);
+      exitBtn.classList.toggle('hidden', isDedicatedDemoHost);
+    }
+
+    banner.classList.remove('hidden');
+    if (banner.style) banner.style.display = 'flex';
+  }
+
+  function showServerErrorScreen(message) {
+    if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') return;
+    let screen = document.getElementById('portal-server-error-screen');
+    if (!screen) {
+      screen = document.createElement('section');
+      screen.id = 'portal-server-error-screen';
+      screen.setAttribute('role', 'alert');
+      screen.setAttribute('aria-labelledby', 'server-error-title');
+      screen.className = 'fixed inset-0 z-[65] bg-slate-100 flex items-center justify-center p-4';
+      screen.innerHTML = `
+        <div class="max-w-md w-full bg-white rounded-xl border border-slate-300 shadow-lg p-6 flex flex-col gap-4">
+          <div class="flex items-start gap-3">
+            <span class="material-symbols-outlined text-[28px] text-[#991B1B] shrink-0" aria-hidden="true">cloud_off</span>
+            <div>
+              <h2 id="server-error-title" class="font-display font-bold text-lg text-slate-900">Koneksi Server Bermasalah</h2>
+              <p id="portal-server-error-text" class="text-xs text-slate-700 mt-1 leading-relaxed"></p>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200">
+            <button type="button" id="btn-retry-server-connection"
+              class="min-h-[44px] px-4 py-2 rounded-lg bg-[#064E3B] hover:bg-[#003527] text-white font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#064E3B] focus:ring-offset-2">
+              Coba Lagi
+            </button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(screen);
+
+      const retryBtn = document.getElementById('btn-retry-server-connection');
+      if (retryBtn) {
+        retryBtn.addEventListener('click', async () => {
+          retryBtn.disabled = true;
+          retryBtn.textContent = 'Memeriksa...';
+          try {
+            await restoreSession();
+          } finally {
+            retryBtn.disabled = false;
+            retryBtn.textContent = 'Coba Lagi';
+          }
+        });
+      }
+    }
+
+    const textEl = document.getElementById('portal-server-error-text');
+    if (textEl) {
+      textEl.textContent = message || 'Server API belum dapat dihubungi atau belum dikonfigurasi. Periksa jaringan lalu tekan Coba Lagi.';
+    }
+    screen.classList.remove('hidden');
+    if (screen.style) screen.style.display = 'flex';
+  }
+
+  function hideServerErrorScreen() {
+    if (typeof document === 'undefined') return;
+    const screen = document.getElementById('portal-server-error-screen');
+    if (screen) {
+      screen.classList.add('hidden');
+      if (screen.style) screen.style.display = 'none';
+    }
+  }
+
+  function showLoginMessage(msg) {
+    if (typeof document === 'undefined') return;
+    const banner = document.getElementById('login-error-banner');
+    const textEl = document.getElementById('login-error-text');
+    if (textEl) textEl.textContent = msg || '';
+    if (banner) {
+      if (msg) banner.classList.remove('hidden');
+      else banner.classList.add('hidden');
+    }
+  }
+
+  function hydrateBootstrapData(data) {
+    if (!data || typeof data !== 'object') return;
+    if (typeof State === 'undefined') return;
+    const patch = {};
+    if (Array.isArray(data.wilayah_list)) {
+      patch.wilayah = data.wilayah_list.map(w => (
+        typeof Adapters !== 'undefined' && typeof Adapters.normalizeWilayah === 'function'
+          ? Adapters.normalizeWilayah(w)
+          : w
+      ));
+    }
+    if (data.settings && typeof data.settings === 'object') {
+      patch.settings = typeof Adapters !== 'undefined' && typeof Adapters.toCamelCase === 'function'
+        ? Adapters.toCamelCase(data.settings)
+        : data.settings;
+    }
+    if (Object.keys(patch).length > 0 && typeof State.patchDb === 'function') {
+      State.patchDb(patch);
+    }
   }
 
   function init() {
-    loadSession();
-    // Tidak ada auto-login diam-diam: jika sesi kosong/tidak sah, halaman Login ditampilkan
+    syncDemoReferenceVisibility();
+    ensureDemoBanner();
+    loadStoredSession();
   }
 
-  function loadSession() {
-    try {
-      const legacyDefaultPassRe = /^(APII@Admin2026|Ketua@2026|Sekretaris@2026|Bendahara@2026|Pembina@2026|Pengawas@2026|Kadiv@2026|Anggota@2026|Jabo@2026|Kader@2026)$/;
-      const savedAccounts = localStorage.getItem('apii_custom_accounts');
-      if (savedAccounts) {
-        const parsed = JSON.parse(savedAccounts);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          parsed.forEach(p => {
-            if (!p.avatar || String(p.avatar).includes('images.unsplash.com')) {
-              p.avatar = buildMonogramAvatar(p.fullName || p.username, p.role);
-            }
-            if (!p.password || legacyDefaultPassRe.test(String(p.password))) {
-              p.password = DEFAULT_PASSWORD;
-            }
-            const idx = DEMO_ACCOUNTS.findIndex(d => d.id === p.id || d.username === p.username);
-            if (idx !== -1) {
-              DEMO_ACCOUNTS[idx] = Object.assign({}, DEMO_ACCOUNTS[idx], p);
-            } else {
-              DEMO_ACCOUNTS.push(p);
-            }
-          });
-        }
-      }
-
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        currentSession = JSON.parse(raw);
-        // Pastikan akun sesi saat ini masih aktif dan berstatus pengurus sah
-        const acc = DEMO_ACCOUNTS.find(u => u.id === currentSession?.user?.id);
-        if (!currentSession?.user || (acc && (acc.isActive === false || acc.isPengurus === false || acc.role === 'kader_biasa'))) {
-          currentSession = null;
-          localStorage.removeItem(STORAGE_KEY);
-        } else if (acc) {
-          // Segarkan atribut session user langsung dari roster terbaru agar tidak ada data basi
-          currentSession.user = Object.assign({}, currentSession.user, {
-            username: acc.username,
-            fullName: acc.fullName,
-            role: acc.role,
-            divisi: acc.divisi || null,
-            category: acc.category,
-            tenantId: acc.tenantId,
-            phone: acc.phone,
-            email: acc.email,
-            avatar: acc.avatar || buildMonogramAvatar(acc.fullName, acc.role)
-          });
-        }
-      }
-    } catch (e) {
-      console.warn('Gagal memuat sesi pengurus:', e);
-      currentSession = null;
-    }
-  }
-
-  function syncSessionToDatabase(session) {
-    try {
-      if (typeof window !== 'undefined' && window.State && typeof window.State.getDb === 'function') {
-        const db = window.State.getDb();
-        if (db && Array.isArray(db.sessions) && session) {
-          db.sessions = db.sessions.filter(s => !s.isCurrent && s.token !== session.token);
-          db.sessions.forEach(s => { s.isCurrent = false; });
-          db.sessions.unshift({
-            token: session.token,
-            userId: session.userId,
-            username: session.username,
-            fullName: session.fullName,
-            role: session.role,
-            tenantId: session.tenantId,
-            wilayahId: session.tenantId,
-            divisi: session.divisi || null,
-            device: session.device,
-            ipAddress: session.ipAddress,
-            loginAt: session.loginAt,
-            expiresAt: session.expiresAt,
-            isCurrent: true
-          });
-          if (typeof window.State.saveDatabase === 'function') {
-            window.State.saveDatabase();
-          }
-        }
-      }
-    } catch (e) { }
-  }
-
-  function saveSession(session) {
-    currentSession = session;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-    } catch (e) {
-      console.error('Gagal menyimpan sesi pengurus:', e);
-    }
-    syncSessionToDatabase(session);
-    // Siarkan pembaruan sesi ke seluruh UI
-    if (window.App && typeof window.App.onSessionChanged === 'function') {
-      window.App.onSessionChanged(currentSession);
-    }
-  }
-
-  function login(username, password) {
-    const acc = resolveAccountByUsername(username);
-    if (!acc || acc.password !== String(password || '')) {
-      return { ok: false, error: 'Username jabatan atau kata sandi tidak valid.' };
+  async function login(username, password) {
+    const cleanUser = String(username || '').trim();
+    const rawPass = String(password || '');
+    if (!cleanUser || !rawPass) {
+      return { ok: false, code: 'VALIDATION', error: 'Username jabatan dan kata sandi wajib diisi.' };
     }
 
-    if (acc.isPengurus === false || acc.role === 'kader_biasa') {
+    const deviceLabel = (typeof navigator !== 'undefined' && navigator.userAgent)
+      ? (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'Mobile Browser / Web' : 'Desktop Browser / Web')
+      : 'Portal Web Session';
+
+    let res;
+    if (typeof Repo !== 'undefined' && typeof Repo.call === 'function') {
+      res = await Repo.call('login', {
+        username: cleanUser,
+        password: rawPass,
+        meta: { device: deviceLabel }
+      }, { skipGlobalAuthHandling: true });
+    } else {
+      return { ok: false, code: 'NETWORK', error: 'Modul Repo belum dimuat.' };
+    }
+
+    if (!res || !res.ok) {
+      const isKader = res && res.code === 'FORBIDDEN_ROLE';
       return {
         ok: false,
-        isKaderNonPengurus: true,
-        user: acc,
-        error: 'Akses Ditolak: Anda terdaftar sebagai Kader Biasa (Bukan Pengurus) dan tidak memiliki SK Mandat Kepengurusan. Portal Pengurus (SIAP APII) dikhususkan secara eksklusif bagi Pengurus Resmi DPP & DPW. Silakan akses layanan KTA Digital dan konsultasi melalui Portal Publik (/public).'
+        code: (res && res.code) || 'VALIDATION',
+        isKaderNonPengurus: isKader,
+        user: res && res.data && res.data.user ? normalizeUser(res.data.user) : undefined,
+        error: (res && res.error) ? res.error : 'Username jabatan atau kata sandi tidak valid.'
       };
     }
 
-    if (acc.isActive === false) {
-      return { ok: false, error: 'Akun Anda berstatus Demisioner / Dinonaktifkan oleh Administrator.' };
+    const payloadData = res.data || {};
+    const user = normalizeUser(payloadData.user);
+    if (!user || user.isPengurus === false || user.role === 'kader_biasa') {
+      return {
+        ok: false,
+        code: 'FORBIDDEN_ROLE',
+        isKaderNonPengurus: true,
+        user,
+        error: 'Akses Ditolak: Anda terdaftar sebagai Kader Biasa (Bukan Pengurus).'
+      };
+    }
+    if (user.isActive === false) {
+      return {
+        ok: false,
+        code: 'AUTH_EXPIRED',
+        error: 'Akun Anda berstatus Demisioner / Dinonaktifkan oleh Administrator.'
+      };
     }
 
-    const session = createSessionObject(acc);
-    saveSession(session);
-    return { ok: true, session };
+    const mustChange = Boolean(payloadData.must_change_password || user.mustChangePassword);
+    user.mustChangePassword = mustChange;
+
+    const session = saveSessionToStorage({
+      token: payloadData.token || '',
+      expiresAt: payloadData.expires_at || '',
+      mustChangePassword: mustChange,
+      user
+    });
+
+    lastAuthMessage = '';
+    hideServerErrorScreen();
+
+    if (typeof window !== 'undefined' && window.App && typeof window.App.onSessionChanged === 'function') {
+      window.App.onSessionChanged(session);
+    }
+
+    if (mustChange && typeof Repo !== 'undefined' && typeof Repo.openForcedPasswordModal === 'function') {
+      Repo.openForcedPasswordModal('Akun Anda masih menggunakan kata sandi sementara. Silakan ganti kata sandi sebelum melanjutkan.');
+    }
+
+    return { ok: true, session, mustChangePassword: mustChange };
   }
 
-  function loginAsUser(username) {
-    const acc = resolveAccountByUsername(username);
-    if (acc) {
-      if (acc.isPengurus === false || acc.role === 'kader_biasa') {
-        if (window.App && typeof window.App.showKaderAccessDeniedModal === 'function') {
-          window.App.showKaderAccessDeniedModal(acc);
-        } else if (window.App && typeof window.App.showToast === 'function') {
-          window.App.showToast('Akses Ditolak: Kader biasa (bukan pengurus) dilarang masuk Portal Pengurus!', 'error');
-        }
-        return null;
-      }
-      if (acc.isActive === false) {
-        console.warn('Akun demisioner:', username);
-        return null;
-      }
-      const session = createSessionObject(acc);
-      saveSession(session);
-      return session;
+  async function loginAsUser(username) {
+    if (!isDemoMode() || typeof DemoAccounts === 'undefined') {
+      return null;
     }
-    return null;
+    const acc = DemoAccounts.resolveAccountByUsername(username);
+    if (!acc) return null;
+    if (acc.isPengurus === false || acc.role === 'kader_biasa') {
+      if (typeof window !== 'undefined' && window.App && typeof window.App.showKaderAccessDeniedModal === 'function') {
+        window.App.showKaderAccessDeniedModal(acc);
+      } else if (typeof window !== 'undefined' && window.App && typeof window.App.showToast === 'function') {
+        window.App.showToast('Akses Ditolak: Kader biasa (bukan pengurus) dilarang masuk Portal Pengurus!', 'error');
+      }
+      return null;
+    }
+    if (acc.isActive === false) {
+      return null;
+    }
+    const res = await login(acc.username, acc.password);
+    return res && res.ok ? res.session : null;
+  }
+
+  async function logout(opts = {}) {
+    const activeToken = currentSession && currentSession.token ? currentSession.token : '';
+    if (activeToken && typeof Repo !== 'undefined' && typeof Repo.call === 'function') {
+      try {
+        await Repo.call('logout', {}, { token: activeToken, skipGlobalAuthHandling: true });
+      } catch (e) {}
+    }
+    clearStoredSession();
+    if (!isDemoMode() && typeof State !== 'undefined' && typeof State.resetInMemoryDb === 'function') {
+      State.resetInMemoryDb();
+    }
+    if (typeof Repo !== 'undefined' && typeof Repo.closeForcedPasswordModal === 'function') {
+      Repo.closeForcedPasswordModal();
+    }
+    if (typeof window !== 'undefined' && window.App && typeof window.App.onSessionLoggedOut === 'function') {
+      window.App.onSessionLoggedOut(opts);
+    }
+    return { ok: true };
+  }
+
+  function handleAuthExpired(reason) {
+    const msg = reason || 'Sesi pengurus telah berakhir atau dicabut. Silakan masuk kembali.';
+    lastAuthMessage = msg;
+    clearStoredSession();
+    if (!isDemoMode() && typeof State !== 'undefined' && typeof State.resetInMemoryDb === 'function') {
+      State.resetInMemoryDb();
+    }
+    if (typeof Repo !== 'undefined' && typeof Repo.closeForcedPasswordModal === 'function') {
+      Repo.closeForcedPasswordModal();
+    }
+    if (typeof window !== 'undefined' && window.App && typeof window.App.onSessionLoggedOut === 'function') {
+      window.App.onSessionLoggedOut({ skipToast: true });
+    }
+    showLoginMessage(msg);
+    if (typeof window !== 'undefined' && window.App && typeof window.App.showToast === 'function') {
+      window.App.showToast(msg, 'warning');
+    }
+  }
+
+  async function restoreSession() {
+    syncDemoReferenceVisibility();
+    ensureDemoBanner();
+
+    const stored = loadStoredSession();
+    const demo = isDemoMode();
+
+    if (!demo && typeof ApiClient !== 'undefined' && !ApiClient.getApiUrl()) {
+      showServerErrorScreen('Endpoint server API belum dikonfigurasi. Atur URL Apps Script atau buka halaman dengan ?demo=1 untuk Mode Demo.');
+      return { ok: false, authenticated: false, code: 'NETWORK' };
+    }
+
+    if (!stored || !stored.token) {
+      if (!demo && typeof Repo !== 'undefined') {
+        const pingRes = await Repo.call('ping', {}, { skipGlobalAuthHandling: true });
+        if (!pingRes.ok && pingRes.code === 'NETWORK') {
+          showServerErrorScreen(pingRes.error || 'Tidak dapat terhubung ke server API.');
+          return { ok: false, authenticated: false, code: 'NETWORK', error: pingRes.error };
+        }
+      }
+      hideServerErrorScreen();
+      return { ok: true, authenticated: false };
+    }
+
+    if (typeof Repo === 'undefined' || typeof Repo.call !== 'function') {
+      return { ok: false, authenticated: false, code: 'NETWORK' };
+    }
+
+    const res = await Repo.call('getBootstrap', {}, { token: stored.token, skipGlobalAuthHandling: true });
+    if (res && res.ok) {
+      hideServerErrorScreen();
+      const data = res.data || {};
+      const user = normalizeUser(data.user || stored.user);
+      const mustChange = Boolean(data.must_change_password || (user && user.mustChangePassword));
+      if (user) user.mustChangePassword = mustChange;
+      hydrateBootstrapData(data);
+      const session = saveSessionToStorage({
+        token: stored.token,
+        expiresAt: stored.expiresAt || '',
+        mustChangePassword: mustChange,
+        user
+      });
+      if (mustChange && typeof Repo.openForcedPasswordModal === 'function') {
+        Repo.openForcedPasswordModal('Anda wajib mengganti kata sandi sementara sebelum mengakses sistem.');
+      }
+      return { ok: true, authenticated: true, session, mustChangePassword: mustChange };
+    }
+
+    if (res && res.code === 'AUTH_EXPIRED') {
+      hideServerErrorScreen();
+      handleAuthExpired(res.error || 'Sesi pengurus telah berakhir. Silakan login kembali.');
+      return { ok: false, authenticated: false, code: 'AUTH_EXPIRED', error: res.error };
+    }
+
+    if (!demo && res && res.code === 'NETWORK') {
+      showServerErrorScreen(res.error || 'Gagal menghubungi server API.');
+      return { ok: false, authenticated: false, code: 'NETWORK', error: res.error };
+    }
+
+    clearStoredSession();
+    return { ok: false, authenticated: false, code: (res && res.code) || 'AUTH_EXPIRED', error: res && res.error };
+  }
+
+  async function changePassword(oldPassword, newPassword) {
+    if (!currentSession || !currentSession.token) {
+      return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak aktif. Silakan masuk kembali.' };
+    }
+    const res = await Repo.call('changePassword', {
+      old_password: String(oldPassword || ''),
+      new_password: String(newPassword || '')
+    }, {
+      token: currentSession.token,
+      skipGlobalAuthHandling: true
+    });
+
+    if (!res.ok) {
+      if (res.code === 'AUTH_EXPIRED') {
+        handleAuthExpired(res.error);
+      }
+      return res;
+    }
+
+    const data = res.data || {};
+    const updatedUser = data.user ? normalizeUser(data.user) : currentSession.user;
+    if (updatedUser) updatedUser.mustChangePassword = false;
+
+    saveSessionToStorage({
+      token: data.token || currentSession.token,
+      expiresAt: currentSession.expiresAt || '',
+      mustChangePassword: false,
+      user: updatedUser
+    });
+
+    if (typeof Repo !== 'undefined' && typeof Repo.closeForcedPasswordModal === 'function') {
+      Repo.closeForcedPasswordModal();
+    }
+
+    return res;
+  }
+
+  async function onTenantChanged(tenantCode, activeWorkspace = 'dashboard') {
+    const user = getCurrentUser();
+    if (!user) return { ok: false, code: 'AUTH_EXPIRED' };
+    if (!user.isNationalExecutive && user.tenantId !== tenantCode) {
+      return { ok: false, code: 'FORBIDDEN_TENANT', error: 'Akun pengurus wilayah tidak dapat mengganti yurisdiksi.' };
+    }
+    user.tenantId = tenantCode;
+    user.wilayahId = tenantCode;
+    currentSession.tenantId = tenantCode;
+    saveSessionToStorage(currentSession);
+    if (typeof Repo !== 'undefined' && typeof Repo.loadWorkspace === 'function') {
+      return Repo.loadWorkspace(activeWorkspace || 'dashboard', { tenant: tenantCode });
+    }
+    return { ok: true };
+  }
+
+  function isAuthenticated() {
+    return !!(currentSession && currentSession.user && currentSession.user.isPengurus !== false && currentSession.user.role !== 'kader_biasa');
+  }
+
+  function getCurrentUser() {
+    return isAuthenticated() ? currentSession.user : null;
+  }
+
+  function getSession() {
+    return isAuthenticated() ? currentSession : null;
+  }
+
+  function getToken() {
+    return isAuthenticated() ? (currentSession.token || '') : '';
+  }
+
+  function getLastAuthMessage() {
+    return lastAuthMessage;
+  }
+
+  function hasPermission(permission) {
+    const user = getCurrentUser();
+    if (!user) return false;
+    if (user.role === 'superadmin') return true;
+    if (user.isPengurus === false || user.role === 'kader_biasa') return false;
+
+    if (user.role === 'ketua_divisi') {
+      if (permission === 'advokasi:manage' && user.divisi !== 'hukum') return false;
+      if (permission === 'muallaf:manage' && user.divisi !== 'dakwah') return false;
+      if (permission === 'aset:loan' && user.divisi !== 'umum' && user.divisi !== 'dakwah') return false;
+    }
+
+    if (user.role === 'anggota_divisi') {
+      if (permission === 'muallaf:manage' && user.divisi !== 'dakwah') return false;
+    }
+
+    const roleDef = (typeof CONFIG !== 'undefined' && CONFIG.ROLES) ? CONFIG.ROLES[user.role] : null;
+    if (!roleDef) return false;
+    if (roleDef.permissions.includes('*')) return true;
+    return roleDef.permissions.includes(permission);
+  }
+
+  function canAccessWorkspace(workspaceName) {
+    const user = getCurrentUser();
+    if (!user) return false;
+    if (user.role === 'superadmin') return true;
+    if (user.isPengurus === false || user.role === 'kader_biasa') return false;
+
+    if (user.role === 'ketua_divisi') {
+      if (workspaceName === 'advokasi') return user.divisi === 'hukum';
+      if (workspaceName === 'muallaf') return user.divisi === 'dakwah' || user.divisi === 'umum';
+    }
+
+    if (user.role === 'anggota_divisi') {
+      if (workspaceName === 'muallaf') return user.divisi === 'dakwah';
+    }
+
+    const roleDef = (typeof CONFIG !== 'undefined' && CONFIG.ROLES) ? CONFIG.ROLES[user.role] : null;
+    if (!roleDef || !Array.isArray(roleDef.allowedWorkspaces)) return false;
+    return roleDef.allowedWorkspaces.includes(workspaceName);
+  }
+
+  function isReadOnly() {
+    const user = getCurrentUser();
+    if (!user) return false;
+    return !!(user.role === 'pembina' || user.role === 'pengawas' || user.isPembinaReadOnly || user.isPengawasReadOnly);
+  }
+
+  function getRoleDutySummary() {
+    const user = getCurrentUser();
+    if (!user) return '';
+    const roleDef = (typeof CONFIG !== 'undefined' && CONFIG.ROLES) ? CONFIG.ROLES[user.role] : null;
+    return roleDef ? roleDef.desc : '';
   }
 
   function getRoleTitleByYurisdiksi(role, tenantId, divisi) {
     const isPusat = tenantId === 'DPP_PUSAT';
     let divName = '';
-    if (divisi && window.CONFIG && CONFIG.DIVISIONS) {
+    if (divisi && typeof CONFIG !== 'undefined' && CONFIG.DIVISIONS) {
       const dObj = CONFIG.DIVISIONS.find(d => d.code === divisi);
       divName = dObj ? dObj.name.replace('Divisi ', '') : divisi.toUpperCase();
     }
@@ -541,250 +672,57 @@ const Auth = (() => {
     }
   }
 
-  function createSessionObject(acc) {
-    const isNationalExecutive = ['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas'].includes(acc.role) && acc.tenantId === 'DPP_PUSAT';
-    const now = new Date();
-    const expires = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-    const fmt = (typeof window !== 'undefined' && window.State && typeof window.State.formatWaktu === 'function')
-      ? window.State.formatWaktu
-      : (d) => d.toISOString();
-    const deviceLabel = (typeof navigator !== 'undefined' && navigator.userAgent)
-      ? (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'Mobile Browser / Web' : 'Desktop Browser / Web')
-      : 'Portal Web Session';
-
-    return {
-      token: 'sess_' + Math.random().toString(36).substring(2) + Date.now().toString(36),
-      userId: acc.id,
-      username: acc.username,
-      fullName: acc.fullName,
-      role: acc.role,
-      tenantId: acc.tenantId,
-      divisi: acc.divisi || null,
-      device: deviceLabel,
-      ipAddress: '127.0.0.1',
-      loginAt: fmt(now),
-      expiresAt: fmt(expires),
-      isCurrent: true,
-      user: {
-        id: acc.id,
-        username: acc.username,
-        fullName: acc.fullName,
-        role: acc.role,
-        divisi: acc.divisi || null,
-        category: acc.category,
-        tenantId: acc.tenantId,
-        phone: acc.phone,
-        email: acc.email,
-        avatar: acc.avatar || buildMonogramAvatar(acc.fullName, acc.role),
-        isNationalExecutive: isNationalExecutive,
-        isPembinaReadOnly: acc.role === 'pembina',
-        isPengawasReadOnly: acc.role === 'pengawas'
-      }
-    };
-  }
-
-  function logout() {
-    const activeToken = currentSession?.token;
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch (e) { }
-    try {
-      if (typeof window !== 'undefined' && window.State && typeof window.State.getDb === 'function') {
-        const db = window.State.getDb();
-        if (db && Array.isArray(db.sessions)) {
-          db.sessions = db.sessions.filter(s => !s.isCurrent && (!activeToken || s.token !== activeToken));
-          if (typeof window.State.saveDatabase === 'function') {
-            window.State.saveDatabase();
-          }
-        }
-      }
-    } catch (e) { }
-    currentSession = null;
-    if (window.App && typeof window.App.onSessionLoggedOut === 'function') {
-      window.App.onSessionLoggedOut();
-    }
-  }
-
-  function isAuthenticated() {
-    return !!(currentSession && currentSession.user && currentSession.user.isPengurus !== false && currentSession.user.role !== 'kader_biasa');
-  }
-
-  function getCurrentUser() {
-    return isAuthenticated() ? currentSession.user : null;
-  }
-
-  function hasPermission(permission) {
-    const user = getCurrentUser();
-    if (!user) return false;
-    if (user.role === 'superadmin') return true;
-
-    // Strict Gate: Kader biasa / non-pengurus dilarang memiliki izin sistem apapun
-    if (user.isPengurus === false || user.role === 'kader_biasa') return false;
-
-    // Guard Spesialisasi 7 Divisi Resmi ART Pasal 16:
-    // Ketua Divisi hanya memiliki izin fungsional sesuai divisinya sendiri
-    if (user.role === 'ketua_divisi') {
-      if (permission === 'advokasi:manage' && user.divisi !== 'hukum') return false;
-      if (permission === 'muallaf:manage' && user.divisi !== 'dakwah') return false;
-      if (permission === 'aset:loan' && user.divisi !== 'umum' && user.divisi !== 'dakwah') return false;
-    }
-
-    // Anggota Divisi / Da'i Lapangan
-    if (user.role === 'anggota_divisi') {
-      if (permission === 'muallaf:manage' && user.divisi !== 'dakwah') return false;
-    }
-
-    const roleDef = CONFIG.ROLES[user.role];
-    if (!roleDef) return false;
-    if (roleDef.permissions.includes('*')) return true;
-    return roleDef.permissions.includes(permission);
-  }
-
-  function canAccessWorkspace(workspaceName) {
-    const user = getCurrentUser();
-    if (!user) return false;
-    if (user.role === 'superadmin') return true;
-
-    // Strict Gate: Kader biasa / non-pengurus dilarang masuk ke ruang kerja manapun
-    if (user.isPengurus === false || user.role === 'kader_biasa') return false;
-
-    // Spesialisasi Dinamis Ketua Divisi (ART Pasal 16)
-    if (user.role === 'ketua_divisi') {
-      if (workspaceName === 'advokasi') {
-        return user.divisi === 'hukum';
-      }
-      if (workspaceName === 'muallaf') {
-        return user.divisi === 'dakwah' || user.divisi === 'umum';
-      }
-    }
-
-    // Spesialisasi Dinamis Anggota Divisi / Da'i Lapangan
-    if (user.role === 'anggota_divisi') {
-      if (workspaceName === 'muallaf') {
-        return user.divisi === 'dakwah';
-      }
-    }
-
-    const roleDef = CONFIG.ROLES[user.role];
-    if (!roleDef || !Array.isArray(roleDef.allowedWorkspaces)) return false;
-    return roleDef.allowedWorkspaces.includes(workspaceName);
-  }
-
-  function isReadOnly() {
-    const user = getCurrentUser();
-    if (!user) return false;
-    return !!(user.role === 'pembina' || user.role === 'pengawas' || user.isPembinaReadOnly || user.isPengawasReadOnly);
-  }
-
-  function getRoleDutySummary() {
-    const user = getCurrentUser();
-    if (!user) return '';
-    const roleDef = CONFIG.ROLES[user.role];
-    return roleDef ? roleDef.desc : '';
-  }
-
   function getAllAccounts() {
-    return DEMO_ACCOUNTS;
-  }
-
-  function revokeUserSessions(userId, username) {
-    if (typeof window !== 'undefined' && window.State && typeof window.State.getDb === 'function') {
-      const db = window.State.getDb();
-      if (db && Array.isArray(db.sessions)) {
-        db.sessions = db.sessions.filter(s => s.userId !== userId && (!username || s.username !== username));
-        if (typeof window.State.saveDatabase === 'function') {
-          window.State.saveDatabase();
-        }
-      }
+    if (isDemoMode() && typeof DemoAccounts !== 'undefined' && typeof DemoAccounts.getAccounts === 'function') {
+      return DemoAccounts.getAccounts();
     }
-    if (currentSession && (currentSession.userId === userId || currentSession.user?.id === userId || (username && currentSession.username === username))) {
-      try {
-        localStorage.removeItem(STORAGE_KEY);
-      } catch (e) { }
-      currentSession = null;
+    if (typeof State !== 'undefined' && typeof State.getDb === 'function') {
+      const db = State.getDb();
+      return Array.isArray(db.users) ? db.users : [];
     }
+    return [];
   }
 
   function saveUser(userData) {
-    let acc = DEMO_ACCOUNTS.find(u => u.id === userData.id || (userData.username && u.username.toLowerCase() === userData.username.toLowerCase()));
-    if (acc) {
-      Object.assign(acc, userData);
-      if (!acc.avatar || String(acc.avatar).includes('images.unsplash.com')) {
-        acc.avatar = buildMonogramAvatar(acc.fullName || acc.username, acc.role);
+    if (isDemoMode() && typeof DemoAccounts !== 'undefined') {
+      const acc = DemoAccounts.saveUser(userData);
+      if (acc && acc.isActive === false) {
+        const current = getCurrentUser();
+        if (current && (current.id === acc.id || current.username === acc.username)) {
+          logout({ skipToast: true });
+        }
       }
-    } else {
-      const resolvedRole = userData.role || 'anggota_divisi';
-      acc = Object.assign({
-        id: userData.id || ('USR-' + String(DEMO_ACCOUNTS.length + 1).padStart(3, '0')),
-        username: userData.username,
-        password: userData.password || DEFAULT_PASSWORD,
-        fullName: userData.fullName,
-        role: resolvedRole,
-        divisi: userData.divisi || null,
-        category: userData.category || (resolvedRole.toUpperCase() + ' APII'),
-        tenantId: userData.tenantId || 'DPP_PUSAT',
-        phone: userData.phone || '6281234567899',
-        email: userData.email || (userData.username + '@apologetislamindonesia.or.id'),
-        avatar: userData.avatar || buildMonogramAvatar(userData.fullName || userData.username, resolvedRole),
-        isActive: userData.isActive !== false,
-        isPengurus: userData.isPengurus !== false && resolvedRole !== 'kader_biasa'
-      }, userData);
-      DEMO_ACCOUNTS.push(acc);
+      return acc;
     }
-
-    if (acc.isActive === false) {
-      const current = getCurrentUser();
-      const isSelf = current && (current.id === acc.id || current.username === acc.username);
-      revokeUserSessions(acc.id, acc.username);
-      if (isSelf) {
-        logout();
-      }
-    }
-
-    try {
-      localStorage.setItem('apii_custom_accounts', JSON.stringify(DEMO_ACCOUNTS));
-    } catch (e) {
-      console.warn('Gagal persistensi akun:', e);
-    }
-
-    return acc;
+    return null;
   }
 
   function toggleUserStatus(userId, isActive) {
-    const acc = DEMO_ACCOUNTS.find(u => u.id === userId);
-    if (!acc) return false;
-    acc.isActive = !!isActive;
-
-    if (!acc.isActive) {
-      const current = getCurrentUser();
-      const isSelf = current && (current.id === userId || current.username === acc.username);
-      revokeUserSessions(userId, acc.username);
-      if (isSelf) {
-        logout();
+    if (isDemoMode() && typeof DemoAccounts !== 'undefined') {
+      const ok = DemoAccounts.toggleUserStatus(userId, isActive);
+      if (ok && !isActive) {
+        const current = getCurrentUser();
+        if (current && current.id === userId) {
+          logout({ skipToast: true });
+        }
       }
+      return ok;
     }
-
-    try {
-      localStorage.setItem('apii_custom_accounts', JSON.stringify(DEMO_ACCOUNTS));
-    } catch (e) { }
-
-    return true;
+    return false;
   }
 
   function resetPassword(userId, newTempPassword) {
-    const acc = DEMO_ACCOUNTS.find(u => u.id === userId);
-    if (!acc) return null;
-    acc.password = newTempPassword || DEFAULT_PASSWORD;
-    const current = getCurrentUser();
-    const isSelf = current && (current.id === userId || current.username === acc.username);
-    revokeUserSessions(acc.id, acc.username);
-    if (isSelf) {
-      logout();
+    if (isDemoMode() && typeof DemoAccounts !== 'undefined') {
+      const res = DemoAccounts.resetPassword(userId, newTempPassword);
+      if (res) {
+        const current = getCurrentUser();
+        if (current && current.id === userId) {
+          logout({ skipToast: true });
+        }
+      }
+      return res;
     }
-    try {
-      localStorage.setItem('apii_custom_accounts', JSON.stringify(DEMO_ACCOUNTS));
-    } catch (e) { }
-    return { username: acc.username, password: acc.password, fullName: acc.fullName, phone: acc.phone };
+    return null;
   }
 
   function normalizePhoneNumber(rawPhone) {
@@ -797,18 +735,18 @@ const Auth = (() => {
   function resolveOfficerContact(role, tenantId, divisi = null) {
     const targetRole = String(role || 'ketua').toLowerCase();
     const targetTenant = tenantId || 'DPP_PUSAT';
-    const activePool = DEMO_ACCOUNTS.filter(u => u.isActive !== false && u.isPengurus !== false && u.role !== 'kader_biasa');
+    const pool = getAllAccounts().filter(u => u.isActive !== false && u.isPengurus !== false && u.role !== 'kader_biasa');
 
     let match = null;
     if (targetRole === 'ketua_divisi' && divisi) {
-      match = activePool.find(u => u.role === 'ketua_divisi' && u.tenantId === targetTenant && u.divisi === divisi)
-        || activePool.find(u => u.role === 'ketua_divisi' && u.tenantId === 'DPP_PUSAT' && u.divisi === divisi);
+      match = pool.find(u => u.role === 'ketua_divisi' && u.tenantId === targetTenant && u.divisi === divisi)
+        || pool.find(u => u.role === 'ketua_divisi' && u.tenantId === 'DPP_PUSAT' && u.divisi === divisi);
     } else {
-      match = activePool.find(u => u.role === targetRole && u.tenantId === targetTenant && (!divisi || u.divisi === divisi));
+      match = pool.find(u => u.role === targetRole && u.tenantId === targetTenant && (!divisi || u.divisi === divisi));
     }
 
-    const tenantSettings = (typeof window !== 'undefined' && window.State && typeof window.State.getTenantSettings === 'function')
-      ? window.State.getTenantSettings(targetTenant)
+    const tenantSettings = (typeof State !== 'undefined' && typeof State.getTenantSettings === 'function')
+      ? State.getTenantSettings(targetTenant)
       : null;
 
     if (match) {
@@ -830,8 +768,8 @@ const Auth = (() => {
       };
     }
 
-    if (targetRole === 'ketua_divisi' && divisi && typeof window !== 'undefined' && window.CONFIG && Array.isArray(window.CONFIG.DIVISIONS)) {
-      const divDef = window.CONFIG.DIVISIONS.find(d => d.code === divisi);
+    if (targetRole === 'ketua_divisi' && divisi && typeof CONFIG !== 'undefined' && Array.isArray(CONFIG.DIVISIONS)) {
+      const divDef = CONFIG.DIVISIONS.find(d => d.code === divisi);
       if (divDef) {
         return {
           name: divDef.head,
@@ -844,12 +782,12 @@ const Auth = (() => {
       }
     }
 
-    if (tenantSettings) {
+    if (tenantSettings && (tenantSettings.ketuaNama || tenantSettings.sekretarisNama)) {
       const fallbackName = targetRole === 'sekretaris'
         ? (tenantSettings.sekretarisNama || 'Sekretaris APII')
         : (tenantSettings.ketuaNama || 'Ketua APII');
       const fallbackPhone = normalizePhoneNumber(tenantSettings.kopTelepon)
-        || normalizePhoneNumber((typeof window !== 'undefined' && window.CONFIG && Array.isArray(window.CONFIG.TENANTS) && (window.CONFIG.TENANTS.find(t => t.code === targetTenant) || {}).phone) || '6281358575678');
+        || normalizePhoneNumber((typeof CONFIG !== 'undefined' && Array.isArray(CONFIG.TENANTS) && (CONFIG.TENANTS.find(t => t.code === targetTenant) || {}).phone) || '6281358575678');
       return {
         name: fallbackName,
         role: getRoleTitleByYurisdiksi(targetRole, targetTenant, divisi),
@@ -860,7 +798,7 @@ const Auth = (() => {
       };
     }
 
-    const pusatMatch = activePool.find(u => u.role === targetRole && u.tenantId === 'DPP_PUSAT') || activePool[0];
+    const pusatMatch = pool.find(u => u.role === targetRole && u.tenantId === 'DPP_PUSAT') || pool[0];
     return {
       name: pusatMatch ? pusatMatch.fullName : 'Sekretariat Pusat APII',
       role: getRoleTitleByYurisdiksi(targetRole, 'DPP_PUSAT', divisi),
@@ -876,8 +814,15 @@ const Auth = (() => {
     login,
     loginAsUser,
     logout,
+    restoreSession,
+    changePassword,
+    handleAuthExpired,
+    onTenantChanged,
     isAuthenticated,
     getCurrentUser,
+    getSession,
+    getToken,
+    getLastAuthMessage,
     hasPermission,
     canAccessWorkspace,
     isReadOnly,
@@ -888,8 +833,8 @@ const Auth = (() => {
     saveUser,
     toggleUserStatus,
     resetPassword,
-    DEFAULT_PASSWORD,
-    DEMO_ACCOUNTS
+    showServerErrorScreen,
+    hideServerErrorScreen
   };
 })();
 
@@ -897,5 +842,5 @@ if (typeof window !== 'undefined') {
   window.Auth = Auth;
 }
 
-// Auto-run pada inisialisasi script
+// Auto-run inisialisasi UI mode & pembacaan sesi lokal minimal
 Auth.init();

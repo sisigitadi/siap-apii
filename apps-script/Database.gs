@@ -10,7 +10,7 @@
 // Mencegah kerapuhan referensi string header (Standar Rekayasa RetroBOT v3.0)
 
 var COL_WILAYAH = { ID: 0, NAMA: 1, KODE: 2, SLUG: 3, ALAMAT: 4, IS_ACTIVE: 5 };
-var COL_USERS = { USER_ID: 0, WILAYAH_ID: 1, USERNAME: 2, FULLNAME: 3, EMAIL: 4, PHONE: 5, PASSWORD_HASH: 6, ROLE: 7, PERMISSIONS: 8, IS_ACTIVE: 9, CREATED_AT: 10, DIVISI: 11 };
+var COL_USERS = { USER_ID: 0, WILAYAH_ID: 1, USERNAME: 2, FULLNAME: 3, EMAIL: 4, PHONE: 5, PASSWORD_HASH: 6, ROLE: 7, PERMISSIONS: 8, IS_ACTIVE: 9, CREATED_AT: 10, DIVISI: 11, MUST_CHANGE_PASSWORD: 12 };
 var COL_SESSIONS = { TOKEN: 0, USER_ID: 1, USERNAME: 2, ROLE: 3, WILAYAH_ID: 4, EXPIRES_AT: 5, DIVISI: 6, FULLNAME: 7, DEVICE: 8, IP_ADDRESS: 9, LOGIN_AT: 10 };
 var COL_SETTINGS = { KEY: 0, VALUE: 1, WILAYAH_ID: 2, UPDATED_BY: 3, UPDATED_AT: 4 };
 var COL_SETTINGS_AUDIT = { ID: 0, KEY: 1, OLD_VALUE: 2, NEW_VALUE: 3, CHANGED_BY: 4, TIMESTAMP: 5 };
@@ -47,7 +47,7 @@ var COL_TABAYYUN = { ID: 0, WILAYAH_ID: 1, JUDUL: 2, KATEGORI_ISU: 3, KLARIFIKAS
 // Definisi Skema Tabel Google Sheets
 var TABLES_SCHEMA = {
   Sheet_Wilayah: ['id', 'nama', 'kode', 'slug', 'alamat', 'is_active'],
-  Sheet_Users: ['user_id', 'wilayah_id', 'username', 'fullname', 'email', 'phone', 'password_hash', 'role', 'permissions', 'is_active', 'created_at', 'divisi'],
+  Sheet_Users: ['user_id', 'wilayah_id', 'username', 'fullname', 'email', 'phone', 'password_hash', 'role', 'permissions', 'is_active', 'created_at', 'divisi', 'must_change_password'],
   Sheet_Sessions: ['token', 'user_id', 'username', 'role', 'wilayah_id', 'expires_at', 'divisi', 'fullname', 'device', 'ip_address', 'login_at'],
   Sheet_Settings: ['key', 'value', 'wilayah_id', 'updated_by', 'updated_at'],
   Sheet_Settings_Audit: ['id', 'key', 'old_value', 'new_value', 'changed_by', 'timestamp'],
@@ -438,4 +438,50 @@ function parseDateString_(str) {
     return new Date(s);
   }
   return new Date((s.indexOf(' ') !== -1 ? s.replace(' ', 'T') : (s.indexOf('T') !== -1 ? s : s + 'T00:00:00')) + '+07:00');
+}
+
+/**
+ * Envelope Respon API Baku v3.2.0 ({ ok, data?, error?, code? })
+ */
+function apiOk_(data) {
+  return { ok: true, data: data === undefined ? {} : data };
+}
+
+function apiErr_(code, error) {
+  return {
+    ok: false,
+    code: code || 'VALIDATION',
+    error: error || 'Terjadi kesalahan pada permintaan.'
+  };
+}
+
+function isTrueFlag_(val) {
+  var s = String(val === undefined || val === null ? '' : val).trim().toLowerCase();
+  return s === 'true' || s === '1' || s === 'yes';
+}
+
+function generateRandomPassword_(length) {
+  var len = length || 16;
+  var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+  var entropy = Utilities.getUuid() + ':' + Utilities.getUuid() + ':' + new Date().getTime() + ':' + Math.random();
+  var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, entropy, Utilities.Charset.UTF_8);
+  var out = '';
+  for (var i = 0; i < len; i++) {
+    var b = digest[i % digest.length];
+    var unsigned = b < 0 ? b + 256 : b;
+    out += chars.charAt(unsigned % chars.length);
+  }
+  return out;
+}
+
+function getCashBufferLimit_() {
+  try {
+    var row = dbFindOne('Sheet_Settings', { key: 'PLAFON_KAS_TUNAI' });
+    if (!row) row = dbFindOne('Sheet_Settings', { key: 'plafon_kas_tunai' });
+    if (!row) row = dbFindOne('Sheet_Settings', { key: 'plafonKasTunai' });
+    if (row && Number(row[COL_SETTINGS.VALUE]) > 0) {
+      return Number(row[COL_SETTINGS.VALUE]);
+    }
+  } catch (e) {}
+  return 2000000;
 }

@@ -2,7 +2,7 @@
  * SIAP APII v3.0.0 Enterprise - dist_Code.gs (Bundled Distribution)
  * Single-File Distribution untuk Google Apps Script Web App
  * 
- * Tanggal Kompilasi: 2026-11-14T05:50:09.348Z
+ * Tanggal Kompilasi: 2026-11-26T15:46:21.009Z
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
  */
@@ -24,7 +24,7 @@
 // Mencegah kerapuhan referensi string header (Standar Rekayasa RetroBOT v3.0)
 
 var COL_WILAYAH = { ID: 0, NAMA: 1, KODE: 2, SLUG: 3, ALAMAT: 4, IS_ACTIVE: 5 };
-var COL_USERS = { USER_ID: 0, WILAYAH_ID: 1, USERNAME: 2, FULLNAME: 3, EMAIL: 4, PHONE: 5, PASSWORD_HASH: 6, ROLE: 7, PERMISSIONS: 8, IS_ACTIVE: 9, CREATED_AT: 10, DIVISI: 11 };
+var COL_USERS = { USER_ID: 0, WILAYAH_ID: 1, USERNAME: 2, FULLNAME: 3, EMAIL: 4, PHONE: 5, PASSWORD_HASH: 6, ROLE: 7, PERMISSIONS: 8, IS_ACTIVE: 9, CREATED_AT: 10, DIVISI: 11, MUST_CHANGE_PASSWORD: 12 };
 var COL_SESSIONS = { TOKEN: 0, USER_ID: 1, USERNAME: 2, ROLE: 3, WILAYAH_ID: 4, EXPIRES_AT: 5, DIVISI: 6, FULLNAME: 7, DEVICE: 8, IP_ADDRESS: 9, LOGIN_AT: 10 };
 var COL_SETTINGS = { KEY: 0, VALUE: 1, WILAYAH_ID: 2, UPDATED_BY: 3, UPDATED_AT: 4 };
 var COL_SETTINGS_AUDIT = { ID: 0, KEY: 1, OLD_VALUE: 2, NEW_VALUE: 3, CHANGED_BY: 4, TIMESTAMP: 5 };
@@ -61,7 +61,7 @@ var COL_TABAYYUN = { ID: 0, WILAYAH_ID: 1, JUDUL: 2, KATEGORI_ISU: 3, KLARIFIKAS
 // Definisi Skema Tabel Google Sheets
 var TABLES_SCHEMA = {
   Sheet_Wilayah: ['id', 'nama', 'kode', 'slug', 'alamat', 'is_active'],
-  Sheet_Users: ['user_id', 'wilayah_id', 'username', 'fullname', 'email', 'phone', 'password_hash', 'role', 'permissions', 'is_active', 'created_at', 'divisi'],
+  Sheet_Users: ['user_id', 'wilayah_id', 'username', 'fullname', 'email', 'phone', 'password_hash', 'role', 'permissions', 'is_active', 'created_at', 'divisi', 'must_change_password'],
   Sheet_Sessions: ['token', 'user_id', 'username', 'role', 'wilayah_id', 'expires_at', 'divisi', 'fullname', 'device', 'ip_address', 'login_at'],
   Sheet_Settings: ['key', 'value', 'wilayah_id', 'updated_by', 'updated_at'],
   Sheet_Settings_Audit: ['id', 'key', 'old_value', 'new_value', 'changed_by', 'timestamp'],
@@ -454,22 +454,65 @@ function parseDateString_(str) {
   return new Date((s.indexOf(' ') !== -1 ? s.replace(' ', 'T') : (s.indexOf('T') !== -1 ? s : s + 'T00:00:00')) + '+07:00');
 }
 
+/**
+ * Envelope Respon API Baku v3.2.0 ({ ok, data?, error?, code? })
+ */
+function apiOk_(data) {
+  return { ok: true, data: data === undefined ? {} : data };
+}
+
+function apiErr_(code, error) {
+  return {
+    ok: false,
+    code: code || 'VALIDATION',
+    error: error || 'Terjadi kesalahan pada permintaan.'
+  };
+}
+
+function isTrueFlag_(val) {
+  var s = String(val === undefined || val === null ? '' : val).trim().toLowerCase();
+  return s === 'true' || s === '1' || s === 'yes';
+}
+
+function generateRandomPassword_(length) {
+  var len = length || 16;
+  var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+  var entropy = Utilities.getUuid() + ':' + Utilities.getUuid() + ':' + new Date().getTime() + ':' + Math.random();
+  var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, entropy, Utilities.Charset.UTF_8);
+  var out = '';
+  for (var i = 0; i < len; i++) {
+    var b = digest[i % digest.length];
+    var unsigned = b < 0 ? b + 256 : b;
+    out += chars.charAt(unsigned % chars.length);
+  }
+  return out;
+}
+
+function getCashBufferLimit_() {
+  try {
+    var row = dbFindOne('Sheet_Settings', { key: 'PLAFON_KAS_TUNAI' });
+    if (!row) row = dbFindOne('Sheet_Settings', { key: 'plafon_kas_tunai' });
+    if (!row) row = dbFindOne('Sheet_Settings', { key: 'plafonKasTunai' });
+    if (row && Number(row[COL_SETTINGS.VALUE]) > 0) {
+      return Number(row[COL_SETTINGS.VALUE]);
+    }
+  } catch (e) {}
+  return 2000000;
+}
+
 
 // ============================================================================
 // BERKAS: Auth.gs
 // ============================================================================
 
 /**
- * SIAP APII v3.0.0 Enterprise - Auth.gs
- * Manajemen Otentikasi, Kredensial SHA-256 + Salt, Sesi UUID 7-Hari & 8-Role RBAC
- * 
+ * SIAP APII v3.2.0 Enterprise - Auth.gs
+ * Manajemen Otentikasi, Kredensial SHA-256 + Salt, Sesi UUID 7-Hari, Forced Password Change & 8-Role RBAC
+ *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
  */
 
-/**
- * Mendapatkan atau Menghasilkan Salt Kriptografi Dinamis dari ScriptProperties
- */
 function getPasswordSalt_() {
   var props = PropertiesService.getScriptProperties();
   var salt = props.getProperty('APII_PASSWORD_SALT');
@@ -480,50 +523,34 @@ function getPasswordSalt_() {
   return salt;
 }
 
-/**
- * Hash Kata Sandi dengan Algoritma SHA-256 + Salt
- */
 function hashPassword_(plainPassword) {
   var salt = getPasswordSalt_();
   return sha256Hex_(plainPassword + ':' + salt);
 }
 
-/**
- * Helper Pemeriksaan Role Read-Only (Pembina & Pengawas)
- */
 function isReadOnlyRole_(role) {
   return role === 'pembina' || role === 'pengawas';
 }
 
-/**
- * Helper Guard Otorisasi Peran Mutasi (RBAC & SoD)
- * Menolak tegas seluruh mutasi oleh peran Read-Only (pembina & pengawas)
- */
 function assertAllowedRoles_(session, allowedRoles) {
   if (!session || !session.valid) {
-    return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak valid atau telah kedaluwarsa.' };
+    return apiErr_('AUTH_EXPIRED', 'Sesi pengurus tidak valid atau telah kedaluwarsa.');
   }
   if (isReadOnlyRole_(session.role)) {
-    return { ok: false, code: 'READ_ONLY_ROLE', error: 'Akses Ditolak: Peran "' + session.role + '" bersifat Read-Only (hanya baca) dan dilarang melakukan mutasi data.' };
+    return apiErr_('READ_ONLY_ROLE', 'Akses Ditolak: Peran "' + session.role + '" bersifat Read-Only (hanya baca) dan dilarang melakukan mutasi data.');
   }
   if (allowedRoles && allowedRoles.indexOf(session.role) === -1) {
-    return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Akses Ditolak: Peran "' + session.role + '" tidak memiliki otoritas untuk aksi ini.' };
+    return apiErr_('FORBIDDEN_ROLE', 'Akses Ditolak: Peran "' + session.role + '" tidak memiliki otoritas untuk aksi ini.');
   }
   return { ok: true };
 }
 
-/**
- * Helper Pemeriksaan Otoritas Eksekutif Nasional (DPP Pusat)
- */
 function isNationalExecutive_(session) {
   if (!session) return false;
   if (session.role === 'superadmin') return true;
   return ['ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas'].indexOf(session.role) !== -1 && session.wilayahId === 'DPP_PUSAT';
 }
 
-/**
- * Resolusi Wilayah Tenant yang Sah Berdasarkan Yurisdiksi Sesi Pemanggil
- */
 function resolveAuthorizedWilayah_(session, requestedWilayahId) {
   var sessionWilayah = (session && session.wilayahId) ? session.wilayahId : 'DPP_PUSAT';
   if (isNationalExecutive_(session)) {
@@ -532,71 +559,139 @@ function resolveAuthorizedWilayah_(session, requestedWilayahId) {
   return sessionWilayah;
 }
 
-/**
- * Guard Isolasi Tenant Pada Mutasi/Pembacaan Rekod Spesifik
- */
 function assertRecordTenantAccess_(session, recordWilayahId) {
   if (!session || !session.valid) {
-    return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak valid.' };
+    return apiErr_('AUTH_EXPIRED', 'Sesi pengurus tidak valid.');
   }
   if (isNationalExecutive_(session)) {
     return { ok: true };
   }
   if (recordWilayahId && String(recordWilayahId) !== String(session.wilayahId)) {
-    return { ok: false, code: 'TENANT_FORBIDDEN', error: 'Akses Tenant Ditolak: Anda tidak memiliki hak akses terhadap data wilayah "' + recordWilayahId + '".' };
+    return apiErr_('FORBIDDEN_TENANT', 'Akses Tenant Ditolak: Anda tidak memiliki hak akses terhadap data wilayah "' + recordWilayahId + '".');
   }
   return { ok: true };
 }
 
-/**
- * Autentikasi Login Pengurus
- */
+function mapUserRow_(userRow) {
+  var userRole = userRow[COL_USERS.ROLE] || 'anggota_divisi';
+  var userWilayah = userRow[COL_USERS.WILAYAH_ID] || 'DPP_PUSAT';
+  return {
+    user_id: userRow[COL_USERS.USER_ID],
+    wilayah_id: userWilayah,
+    username: userRow[COL_USERS.USERNAME],
+    fullname: userRow[COL_USERS.FULLNAME] || userRow[COL_USERS.USERNAME],
+    email: userRow[COL_USERS.EMAIL] || '',
+    phone: userRow[COL_USERS.PHONE] || '',
+    role: userRole,
+    permissions: userRow[COL_USERS.PERMISSIONS] || '',
+    divisi: userRow[COL_USERS.DIVISI] || '',
+    is_active: isTrueFlag_(userRow[COL_USERS.IS_ACTIVE]),
+    must_change_password: isTrueFlag_(userRow[COL_USERS.MUST_CHANGE_PASSWORD]),
+    is_national_executive: ['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas'].indexOf(userRole) !== -1 && userWilayah === 'DPP_PUSAT',
+    created_at: userRow[COL_USERS.CREATED_AT] || ''
+  };
+}
+
+function getRolePermissionsMeta_(role, divisi) {
+  var map = {
+    superadmin: {
+      permissions: ['*'],
+      allowed_workspaces: ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'muallaf', 'maktabah', 'sistem']
+    },
+    ketua: {
+      permissions: ['surat:approve', 'surat:reject', 'kas:approve_dual', 'kta:approve', 'disposisi:instruct', 'proker:approve', 'report:view_all', 'risalah:paraf'],
+      allowed_workspaces: ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan']
+    },
+    sekretaris: {
+      permissions: ['surat:compose', 'surat:revisi', 'sk:generate', 'surat_masuk:manage', 'disposisi:recommend', 'kta:verify', 'arsip:manage', 'cms:write', 'risalah:compose'],
+      allowed_workspaces: ['dashboard', 'surat', 'disposisi', 'keanggotaan', 'maktabah']
+    },
+    bendahara: {
+      permissions: ['kas:record_bkm', 'kas:submit_bkk', 'kas:verify_dual', 'kwitansi:issue', 'keuangan:closing', 'lpj:audit', 'simulator:run', 'proker:view'],
+      allowed_workspaces: ['dashboard', 'kas', 'maktabah']
+    },
+    pembina: {
+      permissions: ['report:view_macro', 'policy:review', 'dashboard:inspect'],
+      allowed_workspaces: ['dashboard', 'kas', 'proker', 'keanggotaan', 'advokasi', 'maktabah']
+    },
+    pengawas: {
+      permissions: ['audit:view_forensic', 'kas:inspect_receipts', 'surat:inspect', 'log:read_all', 'psak409:audit'],
+      allowed_workspaces: ['dashboard', 'surat', 'kas', 'proker', 'maktabah', 'sistem']
+    },
+    ketua_divisi: {
+      permissions: ['proker:compose', 'dana:request', 'lpj:submit', 'disposisi:report', 'aset:loan'],
+      allowed_workspaces: ['dashboard', 'proker', 'disposisi', 'maktabah']
+    },
+    anggota_divisi: {
+      permissions: ['profile:view', 'kta:download', 'maktabah:access', 'presensi:scan'],
+      allowed_workspaces: ['dashboard', 'keanggotaan', 'maktabah']
+    }
+  };
+
+  var base = map[role] || map.anggota_divisi;
+  var perms = base.permissions.slice();
+  var workspaces = base.allowed_workspaces.slice();
+  var div = String(divisi || '').toLowerCase();
+
+  if (role === 'ketua_divisi') {
+    if (div === 'hukum') {
+      perms.push('advokasi:manage');
+      workspaces.push('advokasi');
+    } else if (div === 'dakwah') {
+      perms.push('muallaf:manage');
+      workspaces.push('muallaf');
+    }
+  } else if (role === 'anggota_divisi' && div === 'dakwah') {
+    workspaces.push('muallaf');
+  }
+
+  return { permissions: perms, allowed_workspaces: workspaces };
+}
+
 function handleLogin_(username, password, requestedWilayahId, meta) {
   if (!username || !password) {
-    return { ok: false, error: 'Username dan kata sandi wajib diisi.' };
+    return apiErr_('VALIDATION', 'Username dan kata sandi wajib diisi.');
   }
 
   var users = dbFind('Sheet_Users', { username: username });
   if (users.length === 0) {
-    // Coba cari berdasarkan email
     users = dbFind('Sheet_Users', { email: username });
   }
 
   if (users.length === 0) {
-    return { ok: false, error: 'Akun pengurus tidak ditemukan.' };
+    return apiErr_('NOT_FOUND', 'Akun pengurus tidak ditemukan.');
   }
 
   var userRow = users[0];
-  var isActive = String(userRow[COL_USERS.IS_ACTIVE]).toLowerCase() === 'true' || String(userRow[COL_USERS.IS_ACTIVE]) === '1';
-  if (!isActive) {
-    return { ok: false, error: 'Akun Anda dinonaktifkan oleh administrator. Silakan hubungi Sekretaris Jenderal atau Superadmin.' };
+  var userRole = userRow[COL_USERS.ROLE] || 'anggota_divisi';
+  if (userRole === 'kader_biasa') {
+    return apiErr_('FORBIDDEN_ROLE', 'Akses Ditolak: Kader non-pengurus tidak diizinkan masuk ke Portal Pengurus. Silakan gunakan Portal Publik.');
   }
 
-  // Verifikasi hash password
+  if (!isTrueFlag_(userRow[COL_USERS.IS_ACTIVE])) {
+    return apiErr_('AUTH_EXPIRED', 'Akun Anda dinonaktifkan oleh administrator. Silakan hubungi Sekretaris Jenderal atau Superadmin.');
+  }
+
   var inputHash = hashPassword_(password);
   var storedHash = userRow[COL_USERS.PASSWORD_HASH];
 
   if (inputHash !== storedHash) {
-    // Audit kegagalan login
     logAudit(username, requestedWilayahId || userRow[COL_USERS.WILAYAH_ID], 'LOGIN_FAILED', 'User', userRow[COL_USERS.USER_ID], { reason: 'Password salah' });
-    return { ok: false, error: 'Kata sandi tidak sesuai. Silakan periksa kembali.' };
+    return apiErr_('VALIDATION', 'Kata sandi tidak sesuai. Silakan periksa kembali.');
   }
 
-  // Pengurus Berhasil Login -> Terbitkan Token UUID 7 Hari
   var token = Utilities.getUuid();
   var now = new Date();
-  var expireDate = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000); // 7 Hari
+  var expireDate = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
   var loginAtStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
   var expireStr = Utilities.formatDate(expireDate, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
 
   var userWilayah = userRow[COL_USERS.WILAYAH_ID] || 'DPP_PUSAT';
-  var userRole = userRow[COL_USERS.ROLE] || 'anggota_divisi';
   var userDivisi = userRow[COL_USERS.DIVISI] || '';
   var userFullname = userRow[COL_USERS.FULLNAME] || userRow[COL_USERS.USERNAME];
   var deviceLabel = (meta && meta.device) ? meta.device : 'Web Portal Browser';
   var ipAddr = (meta && meta.ipAddress) ? meta.ipAddress : 'GAS-WebApp';
 
-  // Simpan Sesi Baru (Multi-device concurrent session didukung)
   dbInsert('Sheet_Sessions', [
     token,
     userRow[COL_USERS.USER_ID],
@@ -611,32 +706,19 @@ function handleLogin_(username, password, requestedWilayahId, meta) {
     loginAtStr
   ]);
 
-  // Bersihkan sesi lama yang sudah kedaluwarsa secara berkala (atomic lock)
   purgeExpiredSessions_();
 
-  // Audit sukses login
   logAudit(userRow[COL_USERS.USER_ID], userWilayah, 'LOGIN_SUCCESS', 'Session', token, { role: userRole, divisi: userDivisi });
 
-  return {
-    ok: true,
+  var userDto = mapUserRow_(userRow);
+  return apiOk_({
     token: token,
-    user: {
-      userId: userRow[COL_USERS.USER_ID],
-      username: userRow[COL_USERS.USERNAME],
-      fullname: userFullname,
-      email: userRow[COL_USERS.EMAIL],
-      phone: userRow[COL_USERS.PHONE],
-      role: userRole,
-      divisi: userDivisi,
-      wilayahId: userWilayah,
-      isNationalExecutive: ['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas'].indexOf(userRole) !== -1 && userWilayah === 'DPP_PUSAT'
-    }
-  };
+    expires_at: expireStr,
+    must_change_password: userDto.must_change_password,
+    user: userDto
+  });
 }
 
-/**
- * Validasi Token Sesi Aktif & Status Keaktifan Akun Pengurus
- */
 function validateSession_(token) {
   if (!token) return { valid: false };
 
@@ -648,12 +730,10 @@ function validateSession_(token) {
   var now = new Date();
 
   if (now > expireDate) {
-    // Sesi telah kedaluwarsa -> hapus
     dbDelete('Sheet_Sessions', COL_SESSIONS.TOKEN, token);
     return { valid: false };
   }
 
-  // Periksa status is_active terkini di Sheet_Users (Mencegah akses token lama oleh pejabat demisioner)
   var userId = session[COL_SESSIONS.USER_ID];
   var userRow = dbFindOne('Sheet_Users', { user_id: userId });
   if (!userRow) {
@@ -663,8 +743,7 @@ function validateSession_(token) {
     dbDelete('Sheet_Sessions', COL_SESSIONS.TOKEN, token);
     return { valid: false };
   }
-  var isActive = String(userRow[COL_USERS.IS_ACTIVE]).toLowerCase() === 'true' || String(userRow[COL_USERS.IS_ACTIVE]) === '1';
-  if (!isActive) {
+  if (!isTrueFlag_(userRow[COL_USERS.IS_ACTIVE])) {
     revokeAllUserSessions_(userRow[COL_USERS.USER_ID]);
     return { valid: false, error: 'Akun telah dinonaktifkan (Demisioner).' };
   }
@@ -677,14 +756,13 @@ function validateSession_(token) {
     fullname: userRow[COL_USERS.FULLNAME] || session[COL_SESSIONS.FULLNAME] || userRow[COL_USERS.USERNAME],
     role: userRow[COL_USERS.ROLE] || session[COL_SESSIONS.ROLE],
     divisi: userRow[COL_USERS.DIVISI] || session[COL_SESSIONS.DIVISI] || '',
-    wilayahId: userRow[COL_USERS.WILAYAH_ID] || session[COL_SESSIONS.WILAYAH_ID]
+    wilayahId: userRow[COL_USERS.WILAYAH_ID] || session[COL_SESSIONS.WILAYAH_ID],
+    mustChangePassword: isTrueFlag_(userRow[COL_USERS.MUST_CHANGE_PASSWORD]),
+    userRow: userRow
   };
 }
 
-/**
- * Pencabutan Seluruh Sesi Aktif Milik Pengguna (Saat Demisioner, Ganti Sandi, atau Reset Sandi)
- */
-function revokeAllUserSessions_(usernameOrUserId) {
+function revokeAllUserSessions_(usernameOrUserId, exceptToken) {
   if (!usernameOrUserId) return 0;
   return withScriptLock_(function() {
     try {
@@ -698,6 +776,10 @@ function revokeAllUserSessions_(usernameOrUserId) {
       var removed = 0;
 
       for (var i = data.length - 1; i >= 0; i--) {
+        var rowToken = String(data[i][COL_SESSIONS.TOKEN]);
+        if (exceptToken && rowToken === String(exceptToken)) {
+          continue;
+        }
         if (String(data[i][COL_SESSIONS.USER_ID]) === target || String(data[i][COL_SESSIONS.USERNAME]) === target) {
           sheet.deleteRow(i + 2);
           removed++;
@@ -714,9 +796,6 @@ function revokeAllUserSessions_(usernameOrUserId) {
   }, 10000);
 }
 
-/**
- * Pembersihan Sesi Kedaluwarsa secara Bottom-Up di dalam Atomic ScriptLock
- */
 function purgeExpiredSessions_() {
   return withScriptLock_(function() {
     try {
@@ -748,76 +827,127 @@ function purgeExpiredSessions_() {
   }, 10000);
 }
 
-/**
- * Logout Pengurus
- */
 function handleLogout_(token) {
   if (token) {
     dbDelete('Sheet_Sessions', COL_SESSIONS.TOKEN, token);
   }
-  return { ok: true, message: 'Berhasil keluar dari portal SIAP APII.' };
+  return apiOk_({ message: 'Berhasil keluar dari portal SIAP APII.' });
 }
 
-/**
- * Ganti Kata Sandi Mandiri (Sekaligus Mencabut Sesi Lama)
- */
-function handleChangePassword_(userId, oldPassword, newPassword) {
-  if (!oldPassword || !newPassword) {
-    return { ok: false, error: 'Kata sandi lama dan baru wajib diisi.' };
+function handleGetBootstrap_(session) {
+  var userRow = session.userRow || dbFindOne('Sheet_Users', { user_id: session.userId });
+  if (!userRow) {
+    return apiErr_('AUTH_EXPIRED', 'Data pengguna tidak ditemukan.');
   }
-  if (newPassword.length < 6) {
-    return { ok: false, error: 'Kata sandi baru minimal 6 karakter.' };
+  var userDto = mapUserRow_(userRow);
+  var meta = getRolePermissionsMeta_(userDto.role, userDto.divisi);
+
+  var rawWilayah = dbFind('Sheet_Wilayah', { is_active: 'TRUE' });
+  var wilayahList = rawWilayah.map(function(r) {
+    return {
+      id: r[COL_WILAYAH.ID],
+      nama: r[COL_WILAYAH.NAMA],
+      kode: r[COL_WILAYAH.KODE],
+      slug: r[COL_WILAYAH.SLUG],
+      alamat: r[COL_WILAYAH.ALAMAT],
+      is_active: isTrueFlag_(r[COL_WILAYAH.IS_ACTIVE])
+    };
+  });
+
+  var settingsRows = dbFind('Sheet_Settings', null, 500);
+  var settings = {};
+  for (var i = 0; i < settingsRows.length; i++) {
+    settings[settingsRows[i][COL_SETTINGS.KEY]] = settingsRows[i][COL_SETTINGS.VALUE];
+  }
+
+  return apiOk_({
+    user: userDto,
+    permissions: meta.permissions,
+    allowed_workspaces: meta.allowed_workspaces,
+    must_change_password: userDto.must_change_password,
+    wilayah_list: wilayahList,
+    settings: settings
+  });
+}
+
+function handleChangePassword_(userId, oldPassword, newPassword, currentToken) {
+  if (!oldPassword || !newPassword) {
+    return apiErr_('VALIDATION', 'Kata sandi lama dan baru wajib diisi.');
+  }
+  if (String(newPassword).length < 6) {
+    return apiErr_('VALIDATION', 'Kata sandi baru minimal 6 karakter.');
+  }
+  if (String(newPassword) === String(oldPassword)) {
+    return apiErr_('VALIDATION', 'Kata sandi baru tidak boleh sama dengan kata sandi lama.');
   }
 
   var user = dbFindOne('Sheet_Users', { user_id: userId });
-  if (!user) return { ok: false, error: 'Pengguna tidak ditemukan.' };
-  if (isReadOnlyRole_(user[COL_USERS.ROLE])) {
-    // Tetap izinkan ganti sandi pribadi? Tidak perlu memblokir jika memang ada di Code.gs, atau ikuti guard.
+  if (!user) {
+    return apiErr_('NOT_FOUND', 'Pengguna tidak ditemukan.');
   }
 
   var oldHash = hashPassword_(oldPassword);
   if (oldHash !== user[COL_USERS.PASSWORD_HASH]) {
-    return { ok: false, error: 'Kata sandi lama tidak tepat.' };
+    return apiErr_('VALIDATION', 'Kata sandi lama tidak tepat.');
   }
 
   var newHash = hashPassword_(newPassword);
-  dbUpdate('Sheet_Users', COL_USERS.USER_ID, userId, { 6: newHash });
-  revokeAllUserSessions_(userId);
+  var updateFields = {};
+  updateFields[COL_USERS.PASSWORD_HASH] = newHash;
+  updateFields[COL_USERS.MUST_CHANGE_PASSWORD] = 'FALSE';
+  dbUpdate('Sheet_Users', COL_USERS.USER_ID, userId, updateFields);
 
-  logAudit(userId, user[COL_USERS.WILAYAH_ID], 'CHANGE_PASSWORD', 'User', userId, { sessionsRevoked: true });
-  return { ok: true, message: 'Kata sandi berhasil diperbarui dan seluruh sesi perangkat lain telah dicabut.' };
+  revokeAllUserSessions_(userId, currentToken || null);
+  var updatedUser = dbFindOne('Sheet_Users', { user_id: userId });
+
+  logAudit(userId, user[COL_USERS.WILAYAH_ID], 'CHANGE_PASSWORD', 'User', userId, { sessions_revoked: true });
+  return apiOk_({
+    user: mapUserRow_(updatedUser),
+    token: currentToken || '',
+    must_change_password: false,
+    message: 'Kata sandi berhasil diperbarui dan seluruh sesi perangkat lain telah dicabut.'
+  });
 }
 
-/**
- * Reset Kata Sandi Darurat oleh Superadmin (Tanpa Mencatat Plaintext ke Audit Log)
- */
 function handleResetUserPassword_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin']);
   if (!roleGuard.ok) return roleGuard;
 
-  var targetUserId = payload.target_user_id;
+  var targetUserId = payload && (payload.target_user_id || payload.user_id);
   if (!targetUserId) {
-    return { ok: false, error: 'ID pengguna target wajib diisi.' };
+    return apiErr_('VALIDATION', 'ID pengguna target wajib diisi.');
   }
-  var temporaryPassword = payload.new_temporary_password || 'APII@2026Baru';
+
+  var existing = dbFindOne('Sheet_Users', { user_id: targetUserId });
+  if (!existing) {
+    return apiErr_('NOT_FOUND', 'Pengguna target tidak ditemukan.');
+  }
+
+  var temporaryPassword = (payload && payload.new_temporary_password) || generateRandomPassword_(12);
+  if (String(temporaryPassword).length < 6) {
+    return apiErr_('VALIDATION', 'Kata sandi sementara minimal 6 karakter.');
+  }
   var newHash = hashPassword_(temporaryPassword);
 
-  var updated = dbUpdate('Sheet_Users', COL_USERS.USER_ID, targetUserId, { 6: newHash });
-  if (!updated) {
-    return { ok: false, error: 'Pengguna target tidak ditemukan.' };
-  }
+  var updateFields = {};
+  updateFields[COL_USERS.PASSWORD_HASH] = newHash;
+  updateFields[COL_USERS.MUST_CHANGE_PASSWORD] = 'TRUE';
+  dbUpdate('Sheet_Users', COL_USERS.USER_ID, targetUserId, updateFields);
 
-  // Cabut seluruh sesi aktif pengguna target seketika
   revokeAllUserSessions_(targetUserId);
+  var updatedUser = dbFindOne('Sheet_Users', { user_id: targetUserId });
 
   logAudit(session.userId, session.wilayahId, 'SUPERADMIN_RESET_PASSWORD', 'User', targetUserId, {
-    actionBy: 'Superadmin',
-    sessionsRevoked: true
+    action_by: 'Superadmin',
+    sessions_revoked: true
   });
 
-  return { ok: true, message: 'Kata sandi pengguna berhasil direset menjadi kata sandi sementara dan seluruh sesi aktifnya dicabut.', temporaryPassword: temporaryPassword };
+  return apiOk_({
+    user: mapUserRow_(updatedUser),
+    temp_password: temporaryPassword,
+    message: 'Kata sandi pengguna berhasil direset menjadi kata sandi sementara dan seluruh sesi aktifnya dicabut.'
+  });
 }
-
 
 
 // ============================================================================
@@ -990,64 +1120,57 @@ function getKonsideranSKStruktur(wilayahNama, periodeTahun) {
 // ============================================================================
 
 /**
- * SIAP APII v3.0.0 Enterprise - Surat.gs
+ * SIAP APII v3.2.0 Enterprise - Surat.gs
  * Alur Kerja Persuratan Keluar, Penomoran Sekuensial Atomic, Verifikasi Hash & Drive Vault
- * 
+ *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
  */
 
-/**
- * Daftar Surat Keluar Berdasarkan Tenant Pengurus
- */
+function mapSuratRow_(row) {
+  return {
+    id: row[COL_SURAT_KELUAR.ID],
+    wilayah_id: row[COL_SURAT_KELUAR.WILAYAH_ID],
+    nomor_surat: row[COL_SURAT_KELUAR.NOMOR_SURAT],
+    tipe: row[COL_SURAT_KELUAR.TIPE],
+    perihal: row[COL_SURAT_KELUAR.PERIHAL],
+    tujuan: row[COL_SURAT_KELUAR.TUJUAN],
+    tanggal: row[COL_SURAT_KELUAR.TANGGAL],
+    tanggal_hijriah: row[COL_SURAT_KELUAR.TANGGAL_HIJRIAH],
+    konten_json: row[COL_SURAT_KELUAR.KONTEN_JSON],
+    status: row[COL_SURAT_KELUAR.STATUS],
+    signed_by: row[COL_SURAT_KELUAR.SIGNED_BY] || '',
+    hash_sha256: row[COL_SURAT_KELUAR.HASH_SHA256] || '',
+    pdf_drive_url: row[COL_SURAT_KELUAR.PDF_DRIVE_URL] || '',
+    created_by: row[COL_SURAT_KELUAR.CREATED_BY] || '',
+    created_at: row[COL_SURAT_KELUAR.CREATED_AT] || '',
+    catatan_revisi: row[COL_SURAT_KELUAR.CATATAN_REVISI] || ''
+  };
+}
+
 function handleGetSuratList_(session, payload) {
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
 
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
   var rawList = dbFind('Sheet_Surat', filter, 200);
-
-  var list = rawList.map(function(row) {
-    return {
-      id: row[COL_SURAT_KELUAR.ID],
-      wilayahId: row[COL_SURAT_KELUAR.WILAYAH_ID],
-      nomorSurat: row[COL_SURAT_KELUAR.NOMOR_SURAT],
-      tipe: row[COL_SURAT_KELUAR.TIPE],
-      perihal: row[COL_SURAT_KELUAR.PERIHAL],
-      tujuan: row[COL_SURAT_KELUAR.TUJUAN],
-      tanggal: row[COL_SURAT_KELUAR.TANGGAL],
-      tanggalHijriah: row[COL_SURAT_KELUAR.TANGGAL_HIJRIAH],
-      kontenJson: row[COL_SURAT_KELUAR.KONTEN_JSON],
-      status: row[COL_SURAT_KELUAR.STATUS],
-      signedBy: row[COL_SURAT_KELUAR.SIGNED_BY],
-      hash: row[COL_SURAT_KELUAR.HASH_SHA256],
-      pdfUrl: row[COL_SURAT_KELUAR.PDF_DRIVE_URL],
-      createdBy: row[COL_SURAT_KELUAR.CREATED_BY],
-      createdAt: row[COL_SURAT_KELUAR.CREATED_AT],
-      catatanRevisi: row[COL_SURAT_KELUAR.CATATAN_REVISI] || ''
-    };
-  });
-
-  return { ok: true, list: list };
+  return apiOk_({ list: rawList.map(mapSuratRow_) });
 }
 
-/**
- * Simpan / Ajukan Draf Naskah Dinas Keluar (Sekretaris - SoD Pengonsep)
- */
 function handleSaveSurat_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'sekretaris']);
   if (!roleGuard.ok) return roleGuard;
 
-  var wilayahId = resolveAuthorizedWilayah_(session, payload.wilayah_id);
-  var suratId = payload.id || ('SRT-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 1000));
+  var wilayahId = resolveAuthorizedWilayah_(session, payload && payload.wilayah_id);
+  var suratId = (payload && payload.id) || ('SRT-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 1000));
   var kopMeta = getKopMetadata(wilayahId);
   var now = new Date();
   var tglStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy');
   var hijriFormatted = formatOfficialDateKop(kopMeta.kotaKop, now);
 
-  var status = payload.status || 'DRAFT'; // DRAFT, DRAFT_REVISI, atau AJUKAN
+  var status = (payload && payload.status) || 'DRAFT';
   if (status === 'APPROVED' || status === 'PUBLISHED') {
-    status = 'AJUKAN'; // Pengonsep dilarang melangkahi otorisasi Ketua
+    status = 'AJUKAN';
   }
 
   var existing = dbFindOne('Sheet_Surat', { id: suratId });
@@ -1056,64 +1179,69 @@ function handleSaveSurat_(session, payload) {
     if (!tenantGuard.ok) return tenantGuard;
 
     if (existing[COL_SURAT_KELUAR.STATUS] === 'APPROVED') {
-      return { ok: false, error: 'Surat yang telah disahkan (APPROVED) tidak dapat diubah kembali.' };
+      return apiErr_('VALIDATION', 'Surat yang telah disahkan (APPROVED) tidak dapat diubah kembali.');
     }
 
     var updateMap = {};
     if (payload.tipe !== undefined) updateMap[COL_SURAT_KELUAR.TIPE] = payload.tipe;
     if (payload.perihal !== undefined) updateMap[COL_SURAT_KELUAR.PERIHAL] = payload.perihal;
     if (payload.tujuan !== undefined) updateMap[COL_SURAT_KELUAR.TUJUAN] = payload.tujuan;
-    if (payload.konten_json !== undefined) updateMap[COL_SURAT_KELUAR.KONTEN_JSON] = JSON.stringify(payload.konten_json || {});
+    if (payload.konten_json !== undefined) {
+      updateMap[COL_SURAT_KELUAR.KONTEN_JSON] = typeof payload.konten_json === 'string' ? payload.konten_json : JSON.stringify(payload.konten_json || {});
+    }
     updateMap[COL_SURAT_KELUAR.STATUS] = status;
     if (status === 'AJUKAN') {
       updateMap[COL_SURAT_KELUAR.CATATAN_REVISI] = '';
     }
     dbUpdate('Sheet_Surat', COL_SURAT_KELUAR.ID, suratId, updateMap);
   } else {
-    var rowArray = [
+    var kontenStr = (payload && payload.konten_json !== undefined)
+      ? (typeof payload.konten_json === 'string' ? payload.konten_json : JSON.stringify(payload.konten_json || {}))
+      : '{}';
+
+    dbInsert('Sheet_Surat', [
       suratId,
       wilayahId,
-      payload.nomor_surat || 'DRAFT / BELUM DITERBITKAN',
-      payload.tipe || 'Surat Tugas',
-      payload.perihal || 'Penugasan Dakwah',
-      payload.tujuan || 'Yang Dituju',
+      (payload && payload.nomor_surat) || 'DRAFT / BELUM DITERBITKAN',
+      (payload && payload.tipe) || 'Surat Tugas',
+      (payload && payload.perihal) || 'Penugasan Dakwah',
+      (payload && payload.tujuan) || 'Yang Dituju',
       tglStr,
       hijriFormatted,
-      JSON.stringify(payload.konten_json || {}),
+      kontenStr,
       status,
-      '', // signed_by
-      '', // hash_sha256
-      '', // pdf_drive_url
+      '',
+      '',
+      '',
       session.username,
       Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss'),
-      ''  // catatan_revisi
-    ];
-    dbInsert('Sheet_Surat', rowArray);
+      ''
+    ]);
   }
 
-  logAudit(session.userId, wilayahId, 'SAVE_SURAT', 'SuratKeluar', suratId, { perihal: payload.perihal, status: status });
-  return { ok: true, suratId: suratId, status: status, message: 'Draf surat berhasil disimpan.' };
+  var savedRow = dbFindOne('Sheet_Surat', { id: suratId });
+  logAudit(session.userId, wilayahId, 'SAVE_SURAT', 'SuratKeluar', suratId, { perihal: payload && payload.perihal, status: status });
+  return apiOk_({
+    surat: mapSuratRow_(savedRow),
+    message: 'Draf surat berhasil disimpan.'
+  });
 }
 
-/**
- * Pengesahan & Penerbitan Surat Keluar Resmi (Ketua Umum / Ketua Wilayah)
- * Mengunci nomor sekuensial atomic anti-loncat & membubuhkan tanda tangan + stempel resmi
- */
 function handleApproveSurat_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua']);
   if (!roleGuard.ok) return roleGuard;
 
-  var suratId = payload.surat_id || payload.id;
+  var suratId = payload && (payload.surat_id || payload.id);
   if (!suratId) {
-    return { ok: false, error: 'ID surat wajib disertakan.' };
+    return apiErr_('VALIDATION', 'ID surat wajib disertakan.');
   }
-  var isApproved = (payload.is_approved !== false) && (payload.approved !== false) && (payload.status !== 'REJECTED'); // true = approve, false = reject
+  var isApproved = (payload.is_approved !== false) && (payload.approved !== false) && (payload.status !== 'REJECTED');
   var catatanRevisi = payload.catatan_revisi || payload.catatanRevisi || '';
 
   return withScriptLock_(function() {
     var suratRow = dbFindOne('Sheet_Surat', { id: suratId });
     if (!suratRow) {
-      return { ok: false, error: 'Naskah surat tidak ditemukan.' };
+      return apiErr_('NOT_FOUND', 'Naskah surat tidak ditemukan.');
     }
 
     var wilayahId = suratRow[COL_SURAT_KELUAR.WILAYAH_ID];
@@ -1121,51 +1249,43 @@ function handleApproveSurat_(session, payload) {
     if (!tenantGuard.ok) return tenantGuard;
 
     if (suratRow[COL_SURAT_KELUAR.STATUS] === 'APPROVED') {
-      return { ok: false, error: 'Surat ini sudah disahkan sebelumnya.' };
+      return apiErr_('VALIDATION', 'Surat ini sudah disahkan sebelumnya.');
     }
 
     var kopMeta = getKopMetadata(wilayahId);
     var now = new Date();
 
     if (!isApproved) {
-      // Alur Penolakan Tanpa Kunci Mati (Unblocked Rejection Loop dengan Catatan Revisi)
       var rejectMap = {};
       rejectMap[COL_SURAT_KELUAR.STATUS] = 'REJECTED';
       rejectMap[COL_SURAT_KELUAR.CATATAN_REVISI] = catatanRevisi || 'Perlu perbaikan redaksi oleh Sekretariat.';
       dbUpdate('Sheet_Surat', COL_SURAT_KELUAR.ID, suratId, rejectMap);
-      logAudit(session.userId, wilayahId, 'REJECT_SURAT', 'SuratKeluar', suratId, { catatanRevisi: rejectMap[COL_SURAT_KELUAR.CATATAN_REVISI] });
-      return {
-        ok: true,
-        status: 'REJECTED',
-        catatanRevisi: rejectMap[COL_SURAT_KELUAR.CATATAN_REVISI],
+      var rejectedRow = dbFindOne('Sheet_Surat', { id: suratId });
+      logAudit(session.userId, wilayahId, 'REJECT_SURAT', 'SuratKeluar', suratId, { catatan_revisi: rejectMap[COL_SURAT_KELUAR.CATATAN_REVISI] });
+      return apiOk_({
+        surat: mapSuratRow_(rejectedRow),
         message: 'Naskah dikembalikan ke Sekretaris dengan catatan revisi.'
-      };
+      });
     }
 
-    // Jika Disetujui: Bangkitkan Nomor Sekuensial Resmi via Lock Atomic
     var counterType = 'SURAT_' + (suratRow[COL_SURAT_KELUAR.TIPE] || 'UMUM');
     var seqNum = getNextSequence(wilayahId, counterType);
-    var padSeq = ('000' + seqNum).slice(-3); // 001, 002, 005
+    var padSeq = ('000' + seqNum).slice(-3);
     var romanMonth = toRomanMonth(now.getMonth() + 1);
     var year = now.getFullYear();
 
-    // Kode jenis surat
     var kodeTipe = 'ST';
     var tipe = suratRow[COL_SURAT_KELUAR.TIPE] || '';
-    if (tipe.indexOf('Keputusan') !== -1) kodeTipe = 'SK';
-    else if (tipe.indexOf('Mandat') !== -1) kodeTipe = 'SM';
-    else if (tipe.indexOf('Undangan') !== -1) kodeTipe = 'UND';
-    else if (tipe.indexOf('Rekomendasi') !== -1) kodeTipe = 'REK';
-    else if (tipe.indexOf('Maklumat') !== -1) kodeTipe = 'MAK';
+    if (tipe.indexOf('Keputusan') !== -1 || tipe.indexOf('SK') !== -1) kodeTipe = 'SK';
+    else if (tipe.indexOf('Mandat') !== -1 || tipe.indexOf('SM') !== -1) kodeTipe = 'SM';
+    else if (tipe.indexOf('Undangan') !== -1 || tipe.indexOf('UND') !== -1) kodeTipe = 'UND';
+    else if (tipe.indexOf('Rekomendasi') !== -1 || tipe.indexOf('REK') !== -1) kodeTipe = 'REK';
+    else if (tipe.indexOf('Maklumat') !== -1 || tipe.indexOf('MAK') !== -1) kodeTipe = 'MAK';
 
-    // Format baku penomoran: [NOMOR_URUT]/[KODE_SURAT]-[KODE_TENANT]/[BULAN_ROMAWI]/[TAHUN]
     var nomorResmi = padSeq + '/' + kodeTipe + '-' + kopMeta.kodeSuratTenant + '/' + romanMonth + '/' + year;
-
-    // Hitung Tanda Tangan Digital Hash SHA-256 Integritas Naskah (Deterministik untuk Verifikasi Publik)
     var rawToHash = nomorResmi + '|' + suratRow[COL_SURAT_KELUAR.PERIHAL] + '|' + suratRow[COL_SURAT_KELUAR.TANGGAL] + '|' + session.username;
     var hashSha256 = sha256Hex_(rawToHash);
 
-    // Perbarui Database
     var approveMap = {};
     approveMap[COL_SURAT_KELUAR.NOMOR_SURAT] = nomorResmi;
     approveMap[COL_SURAT_KELUAR.STATUS] = 'APPROVED';
@@ -1174,37 +1294,31 @@ function handleApproveSurat_(session, payload) {
     approveMap[COL_SURAT_KELUAR.CATATAN_REVISI] = '';
     dbUpdate('Sheet_Surat', COL_SURAT_KELUAR.ID, suratId, approveMap);
 
+    var approvedRow = dbFindOne('Sheet_Surat', { id: suratId });
     logAudit(session.userId, wilayahId, 'PUBLISH_SURAT', 'SuratKeluar', suratId, {
-      nomorSurat: nomorResmi,
-      hash: hashSha256
+      nomor_surat: nomorResmi,
+      hash_sha256: hashSha256
     });
 
-    return {
-      ok: true,
-      status: 'APPROVED',
-      nomorSurat: nomorResmi,
-      hash: hashSha256,
+    return apiOk_({
+      surat: mapSuratRow_(approvedRow),
       message: 'Surat dinas resmi berhasil disahkan, ditandatangani, dan diterbitkan.'
-    };
+    });
   }, 10000);
 }
 
-/**
- * One-Click Decree Generator: Mengajukan Draf SK Pengesahan Susunan Kepengurusan A4 (2-Step Auth)
- * Disusun oleh Sekretaris -> Status awal AJUKAN (Menunggu Pengesahan Ketua)
- */
 function handleGenerateSKKepengurusan_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'sekretaris']);
   if (!roleGuard.ok) return roleGuard;
 
-  var wilayahId = resolveAuthorizedWilayah_(session, payload.wilayah_id);
+  var wilayahId = resolveAuthorizedWilayah_(session, payload && payload.wilayah_id);
   var wilayahRow = dbFindOne('Sheet_Wilayah', { id: wilayahId });
   var namaWilayah = wilayahRow ? wilayahRow[COL_WILAYAH.NAMA] : 'Wilayah';
-  var konsideran = getKonsideranSKStruktur(namaWilayah, payload.periode_tahun);
+  var konsideran = getKonsideranSKStruktur(namaWilayah, payload && payload.periode_tahun);
 
   var kontenJson = {
     konsideran: konsideran,
-    personalia: payload.personalia_list || []
+    personalia: (payload && payload.personalia_list) || []
   };
 
   return handleSaveSurat_(session, {
@@ -1218,22 +1332,68 @@ function handleGenerateSKKepengurusan_(session, payload) {
 }
 
 
-
 // ============================================================================
 // BERKAS: SuratMasuk.gs
 // ============================================================================
 
 /**
- * SIAP APII v3.0.0 Enterprise - SuratMasuk.gs
+ * SIAP APII v3.2.0 Enterprise - SuratMasuk.gs
  * Manajemen Buku Agenda Digital Surat Masuk & Registrasi Berkas Scan/PDF
- * 
+ *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
  */
 
-/**
- * Mengambil Daftar Agenda Surat Masuk Beserta Status Disposisi Per Divisi
- */
+function mapDisposisiSummary_(dRow) {
+  if (!dRow) return null;
+  var laporanPerDivisi = {};
+  try {
+    if (dRow[COL_DISPOSISI.LAPORAN_PER_DIVISI]) {
+      laporanPerDivisi = JSON.parse(dRow[COL_DISPOSISI.LAPORAN_PER_DIVISI]);
+    }
+  } catch (e) {
+    laporanPerDivisi = {};
+  }
+  return {
+    id: dRow[COL_DISPOSISI.ID],
+    disposisi_id: dRow[COL_DISPOSISI.ID],
+    wilayah_id: dRow[COL_DISPOSISI.WILAYAH_ID],
+    surat_masuk_id: dRow[COL_DISPOSISI.SURAT_MASUK_ID],
+    draf_rekomendasi_sekretaris: dRow[COL_DISPOSISI.DRAF_REKOMENDASI_SEKRETARIS] || '',
+    instruksi_ketua: dRow[COL_DISPOSISI.INSTRUKSI_KETUA] || '',
+    tujuan_divisi_pejabat: dRow[COL_DISPOSISI.TUJUAN_DIVISI_PEJABAT] || '',
+    target_divisi: String(dRow[COL_DISPOSISI.TUJUAN_DIVISI_PEJABAT] || '').split(',').map(function(s) { return s.trim(); }).filter(Boolean),
+    tingkat_urgensi: dRow[COL_DISPOSISI.TINGKAT_URGENSI] || 'Biasa',
+    batas_waktu: dRow[COL_DISPOSISI.BATAS_WAKTU] || '',
+    catatan_tambahan: dRow[COL_DISPOSISI.CATATAN_TAMBAHAN] || '',
+    paraf_ketua: dRow[COL_DISPOSISI.PARAF_KETUA] || '',
+    status: dRow[COL_DISPOSISI.STATUS] || '',
+    laporan_tindak_lanjut: dRow[COL_DISPOSISI.LAPORAN_TINDAK_LANJUT] || '',
+    laporan_per_divisi: laporanPerDivisi,
+    updated_at: dRow[COL_DISPOSISI.UPDATED_AT] || ''
+  };
+}
+
+function mapSuratMasukRow_(row, dispSummary) {
+  var pdfUrl = row[COL_SURAT_MASUK.PDF_FILE_URL] || '';
+  return {
+    id: row[COL_SURAT_MASUK.ID],
+    wilayah_id: row[COL_SURAT_MASUK.WILAYAH_ID],
+    no_agenda: row[COL_SURAT_MASUK.NO_AGENDA],
+    asal_surat: row[COL_SURAT_MASUK.ASAL_SURAT],
+    no_surat_asli: row[COL_SURAT_MASUK.NO_SURAT_ASLI],
+    tgl_surat: row[COL_SURAT_MASUK.TGL_SURAT],
+    tgl_terima: row[COL_SURAT_MASUK.TGL_TERIMA],
+    perihal: row[COL_SURAT_MASUK.PERIHAL],
+    ringkasan: row[COL_SURAT_MASUK.RINGKASAN] || '',
+    pdf_file_url: pdfUrl,
+    pdf_file_id: extractDriveFileId_(pdfUrl),
+    status_disposisi: row[COL_SURAT_MASUK.STATUS_DISPOSISI],
+    created_at: row[COL_SURAT_MASUK.CREATED_AT] || '',
+    disposisi: dispSummary || null
+  };
+}
+
 function handleGetSuratMasukList_(session, payload) {
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
@@ -1245,113 +1405,90 @@ function handleGetSuratMasukList_(session, payload) {
   var dispBySuratMasuk = {};
   for (var i = 0; i < rawDisposisi.length; i++) {
     var dRow = rawDisposisi[i];
-    var smId = dRow[COL_DISPOSISI.SURAT_MASUK_ID];
-    var laporanPerDivisi = {};
-    try {
-      if (dRow[COL_DISPOSISI.LAPORAN_PER_DIVISI]) {
-        laporanPerDivisi = JSON.parse(dRow[COL_DISPOSISI.LAPORAN_PER_DIVISI]);
-      }
-    } catch (e) {
-      laporanPerDivisi = {};
-    }
-    dispBySuratMasuk[smId] = {
-      disposisiId: dRow[COL_DISPOSISI.ID],
-      drafRekomendasi: dRow[COL_DISPOSISI.DRAF_REKOMENDASI_SEKRETARIS],
-      instruksiKetua: dRow[COL_DISPOSISI.INSTRUKSI_KETUA],
-      targetDivisi: String(dRow[COL_DISPOSISI.TUJUAN_DIVISI_PEJABAT] || '').split(',').map(function(s) { return s.trim(); }).filter(Boolean),
-      tingkatUrgensi: dRow[COL_DISPOSISI.TINGKAT_URGENSI],
-      batasWaktu: dRow[COL_DISPOSISI.BATAS_WAKTU],
-      catatanTambahan: dRow[COL_DISPOSISI.CATATAN_TAMBAHAN],
-      parafKetua: dRow[COL_DISPOSISI.PARAF_KETUA],
-      status: dRow[COL_DISPOSISI.STATUS],
-      laporanTindakLanjut: dRow[COL_DISPOSISI.LAPORAN_TINDAK_LANJUT],
-      laporanPerDivisi: laporanPerDivisi
-    };
+    dispBySuratMasuk[dRow[COL_DISPOSISI.SURAT_MASUK_ID]] = mapDisposisiSummary_(dRow);
   }
 
   var list = rawList.map(function(row) {
-    var smId = row[COL_SURAT_MASUK.ID];
-    var disp = dispBySuratMasuk[smId] || null;
-    return {
-      id: smId,
-      wilayahId: row[COL_SURAT_MASUK.WILAYAH_ID],
-      noAgenda: row[COL_SURAT_MASUK.NO_AGENDA],
-      asalSurat: row[COL_SURAT_MASUK.ASAL_SURAT],
-      noSuratAsli: row[COL_SURAT_MASUK.NO_SURAT_ASLI],
-      tglSurat: row[COL_SURAT_MASUK.TGL_SURAT],
-      tglTerima: row[COL_SURAT_MASUK.TGL_TERIMA],
-      perihal: row[COL_SURAT_MASUK.PERIHAL],
-      ringkasan: row[COL_SURAT_MASUK.RINGKASAN],
-      pdfUrl: row[COL_SURAT_MASUK.PDF_FILE_URL],
-      statusDisposisi: row[COL_SURAT_MASUK.STATUS_DISPOSISI],
-      createdAt: row[COL_SURAT_MASUK.CREATED_AT],
-      disposisi: disp
-    };
+    return mapSuratMasukRow_(row, dispBySuratMasuk[row[COL_SURAT_MASUK.ID]] || null);
   });
 
-  return { ok: true, list: list };
+  return apiOk_({ list: list });
 }
 
-/**
- * Registrasi Surat Masuk Baru oleh Sekretaris
- */
 function handleSaveSuratMasuk_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'sekretaris']);
   if (!roleGuard.ok) return roleGuard;
 
-  var wilayahId = resolveAuthorizedWilayah_(session, payload.wilayah_id);
+  var wilayahId = resolveAuthorizedWilayah_(session, payload && payload.wilayah_id);
+
+  var pdfFileUrl = (payload && payload.pdf_file_url) || '';
+  var base64Upload = payload && (payload.pdf_base64 || payload.file_base64 || payload.base64_data);
+  if (base64Upload) {
+    var fileName = (payload && (payload.file_name || payload.fileName)) || ('surat-masuk-' + new Date().getTime() + '.pdf');
+    var mimeType = (payload && (payload.mime_type || payload.mimeType)) || 'application/pdf';
+    var validated = validateAndDecodeUpload_(base64Upload, mimeType, fileName, { category: '02_SURAT_MASUK' });
+    if (!validated.ok) return validated;
+    var savedFile = saveBase64FileToVault(wilayahId, '02_SURAT_MASUK', fileName, base64Upload, validated.mimeType, true);
+    if (!savedFile.ok) return savedFile;
+    pdfFileUrl = savedFile.url;
+  }
 
   return withScriptLock_(function() {
-    var suratMasukId = payload.id || ('SM-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 1000));
+    var suratMasukId = (payload && payload.id) || ('SM-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 1000));
     var now = new Date();
 
-    // Bangkitkan nomor agenda sekuensial atomic
     var seqAgenda = getNextSequence(wilayahId, 'AGENDA_MASUK');
-    var noAgenda = 'AGD-' + now.getFullYear() + '-' + ('000' + seqAgenda).slice(-4); // AGD-2026-0001
+    var noAgenda = 'AGD-' + now.getFullYear() + '-' + ('000' + seqAgenda).slice(-4);
 
-    var rowArray = [
+    dbInsert('Sheet_Surat_Masuk', [
       suratMasukId,
       wilayahId,
       noAgenda,
-      payload.asal_surat || 'Instansi / Perorangan Luar',
-      payload.no_surat_asli || '-',
-      payload.tgl_surat || Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
-      payload.tgl_terima || Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
-      payload.perihal || 'Surat Masuk',
-      payload.ringkasan || '',
-      payload.pdf_file_url || '',
+      (payload && payload.asal_surat) || 'Instansi / Perorangan Luar',
+      (payload && payload.no_surat_asli) || '-',
+      (payload && payload.tgl_surat) || Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
+      (payload && payload.tgl_terima) || Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
+      (payload && payload.perihal) || 'Surat Masuk',
+      (payload && payload.ringkasan) || '',
+      pdfFileUrl,
       'MENUNGGU_DISPOSISI',
       Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss')
-    ];
+    ]);
 
-    dbInsert('Sheet_Surat_Masuk', rowArray);
-
-    // Jika sekretaris langsung menyertakan draf rekomendasi disposisi awal
-    if (payload.draf_rekomendasi || payload.tujuan_divisi) {
-      var disposisiId = 'DSP-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMddHHmmss');
+    var dispSummary = null;
+    if (payload && (payload.draf_rekomendasi || payload.tujuan_divisi)) {
+      var disposisiId = 'DSP-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 100);
+      var tujuanStr = Array.isArray(payload.tujuan_divisi) ? payload.tujuan_divisi.join(',') : (payload.tujuan_divisi || 'humas');
       dbInsert('Sheet_Disposisi', [
         disposisiId,
         wilayahId,
         suratMasukId,
         payload.draf_rekomendasi || '',
-        '', // instruksi_ketua (menunggu)
-        payload.tujuan_divisi || 'humas',
+        '',
+        tujuanStr,
         payload.tingkat_urgensi || 'Biasa',
         payload.batas_waktu || '',
         payload.catatan_tambahan || '',
-        '', // paraf_ketua
+        '',
         'DRAF_SEKRETARIS',
-        '', // laporan_tindak_lanjut
+        '',
         Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss'),
-        '{}' // laporan_per_divisi
+        '{}'
       ]);
+      var dispRow = dbFindOne('Sheet_Disposisi', { id: disposisiId });
+      dispSummary = mapDisposisiSummary_(dispRow);
     }
 
-    logAudit(session.userId, wilayahId, 'REGISTER_SURAT_MASUK', 'SuratMasuk', suratMasukId, { noAgenda: noAgenda });
-    return { ok: true, suratMasukId: suratMasukId, noAgenda: noAgenda, message: 'Surat masuk berhasil diregistrasi ke buku agenda digital.' };
+    var savedSm = dbFindOne('Sheet_Surat_Masuk', { id: suratMasukId });
+    logAudit(session.userId, wilayahId, 'REGISTER_SURAT_MASUK', 'SuratMasuk', suratMasukId, { no_agenda: noAgenda });
+
+    return apiOk_({
+      surat_masuk: mapSuratMasukRow_(savedSm, dispSummary),
+      disposisi: dispSummary,
+      message: 'Surat masuk berhasil diregistrasi ke buku agenda digital.'
+    });
   }, 10000);
 }
-
 
 
 // ============================================================================
@@ -1359,52 +1496,74 @@ function handleSaveSuratMasuk_(session, payload) {
 // ============================================================================
 
 /**
- * SIAP APII v3.0.0 Enterprise - Disposisi.gs
+ * SIAP APII v3.2.0 Enterprise - Disposisi.gs
  * Lembar Disposisi Digital Berjenjang, Rekomendasi Sekretaris & Distribusi Multi-Divisi
- * 
+ *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
  */
 
-/**
- * Pengesahan Instruksi Disposisi Resmi oleh Ketua Umum / Ketua Wilayah
- * Mendukung Penambahan / Perubahan Multi-Divisi Tujuan saat Otorisasi
- */
+function handleGetDisposisiList_(session, payload) {
+  var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
+  var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
+
+  var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
+  var rawDisposisi = dbFind('Sheet_Disposisi', filter, 300);
+  var rawSm = dbFind('Sheet_Surat_Masuk', filter, 300);
+
+  var smById = {};
+  for (var i = 0; i < rawSm.length; i++) {
+    smById[rawSm[i][COL_SURAT_MASUK.ID]] = rawSm[i];
+  }
+
+  var list = rawDisposisi.map(function(dRow) {
+    var dto = mapDisposisiSummary_(dRow);
+    var sm = smById[dto.surat_masuk_id];
+    if (sm) {
+      dto.no_agenda = sm[COL_SURAT_MASUK.NO_AGENDA];
+      dto.asal_surat = sm[COL_SURAT_MASUK.ASAL_SURAT];
+      dto.perihal = sm[COL_SURAT_MASUK.PERIHAL];
+    }
+    return dto;
+  });
+
+  return apiOk_({ list: list });
+}
+
 function handleSaveDisposisi_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua']);
   if (!roleGuard.ok) return roleGuard;
 
-  var suratMasukId = payload.surat_masuk_id;
+  var suratMasukId = payload && (payload.surat_masuk_id || payload.id);
   if (!suratMasukId) {
-    return { ok: false, error: 'ID surat masuk wajib disertakan.' };
+    return apiErr_('VALIDATION', 'ID surat masuk wajib disertakan.');
   }
 
   return withScriptLock_(function() {
     var smRow = dbFindOne('Sheet_Surat_Masuk', { id: suratMasukId });
     if (!smRow) {
-      return { ok: false, error: 'Agenda surat masuk tidak ditemukan.' };
+      return apiErr_('NOT_FOUND', 'Agenda surat masuk tidak ditemukan.');
     }
 
     var wilayahId = smRow[COL_SURAT_MASUK.WILAYAH_ID];
     var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
     if (!tenantGuard.ok) return tenantGuard;
 
-    var disposisiId = payload.disposisi_id || ('DSP-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss'));
+    var disposisiId = payload.disposisi_id || ('DSP-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 100));
     var now = new Date();
     var nowStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
-    var targetDivisiStr = Array.isArray(payload.tujuan_divisi_pejabat)
-      ? payload.tujuan_divisi_pejabat.join(',')
-      : (payload.tujuan_divisi_pejabat || 'humas');
+    var rawDivisi = payload.tujuan_divisi_pejabat || payload.target_divisi || payload.targetDivisi;
+    var targetDivisiStr = Array.isArray(rawDivisi) ? rawDivisi.join(',') : (rawDivisi || 'humas');
+    var instruksi = payload.instruksi_ketua || payload.instruksiKetua || '[1] Tindak Lanjuti Sesuai Ketentuan';
 
     var existing = dbFindOne('Sheet_Disposisi', { surat_masuk_id: suratMasukId });
-
     if (existing) {
       disposisiId = existing[COL_DISPOSISI.ID];
       var updateMap = {};
-      updateMap[COL_DISPOSISI.INSTRUKSI_KETUA] = payload.instruksi_ketua || '[1] Tindak Lanjuti Sesuai Ketentuan';
+      updateMap[COL_DISPOSISI.INSTRUKSI_KETUA] = instruksi;
       updateMap[COL_DISPOSISI.TUJUAN_DIVISI_PEJABAT] = targetDivisiStr;
-      updateMap[COL_DISPOSISI.TINGKAT_URGENSI] = payload.tingkat_urgensi || 'Biasa';
-      updateMap[COL_DISPOSISI.BATAS_WAKTU] = payload.batas_waktu || '';
+      updateMap[COL_DISPOSISI.TINGKAT_URGENSI] = payload.tingkat_urgensi || existing[COL_DISPOSISI.TINGKAT_URGENSI] || 'Biasa';
+      updateMap[COL_DISPOSISI.BATAS_WAKTU] = payload.batas_waktu || existing[COL_DISPOSISI.BATAS_WAKTU] || '';
       updateMap[COL_DISPOSISI.CATATAN_TAMBAHAN] = payload.catatan_tambahan || '';
       updateMap[COL_DISPOSISI.PARAF_KETUA] = session.username;
       updateMap[COL_DISPOSISI.STATUS] = 'DIDISPOSISIKAN';
@@ -1416,57 +1575,55 @@ function handleSaveDisposisi_(session, payload) {
         wilayahId,
         suratMasukId,
         payload.draf_rekomendasi || '',
-        payload.instruksi_ketua || '[1] Tindak Lanjuti Sesuai Ketentuan',
+        instruksi,
         targetDivisiStr,
         payload.tingkat_urgensi || 'Biasa',
         payload.batas_waktu || '',
         payload.catatan_tambahan || '',
-        session.username, // Paraf Ketua
+        session.username,
         'DIDISPOSISIKAN',
         '',
         nowStr,
-        '{}' // laporan_per_divisi
+        '{}'
       ]);
     }
 
-    // Perbarui status surat masuk terkait
     var smUpdate = {};
     smUpdate[COL_SURAT_MASUK.STATUS_DISPOSISI] = 'SUDAH_DIDISPOSISIKAN';
     dbUpdate('Sheet_Surat_Masuk', COL_SURAT_MASUK.ID, suratMasukId, smUpdate);
 
+    var savedDisp = dbFindOne('Sheet_Disposisi', { surat_masuk_id: suratMasukId });
+    var savedSm = dbFindOne('Sheet_Surat_Masuk', { id: suratMasukId });
+    var dispDto = mapDisposisiSummary_(savedDisp);
+
     logAudit(session.userId, wilayahId, 'APPROVE_DISPOSISI', 'Disposisi', disposisiId, {
-      suratMasukId: suratMasukId,
-      instruksi: payload.instruksi_ketua,
+      surat_masuk_id: suratMasukId,
+      instruksi: instruksi,
       tujuan: targetDivisiStr
     });
 
-    return {
-      ok: true,
-      disposisiId: disposisiId,
-      status: 'DIDISPOSISIKAN',
-      tujuanDivisi: targetDivisiStr,
+    return apiOk_({
+      disposisi: dispDto,
+      surat_masuk: mapSuratMasukRow_(savedSm, dispDto),
       message: 'Lembar disposisi resmi berhasil disahkan dan didistribusikan ke divisi terkait.'
-    };
+    });
   }, 10000);
 }
 
-/**
- * Pelaporan Balik Progres Tindak Lanjut Independen Per Divisi oleh Ketua Divisi
- */
 function handleUpdateDisposisiProgress_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua', 'ketua_divisi']);
   if (!roleGuard.ok) return roleGuard;
 
-  var suratMasukId = payload.surat_masuk_id;
+  var suratMasukId = payload && (payload.surat_masuk_id || payload.id);
   if (!suratMasukId) {
-    return { ok: false, error: 'ID surat masuk wajib disertakan.' };
+    return apiErr_('VALIDATION', 'ID surat masuk wajib disertakan.');
   }
 
   return withScriptLock_(function() {
     var dispRow = dbFindOne('Sheet_Disposisi', { surat_masuk_id: suratMasukId });
     var smRow = dbFindOne('Sheet_Surat_Masuk', { id: suratMasukId });
     if (!dispRow && !smRow) {
-      return { ok: false, error: 'Data disposisi atau surat masuk tidak ditemukan.' };
+      return apiErr_('NOT_FOUND', 'Data disposisi atau surat masuk tidak ditemukan.');
     }
 
     var recordWilayah = dispRow ? dispRow[COL_DISPOSISI.WILAYAH_ID] : smRow[COL_SURAT_MASUK.WILAYAH_ID];
@@ -1476,18 +1633,18 @@ function handleUpdateDisposisiProgress_(session, payload) {
     var targetStr = dispRow ? String(dispRow[COL_DISPOSISI.TUJUAN_DIVISI_PEJABAT] || '') : '';
     var targetList = targetStr.split(',').map(function(s) { return s.trim().toLowerCase(); }).filter(Boolean);
 
-    var divisiKode = String(payload.divisi_kode || session.divisi || '').toLowerCase();
+    var divisiKode = String(payload.divisi_kode || payload.divisi || session.divisi || '').toLowerCase();
     if (session.role === 'ketua_divisi' && session.divisi) {
       divisiKode = String(session.divisi).toLowerCase();
       if (targetList.length > 0 && targetList.indexOf(divisiKode) === -1) {
-        return { ok: false, code: 'DIVISION_FORBIDDEN', error: 'Akses Ditolak: Disposisi ini tidak ditujukan kepada divisi "' + divisiKode + '".' };
+        return apiErr_('DIVISION_FORBIDDEN', 'Akses Ditolak: Disposisi ini tidak ditujukan kepada divisi "' + divisiKode + '".');
       }
     }
     if (!divisiKode) {
       divisiKode = targetList[0] || 'umum';
     }
 
-    var laporanTindakLanjut = payload.laporan_tindak_lanjut || '';
+    var laporanTindakLanjut = payload.laporan_tindak_lanjut || payload.laporan || '';
     var isTuntas = payload.is_tuntas !== false;
     var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
 
@@ -1502,9 +1659,9 @@ function handleUpdateDisposisiProgress_(session, payload) {
 
     laporanPerDivisi[divisiKode] = {
       laporan: laporanTindakLanjut,
-      isTuntas: isTuntas,
-      reportedBy: session.username,
-      updatedAt: nowStr
+      is_tuntas: isTuntas,
+      reported_by: session.username,
+      updated_at: nowStr
     };
 
     var allDone = isTuntas;
@@ -1512,7 +1669,8 @@ function handleUpdateDisposisiProgress_(session, payload) {
       allDone = true;
       for (var i = 0; i < targetList.length; i++) {
         var entry = laporanPerDivisi[targetList[i]];
-        if (!entry || entry.isTuntas !== true) {
+        var entryDone = entry && (entry.is_tuntas === true || entry.isTuntas === true);
+        if (!entryDone) {
           allDone = false;
           break;
         }
@@ -1534,23 +1692,23 @@ function handleUpdateDisposisiProgress_(session, payload) {
     smUpdate[COL_SURAT_MASUK.STATUS_DISPOSISI] = allDone ? 'SELESAI' : 'DALAM_PROGRES';
     dbUpdate('Sheet_Surat_Masuk', COL_SURAT_MASUK.ID, suratMasukId, smUpdate);
 
+    var savedDisp = dbFindOne('Sheet_Disposisi', { surat_masuk_id: suratMasukId });
+    var savedSm = dbFindOne('Sheet_Surat_Masuk', { id: suratMasukId });
+    var dispDto = savedDisp ? mapDisposisiSummary_(savedDisp) : null;
+
     logAudit(session.userId, recordWilayah, 'UPDATE_DISPOSISI_PROGRESS', 'Disposisi', suratMasukId, {
       divisi: divisiKode,
       status: status,
-      allDone: allDone
+      all_done: allDone
     });
 
-    return {
-      ok: true,
-      status: status,
-      divisi: divisiKode,
-      laporanPerDivisi: laporanPerDivisi,
-      allDone: allDone,
+    return apiOk_({
+      disposisi: dispDto,
+      surat_masuk: savedSm ? mapSuratMasukRow_(savedSm, dispDto) : null,
       message: allDone ? 'Seluruh divisi tujuan telah menuntaskan laporan disposisi.' : 'Laporan progres divisi "' + divisiKode + '" berhasil dicatat (menunggu divisi lain).'
-    };
+    });
   }, 10000);
 }
-
 
 
 // ============================================================================
@@ -1558,9 +1716,9 @@ function handleUpdateDisposisiProgress_(session, payload) {
 // ============================================================================
 
 /**
- * SIAP APII v3.0.0 Enterprise - ShariaGuard.gs
+ * SIAP APII v3.2.0 Enterprise - ShariaGuard.gs
  * Benteng Fiqih Kas & Validasi 4 Kantong Syariah (Zakat, Infaq Dakwah, Wakaf, Amil)
- * 
+ *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
  */
@@ -1572,17 +1730,12 @@ var KANTONG_SYARIAH = {
   AMIL_OPERASIONAL: 'AMIL_OPERASIONAL'
 };
 
-/**
- * Validasi Kesesuaian Syariah Pengeluaran Kas (Sharia Guard Validation)
- * Mencegah dana Zakat terpakai untuk operasional umum non-ashnaf
- */
 function validateShariaDisbursement(kantongSyariah, kategoriPengeluaran, keperluanText) {
   var kantong = (kantongSyariah || '').toUpperCase();
   var teks = ((kategoriPengeluaran || '') + ' ' + (keperluanText || '')).toLowerCase();
 
-  // 1. Validasi Ketat Kantong Zakat (Hanya untuk 8 Ashnaf: Muallaf, Dai Pedalaman Fi Sabilillah, Fakir/Miskin)
   if (kantong === KANTONG_SYARIAH.ZAKAT) {
-    var kataKunciAshnaf = ['muallaf', 'mualaf', 'fakir', 'miskin', 'santunan', 'bantuan dai', 'fi sabilillah', 'fisabilillah', 'ibnu sabil'];
+    var kataKunciAshnaf = ['muallaf', 'mualaf', 'fakir', 'miskin', 'santunan', 'bantuan dai', 'fi sabilillah', 'fisabilillah', 'ibnu sabil', 'gharimin', 'riqab', 'ashnaf', 'asnaf'];
     var lolosAshnaf = false;
     for (var i = 0; i < kataKunciAshnaf.length; i++) {
       if (teks.indexOf(kataKunciAshnaf[i]) !== -1) {
@@ -1594,18 +1747,19 @@ function validateShariaDisbursement(kantongSyariah, kategoriPengeluaran, keperlu
     if (!lolosAshnaf) {
       return {
         valid: false,
+        code: 'SHARIA_GUARD',
         error: 'PELANGGARAN SYARIAH: Dana Zakat hanya berhak disalurkan kepada 8 Ashnaf (termasuk Muallaf Care & Bantuan Da\'i Pedalaman). Tidak boleh digunakan untuk operasional kantor, konsumsi rapat, atau pembelian aset umum.'
       };
     }
   }
 
-  // 2. Validasi Kantong Wakaf (Hanya untuk Aset Fisik / Produktif Jangka Panjang)
   if (kantong === KANTONG_SYARIAH.WAKAF) {
-    var kataKunciBukanWakaf = ['makan', 'snack', 'bensin', 'pulsa', 'honor', 'gaji'];
+    var kataKunciBukanWakaf = ['makan', 'snack', 'bensin', 'pulsa', 'honor', 'gaji', 'listrik', 'atk', 'konsumsi', 'air', 'internet', 'sewa server', 'operasional rutin'];
     for (var j = 0; j < kataKunciBukanWakaf.length; j++) {
       if (teks.indexOf(kataKunciBukanWakaf[j]) !== -1) {
         return {
           valid: false,
+          code: 'SHARIA_GUARD',
           error: 'PELANGGARAN SYARIAH: Dana Wakaf terikat secara hukum syariat untuk pengadaan aset fisik permanen atau wakaf produktif, bukan biaya konsumtif habis pakai.'
         };
       }
@@ -1614,7 +1768,6 @@ function validateShariaDisbursement(kantongSyariah, kategoriPengeluaran, keperlu
 
   return { valid: true };
 }
-
 
 
 // ============================================================================
@@ -1711,81 +1864,119 @@ function buildKwitansiData(keuanganRow, wilayahId) {
 // ============================================================================
 
 /**
- * SIAP APII v3.0.0 Enterprise - Keuangan.gs
+ * SIAP APII v3.2.0 Enterprise - Keuangan.gs
  * Pembukuan Kas Syar'i 4 Kantong, Alur Dual-Approval, Batas Kas Tunai & Rekonsiliasi Bulanan
- * 
+ *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
  */
 
-/**
- * Mengambil Mutasi Buku Kas & Ringkasan Saldo 4 Kantong Syariah
- */
+function mapKeuanganRow_(row) {
+  return {
+    id: row[COL_KEUANGAN.ID],
+    wilayah_id: row[COL_KEUANGAN.WILAYAH_ID],
+    no_voucher: row[COL_KEUANGAN.NO_VOUCHER],
+    tipe: row[COL_KEUANGAN.TIPE],
+    kantong_syariah: row[COL_KEUANGAN.KANTONG_SYARIAH] || 'INFAQ_DAKWAH',
+    kategori: row[COL_KEUANGAN.KATEGORI],
+    nominal: Number(row[COL_KEUANGAN.NOMINAL]) || 0,
+    tanggal: row[COL_KEUANGAN.TANGGAL],
+    keterangan: row[COL_KEUANGAN.KETERANGAN],
+    bukti_url: row[COL_KEUANGAN.BUKTI_URL] || '',
+    status_approval: row[COL_KEUANGAN.STATUS_APPROVAL],
+    verified_bendahara_by: row[COL_KEUANGAN.VERIFIED_BENDAHARA_BY] || '',
+    approved_ketua_by: row[COL_KEUANGAN.APPROVED_KETUA_BY] || '',
+    no_kwitansi: row[COL_KEUANGAN.NO_KWITANSI] || '',
+    created_at: row[COL_KEUANGAN.CREATED_AT] || ''
+  };
+}
+
+function computeKasBalancesForRows_(rawRows) {
+  var total = { total: 0, zakat: 0, infaq_dakwah: 0, wakaf: 0, amil_operasional: 0 };
+  var byWilayah = {};
+
+  function ensureW(wId) {
+    if (!byWilayah[wId]) {
+      byWilayah[wId] = { total: 0, zakat: 0, infaq_dakwah: 0, wakaf: 0, amil_operasional: 0 };
+    }
+  }
+
+  for (var i = 0; i < rawRows.length; i++) {
+    var row = rawRows[i];
+    if (row[COL_KEUANGAN.STATUS_APPROVAL] !== 'APPROVED') continue;
+    var wId = row[COL_KEUANGAN.WILAYAH_ID] || 'DPP_PUSAT';
+    var nominal = Number(row[COL_KEUANGAN.NOMINAL]) || 0;
+    var net = (row[COL_KEUANGAN.TIPE] === 'MASUK') ? nominal : -nominal;
+    var kantong = row[COL_KEUANGAN.KANTONG_SYARIAH] || 'INFAQ_DAKWAH';
+
+    ensureW(wId);
+    total.total += net;
+    byWilayah[wId].total += net;
+
+    if (kantong === 'ZAKAT') {
+      total.zakat += net;
+      byWilayah[wId].zakat += net;
+    } else if (kantong === 'WAKAF') {
+      total.wakaf += net;
+      byWilayah[wId].wakaf += net;
+    } else if (kantong === 'AMIL_OPERASIONAL') {
+      total.amil_operasional += net;
+      byWilayah[wId].amil_operasional += net;
+    } else {
+      total.infaq_dakwah += net;
+      byWilayah[wId].infaq_dakwah += net;
+    }
+  }
+
+  return { total: total, by_wilayah: byWilayah };
+}
+
+function validateCashBufferRule_(metode, nominal) {
+  var cleanMethod = String(metode || '').toUpperCase().trim();
+  var limit = getCashBufferLimit_();
+  if ((cleanMethod === 'TUNAI' || cleanMethod === 'CASH') && Number(nominal) > limit) {
+    return apiErr_('VALIDATION', 'Aturan Cash Buffer: Transaksi tunai melebihi batas maksimal Rp ' + limit.toLocaleString('id-ID') + '. Transaksi di atas plafon wajib menggunakan TRANSFER_BANK resmi yayasan.');
+  }
+  return { ok: true, limit: limit };
+}
+
 function handleGetKeuanganList_(session, payload) {
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
 
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
-  var rawList = dbFind('Sheet_Keuangan', filter, 300);
+  var rawList = dbFind('Sheet_Keuangan', filter, 500);
+  var computed = computeKasBalancesForRows_(rawList);
+  var list = rawList.map(mapKeuanganRow_);
 
-  var saldo = {
-    total: 0,
-    zakat: 0,
-    infaqDakwah: 0,
-    wakaf: 0,
-    amilOperasional: 0
-  };
-
-  var list = rawList.map(function(row) {
-    var nominal = Number(row[COL_KEUANGAN.NOMINAL]) || 0;
-    var tipe = row[COL_KEUANGAN.TIPE]; // MASUK atau KELUAR
-    var status = row[COL_KEUANGAN.STATUS_APPROVAL];
-    var kantong = row[COL_KEUANGAN.KANTONG_SYARIAH] || 'INFAQ_DAKWAH';
-
-    // Saldo hanya dipengaruhi transaksi yang APPROVED
-    if (status === 'APPROVED') {
-      var multiplier = (tipe === 'MASUK') ? 1 : -1;
-      var net = nominal * multiplier;
-
-      saldo.total += net;
-      if (kantong === 'ZAKAT') saldo.zakat += net;
-      else if (kantong === 'WAKAF') saldo.wakaf += net;
-      else if (kantong === 'AMIL_OPERASIONAL') saldo.amilOperasional += net;
-      else saldo.infaqDakwah += net;
-    }
-
-    return {
-      id: row[COL_KEUANGAN.ID],
-      wilayahId: row[COL_KEUANGAN.WILAYAH_ID],
-      noVoucher: row[COL_KEUANGAN.NO_VOUCHER],
-      tipe: tipe,
-      kantongSyariah: kantong,
-      kategori: row[COL_KEUANGAN.KATEGORI],
-      nominal: nominal,
-      tanggal: row[COL_KEUANGAN.TANGGAL],
-      keterangan: row[COL_KEUANGAN.KETERANGAN],
-      buktiUrl: row[COL_KEUANGAN.BUKTI_URL],
-      status: status,
-      statusApproval: status,
-      verifiedBendahara: row[COL_KEUANGAN.VERIFIED_BENDAHARA_BY],
-      approvedKetua: row[COL_KEUANGAN.APPROVED_KETUA_BY],
-      noKwitansi: row[COL_KEUANGAN.NO_KWITANSI],
-      createdAt: row[COL_KEUANGAN.CREATED_AT]
-    };
+  return apiOk_({
+    wilayah_id: targetWilayah,
+    saldo: computed.total,
+    list: list
   });
-
-  return { ok: true, saldo: saldo, list: list };
 }
 
-/**
- * Helper Internal Pembukuan Kas Masuk (BKM) untuk Auto-Refund LPJ Divisi & Sistem Internal
- */
+function handleGetKasBalances_(session, payload) {
+  var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
+  var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
+  var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
+  var rawList = dbFind('Sheet_Keuangan', filter, 1000);
+  var computed = computeKasBalancesForRows_(rawList);
+
+  return apiOk_({
+    wilayah_id: targetWilayah,
+    balances: computed.total,
+    cash_buffer_limit: getCashBufferLimit_(),
+    by_wilayah: computed.by_wilayah
+  });
+}
+
 function recordInternalKasMasuk_(wilayahId, nominal, kantong, kategori, keterangan, actorUsername, actorUserId, tanggal, buktiUrl) {
   return withScriptLock_(function() {
     var now = new Date();
     var numNominal = Number(nominal) || 0;
     if (numNominal <= 0) {
-      return { ok: false, error: 'Nominal kas masuk harus lebih besar dari 0.' };
+      return apiErr_('VALIDATION', 'Nominal kas masuk harus lebih besar dari 0.');
     }
 
     var seqBkm = getNextSequence(wilayahId, 'KAS_BKM');
@@ -1814,67 +2005,87 @@ function recordInternalKasMasuk_(wilayahId, nominal, kantong, kategori, keterang
     ];
 
     dbInsert('Sheet_Keuangan', rowArray);
-    logAudit(actorUserId || 'SYSTEM', wilayahId, 'KAS_MASUK', 'Keuangan', id, { noVoucher: noVoucher, nominal: numNominal, kantong: kantong || 'INFAQ_DAKWAH' });
+    var savedRow = dbFindOne('Sheet_Keuangan', { id: id });
+    var balRows = dbFind('Sheet_Keuangan', { wilayah_id: wilayahId }, 1000);
+    var computed = computeKasBalancesForRows_(balRows);
 
-    return {
-      ok: true,
-      id: id,
-      noVoucher: noVoucher,
-      noKwitansi: noKwitansi,
+    logAudit(actorUserId || 'SYSTEM', wilayahId, 'KAS_MASUK', 'Keuangan', id, { no_voucher: noVoucher, nominal: numNominal, kantong: kantong || 'INFAQ_DAKWAH' });
+
+    return apiOk_({
+      transaction: mapKeuanganRow_(savedRow),
+      balances: computed.total,
       message: 'Kas masuk berhasil dibukukan dan kwitansi resmi siap dicetak.'
-    };
+    });
   }, 10000);
 }
 
-/**
- * Pembukuan Kas Masuk (Infaq, Donasi, Zakat) - Langsung Sah oleh Bendahara
- */
 function handleSaveKasMasuk_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'bendahara', 'ketua']);
   if (!roleGuard.ok) return roleGuard;
 
-  var wilayahId = resolveAuthorizedWilayah_(session, payload.wilayah_id);
+  var wilayahId = resolveAuthorizedWilayah_(session, payload && payload.wilayah_id);
+  var numNominal = Number(payload && payload.nominal) || 0;
+  var bufferGuard = validateCashBufferRule_(payload && payload.metode, numNominal);
+  if (!bufferGuard.ok) return bufferGuard;
+
+  var buktiUrl = (payload && payload.bukti_url) || '';
+  if (payload && payload.bukti_base64) {
+    var valUpload = validateAndDecodeUpload_(payload.bukti_base64, payload.mime_type, payload.file_name || 'bukti-kas.webp', { category: '03_BUKTI_KAS' });
+    if (!valUpload.ok) return valUpload;
+    var savedFile = saveBase64FileToVault(wilayahId, '03_BUKTI_KAS', payload.file_name || ('bkm-' + new Date().getTime() + '.webp'), payload.bukti_base64, valUpload.mimeType, true);
+    if (!savedFile.ok) return savedFile;
+    buktiUrl = savedFile.url;
+  }
+
   return recordInternalKasMasuk_(
     wilayahId,
-    payload.nominal,
-    payload.kantong_syariah || 'INFAQ_DAKWAH',
-    payload.kategori || 'Infaq Dakwah Umum',
-    payload.keterangan || 'Penerimaan Infaq / Donasi Dakwah',
+    numNominal,
+    (payload && payload.kantong_syariah) || 'INFAQ_DAKWAH',
+    (payload && payload.kategori) || 'Infaq Dakwah Umum',
+    (payload && payload.keterangan) || 'Penerimaan Infaq / Donasi Dakwah',
     session.username,
     session.userId,
-    payload.tanggal,
-    payload.bukti_url
+    payload && payload.tanggal,
+    buktiUrl
   );
 }
 
-/**
- * Pengajuan Voucher Kas Keluar oleh Pengurus / Divisi (Draf Awal)
- */
 function handleAjukanKasKeluar_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'bendahara', 'ketua', 'sekretaris', 'ketua_divisi']);
   if (!roleGuard.ok) return roleGuard;
 
-  var wilayahId = resolveAuthorizedWilayah_(session, payload.wilayah_id);
+  var wilayahId = resolveAuthorizedWilayah_(session, payload && payload.wilayah_id);
   var now = new Date();
-  var nominal = Number(payload.nominal) || 0;
+  var nominal = Number(payload && payload.nominal) || 0;
   if (nominal <= 0) {
-    return { ok: false, error: 'Nominal pengeluaran kas harus lebih besar dari 0.' };
+    return apiErr_('VALIDATION', 'Nominal pengeluaran kas harus lebih besar dari 0.');
   }
 
-  var kantong = payload.kantong_syariah || 'INFAQ_DAKWAH';
-  var kategori = payload.kategori || 'Operasional Kegiatan';
-  var keterangan = payload.keterangan || '';
+  var bufferGuard = validateCashBufferRule_(payload && payload.metode, nominal);
+  if (!bufferGuard.ok) return bufferGuard;
 
-  // Validasi Sharia Guard
+  var kantong = (payload && payload.kantong_syariah) || 'INFAQ_DAKWAH';
+  var kategori = (payload && payload.kategori) || 'Operasional Kegiatan';
+  var keterangan = (payload && payload.keterangan) || '';
+
   var shariaCheck = validateShariaDisbursement(kantong, kategori, keterangan);
   if (!shariaCheck.valid) {
-    return { ok: false, error: shariaCheck.error };
+    return apiErr_('SHARIA_GUARD', shariaCheck.error);
+  }
+
+  var buktiUrl = (payload && payload.bukti_url) || '';
+  if (payload && payload.bukti_base64) {
+    var valUpload = validateAndDecodeUpload_(payload.bukti_base64, payload.mime_type, payload.file_name || 'nota-bkk.webp', { category: '03_BUKTI_KAS' });
+    if (!valUpload.ok) return valUpload;
+    var savedFile = saveBase64FileToVault(wilayahId, '03_BUKTI_KAS', payload.file_name || ('bkk-' + new Date().getTime() + '.webp'), payload.bukti_base64, valUpload.mimeType, true);
+    if (!savedFile.ok) return savedFile;
+    buktiUrl = savedFile.url;
   }
 
   var id = 'KEU-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 1000);
   var draftVoucher = 'DRAFT-BKK-' + Math.floor(1000 + Math.random() * 9000);
 
-  var rowArray = [
+  dbInsert('Sheet_Keuangan', [
     id,
     wilayahId,
     draftVoucher,
@@ -1882,46 +2093,41 @@ function handleAjukanKasKeluar_(session, payload) {
     kantong,
     kategori,
     nominal,
-    payload.tanggal || Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
+    (payload && payload.tanggal) || Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
     keterangan,
-    payload.bukti_url || '',
-    'VERIFIKASI_BENDAHARA', // Tahap 1
+    buktiUrl,
+    'VERIFIKASI_BENDAHARA',
     '',
     '',
     '',
     Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss')
-  ];
+  ]);
 
-  dbInsert('Sheet_Keuangan', rowArray);
+  var savedRow = dbFindOne('Sheet_Keuangan', { id: id });
   logAudit(session.userId, wilayahId, 'AJUKAN_KAS_KELUAR', 'Keuangan', id, { nominal: nominal, kantong: kantong });
 
-  return {
-    ok: true,
-    id: id,
-    status: 'VERIFIKASI_BENDAHARA',
+  return apiOk_({
+    transaction: mapKeuanganRow_(savedRow),
     message: 'Permohonan kas keluar berhasil diajukan untuk verifikasi nota oleh Bendahara.'
-  };
+  });
 }
 
-/**
- * Dual-Approval Tahap 1: Verifikasi Kelayakan Nota oleh Bendahara
- */
 function handleVerifyKasBendahara_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'bendahara']);
   if (!roleGuard.ok) return roleGuard;
 
-  var keuId = payload.keuangan_id;
-  if (!keuId) return { ok: false, error: 'ID transaksi kas wajib diisi.' };
+  var keuId = payload && (payload.keuangan_id || payload.id);
+  if (!keuId) return apiErr_('VALIDATION', 'ID transaksi kas wajib diisi.');
 
   var row = dbFindOne('Sheet_Keuangan', { id: keuId });
-  if (!row) return { ok: false, error: 'Voucher kas tidak ditemukan.' };
+  if (!row) return apiErr_('NOT_FOUND', 'Voucher kas tidak ditemukan.');
 
   var tenantGuard = assertRecordTenantAccess_(session, row[COL_KEUANGAN.WILAYAH_ID]);
   if (!tenantGuard.ok) return tenantGuard;
 
   var currentStatus = row[COL_KEUANGAN.STATUS_APPROVAL];
   if (currentStatus !== 'VERIFIKASI_BENDAHARA' && currentStatus !== 'VERIFIED_BENDAHARA') {
-    return { ok: false, error: 'Status voucher saat ini (' + currentStatus + ') tidak berada pada antrean verifikasi Bendahara.' };
+    return apiErr_('VALIDATION', 'Status voucher saat ini (' + currentStatus + ') tidak berada pada antrean verifikasi Bendahara.');
   }
 
   var isVerified = payload.is_verified !== false;
@@ -1933,31 +2139,32 @@ function handleVerifyKasBendahara_(session, payload) {
   updateMap[COL_KEUANGAN.VERIFIED_BENDAHARA_BY] = session.username;
   dbUpdate('Sheet_Keuangan', COL_KEUANGAN.ID, keuId, updateMap);
 
+  var updatedRow = dbFindOne('Sheet_Keuangan', { id: keuId });
   logAudit(session.userId, row[COL_KEUANGAN.WILAYAH_ID], 'VERIFY_KAS_BENDAHARA', 'Keuangan', keuId, { status: status, catatan: catatan });
-  return { ok: true, status: status, message: isVerified ? 'Voucher lolos verifikasi Bendahara, diteruskan ke Ketua.' : 'Pengajuan kas keluar ditolak Bendahara.' };
+
+  return apiOk_({
+    transaction: mapKeuanganRow_(updatedRow),
+    message: isVerified ? 'Voucher lolos verifikasi Bendahara, diteruskan ke Ketua.' : 'Pengajuan kas keluar ditolak Bendahara.'
+  });
 }
 
-/**
- * Dual-Approval Tahap 2: Pengesahan Pencairan Kas oleh Ketua Umum / Wilayah
- * Memotong saldo kas secara resmi & menerbitkan nomor BKK sekuensial
- */
 function handleApproveKasKetua_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua']);
   if (!roleGuard.ok) return roleGuard;
 
-  var keuId = payload.keuangan_id;
-  if (!keuId) return { ok: false, error: 'ID transaksi kas wajib diisi.' };
+  var keuId = payload && (payload.keuangan_id || payload.id);
+  if (!keuId) return apiErr_('VALIDATION', 'ID transaksi kas wajib diisi.');
 
   return withScriptLock_(function() {
     var row = dbFindOne('Sheet_Keuangan', { id: keuId });
-    if (!row) return { ok: false, error: 'Voucher kas tidak ditemukan.' };
+    if (!row) return apiErr_('NOT_FOUND', 'Voucher kas tidak ditemukan.');
 
     var wilayahId = row[COL_KEUANGAN.WILAYAH_ID];
     var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
     if (!tenantGuard.ok) return tenantGuard;
 
     if (row[COL_KEUANGAN.STATUS_APPROVAL] === 'APPROVED') {
-      return { ok: false, error: 'Voucher kas ini sudah berstatus APPROVED sebelumnya.' };
+      return apiErr_('VALIDATION', 'Voucher kas ini sudah berstatus APPROVED sebelumnya.');
     }
 
     var isApproved = payload.is_approved !== false;
@@ -1968,15 +2175,27 @@ function handleApproveKasKetua_(session, payload) {
       rejectMap[COL_KEUANGAN.STATUS_APPROVAL] = 'REJECTED';
       rejectMap[COL_KEUANGAN.APPROVED_KETUA_BY] = session.username;
       dbUpdate('Sheet_Keuangan', COL_KEUANGAN.ID, keuId, rejectMap);
+      var rejectedRow = dbFindOne('Sheet_Keuangan', { id: keuId });
       logAudit(session.userId, wilayahId, 'REJECT_KAS_KETUA', 'Keuangan', keuId, { reason: payload.catatan || '' });
-      return { ok: true, status: 'REJECTED', message: 'Pencairan kas ditolak oleh Ketua.' };
+      return apiOk_({
+        transaction: mapKeuanganRow_(rejectedRow),
+        message: 'Pencairan kas ditolak oleh Ketua.'
+      });
     }
 
-    // Jika Disahkan: Terbitkan Nomor Resmi BKK Sekuensial
+    var shariaCheck = validateShariaDisbursement(
+      row[COL_KEUANGAN.KANTONG_SYARIAH],
+      row[COL_KEUANGAN.KATEGORI],
+      row[COL_KEUANGAN.KETERANGAN]
+    );
+    if (!shariaCheck.valid) {
+      return apiErr_('SHARIA_GUARD', shariaCheck.error);
+    }
+
     var seqBkk = getNextSequence(wilayahId, 'KAS_BKK');
     var padSeq = ('000' + seqBkk).slice(-3);
     var ym = Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMM');
-    var noVoucherResmi = 'BKK-' + ym + '-' + padSeq; // BKK-202611-001
+    var noVoucherResmi = 'BKK-' + ym + '-' + padSeq;
     var noKwitansi = 'KW-OUT-' + ym + '-' + padSeq;
 
     var approveMap = {};
@@ -1986,40 +2205,42 @@ function handleApproveKasKetua_(session, payload) {
     approveMap[COL_KEUANGAN.NO_KWITANSI] = noKwitansi;
     dbUpdate('Sheet_Keuangan', COL_KEUANGAN.ID, keuId, approveMap);
 
-    logAudit(session.userId, wilayahId, 'APPROVE_KAS_KETUA', 'Keuangan', keuId, { noVoucher: noVoucherResmi, noKwitansi: noKwitansi });
-    return {
-      ok: true,
-      status: 'APPROVED',
-      noVoucher: noVoucherResmi,
-      noKwitansi: noKwitansi,
+    var approvedRow = dbFindOne('Sheet_Keuangan', { id: keuId });
+    var balRows = dbFind('Sheet_Keuangan', { wilayah_id: wilayahId }, 1000);
+    var computed = computeKasBalancesForRows_(balRows);
+
+    logAudit(session.userId, wilayahId, 'APPROVE_KAS_KETUA', 'Keuangan', keuId, { no_voucher: noVoucherResmi, no_kwitansi: noKwitansi });
+    return apiOk_({
+      transaction: mapKeuanganRow_(approvedRow),
+      balances: computed.total,
       message: 'Pengeluaran kas telah disahkan resmi oleh Ketua. Saldo buku kas terpotong dan kwitansi dual-slip siap dicetak.'
-    };
+    });
   }, 10000);
 }
 
-/**
- * Rekonsiliasi Kas Bulanan Otomatis (Tiap Tanggal 30/31)
- */
 function handleGenerateMonthlyClosing_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'bendahara', 'ketua']);
   if (!roleGuard.ok) return roleGuard;
 
   var wilayahId = resolveAuthorizedWilayah_(session, payload && payload.wilayah_id);
-  var data = handleGetKeuanganList_(session, { wilayah_id: wilayahId });
+  var keuRes = handleGetKeuanganList_(session, { wilayah_id: wilayahId });
+  var keuData = keuRes.ok ? keuRes.data : { saldo: {}, list: [] };
 
   var closingReport = {
-    wilayahId: wilayahId,
-    periodeBulan: Utilities.formatDate(new Date(), 'Asia/Jakarta', 'MMMM yyyy'),
-    saldoAkhir: data.saldo,
-    totalMutasi: data.list.length,
-    generatedAt: Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss'),
-    generatedBy: session.username
+    wilayah_id: wilayahId,
+    periode_bulan: Utilities.formatDate(new Date(), 'Asia/Jakarta', 'MMMM yyyy'),
+    saldo_akhir: keuData.saldo,
+    total_mutasi: keuData.list.length,
+    generated_at: Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss'),
+    generated_by: session.username
   };
 
   logAudit(session.userId, wilayahId, 'MONTHLY_CLOSING_GENERATED', 'Keuangan', 'CLOSING-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMM'), closingReport);
-  return { ok: true, closingReport: closingReport, message: 'Laporan rekonsiliasi kas bulanan berhasil digenerate untuk Dewan Pengawas.' };
+  return apiOk_({
+    closing_report: closingReport,
+    message: 'Laporan rekonsiliasi kas bulanan berhasil digenerate untuk Dewan Pengawas.'
+  });
 }
-
 
 
 // ============================================================================
@@ -2027,63 +2248,58 @@ function handleGenerateMonthlyClosing_(session, payload) {
 // ============================================================================
 
 /**
- * SIAP APII v3.0.0 Enterprise - Divisi.gs
+ * SIAP APII v3.2.0 Enterprise - Divisi.gs
  * Pengelolaan Program Kerja 7 Divisi Resmi (ART Pasal 16), RAB, & Pelaporan LPJ
- * 
+ *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
  */
 
 var KODE_7_DIVISI = ['humas', 'litbang', 'sosmed', 'dakwah', 'bisnis', 'hukum', 'umum'];
 
-/**
- * Mengambil Daftar Usulan Program Kerja Divisi
- */
+function mapDivisiProgramRow_(row) {
+  var lpjUrl = row[COL_DIVISI.LPJ_DRIVE_URL] || '';
+  return {
+    id: row[COL_DIVISI.ID],
+    wilayah_id: row[COL_DIVISI.WILAYAH_ID],
+    divisi_kode: row[COL_DIVISI.DIVISI_KODE],
+    nama_program: row[COL_DIVISI.NAMA_PROGRAM],
+    latar_belakang: row[COL_DIVISI.LATAR_BELAKANG] || '',
+    target_sasaran: row[COL_DIVISI.TARGET_SASARAN] || '',
+    rab_nominal: Number(row[COL_DIVISI.RAB_NOMINAL]) || 0,
+    tgl_pelaksanaan: row[COL_DIVISI.TGL_PELAKSANAAN] || '',
+    status: row[COL_DIVISI.STATUS],
+    catatan_ketua: row[COL_DIVISI.CATATAN_KETUA] || '',
+    lpj_drive_url: lpjUrl,
+    lpj_file_id: extractDriveFileId_(lpjUrl),
+    realisasi_dana: Number(row[COL_DIVISI.REALISASI_DANA]) || 0,
+    created_by: row[COL_DIVISI.CREATED_BY] || '',
+    updated_at: row[COL_DIVISI.UPDATED_AT] || '',
+    kantong_syariah: row[COL_DIVISI.KANTONG_SYARIAH] || 'INFAQ_DAKWAH'
+  };
+}
+
 function handleGetDivisiPrograms_(session, payload) {
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
 
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
   var rawList = dbFind('Sheet_Divisi', filter, 200);
-
-  var list = rawList.map(function(row) {
-    return {
-      id: row[COL_DIVISI.ID],
-      wilayahId: row[COL_DIVISI.WILAYAH_ID],
-      divisiKode: row[COL_DIVISI.DIVISI_KODE],
-      namaProgram: row[COL_DIVISI.NAMA_PROGRAM],
-      latarBelakang: row[COL_DIVISI.LATAR_BELAKANG],
-      targetSasaran: row[COL_DIVISI.TARGET_SASARAN],
-      rabNominal: Number(row[COL_DIVISI.RAB_NOMINAL]) || 0,
-      tglPelaksanaan: row[COL_DIVISI.TGL_PELAKSANAAN],
-      status: row[COL_DIVISI.STATUS], // DRAFT, AJUKAN, DISETUJUI, PELAKSANAAN, LPJ_SELESAI, REJECTED
-      catatanKetua: row[COL_DIVISI.CATATAN_KETUA],
-      lpjDriveUrl: row[COL_DIVISI.LPJ_DRIVE_URL],
-      realisasiDana: Number(row[COL_DIVISI.REALISASI_DANA]) || 0,
-      createdBy: row[COL_DIVISI.CREATED_BY],
-      updatedAt: row[COL_DIVISI.UPDATED_AT],
-      kantongSyariah: row[COL_DIVISI.KANTONG_SYARIAH] || 'INFAQ_DAKWAH'
-    };
-  });
-
-  return { ok: true, list: list };
+  return apiOk_({ list: rawList.map(mapDivisiProgramRow_) });
 }
 
-/**
- * Simpan / Ajukan Usulan Program Kerja Divisi
- */
 function handleSaveDivisiProgram_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua_divisi', 'sekretaris', 'ketua']);
   if (!roleGuard.ok) return roleGuard;
 
-  var wilayahId = resolveAuthorizedWilayah_(session, payload.wilayah_id);
-  var programId = payload.id || ('PRG-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 1000));
+  var wilayahId = resolveAuthorizedWilayah_(session, payload && payload.wilayah_id);
+  var programId = (payload && payload.id) || ('PRG-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 1000));
   var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
-  var divisiKode = String(payload.divisi_kode || session.divisi || 'dakwah').toLowerCase();
-  var kantongSyariah = payload.kantong_syariah || 'INFAQ_DAKWAH';
+  var divisiKode = String((payload && payload.divisi_kode) || session.divisi || 'dakwah').toLowerCase();
+  var kantongSyariah = (payload && payload.kantong_syariah) || 'INFAQ_DAKWAH';
 
   if (session.role === 'ketua_divisi' && session.divisi && divisiKode !== String(session.divisi).toLowerCase()) {
-    return { ok: false, code: 'DIVISION_FORBIDDEN', error: 'Ketua Divisi hanya dapat mengajukan program kerja untuk divisinya sendiri (' + session.divisi + ').' };
+    return apiErr_('DIVISION_FORBIDDEN', 'Ketua Divisi hanya dapat mengajukan program kerja untuk divisinya sendiri (' + session.divisi + ').');
   }
 
   var existing = dbFindOne('Sheet_Divisi', { id: programId });
@@ -2092,7 +2308,7 @@ function handleSaveDivisiProgram_(session, payload) {
     if (!tenantGuard.ok) return tenantGuard;
 
     if (session.role === 'ketua_divisi' && session.divisi && String(existing[COL_DIVISI.DIVISI_KODE]).toLowerCase() !== String(session.divisi).toLowerCase()) {
-      return { ok: false, code: 'DIVISION_FORBIDDEN', error: 'Anda tidak berwenang mengubah program kerja divisi lain.' };
+      return apiErr_('DIVISION_FORBIDDEN', 'Anda tidak berwenang mengubah program kerja divisi lain.');
     }
 
     var updateMap = {};
@@ -2108,42 +2324,42 @@ function handleSaveDivisiProgram_(session, payload) {
     updateMap[COL_DIVISI.KANTONG_SYARIAH] = kantongSyariah;
     dbUpdate('Sheet_Divisi', COL_DIVISI.ID, programId, updateMap);
   } else {
-    var rowArray = [
+    dbInsert('Sheet_Divisi', [
       programId,
       wilayahId,
       divisiKode,
-      payload.nama_program || 'Program Kerja Baru',
-      payload.latar_belakang || '',
-      payload.target_sasaran || '',
-      Number(payload.rab_nominal) || 0,
-      payload.tgl_pelaksanaan || Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy'),
-      payload.status || 'AJUKAN',
+      (payload && payload.nama_program) || 'Program Kerja Baru',
+      (payload && payload.latar_belakang) || '',
+      (payload && payload.target_sasaran) || '',
+      Number(payload && payload.rab_nominal) || 0,
+      (payload && payload.tgl_pelaksanaan) || Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy'),
+      (payload && payload.status) || 'AJUKAN',
       '',
       '',
       0,
       session.username,
       nowStr,
       kantongSyariah
-    ];
-    dbInsert('Sheet_Divisi', rowArray);
+    ]);
   }
 
+  var saved = dbFindOne('Sheet_Divisi', { id: programId });
   logAudit(session.userId, wilayahId, 'SAVE_PROGRAM_DIVISI', 'Divisi', programId, { divisi: divisiKode, kantong: kantongSyariah });
-  return { ok: true, programId: programId, message: 'Usulan program kerja divisi berhasil disimpan.' };
+  return apiOk_({
+    program: mapDivisiProgramRow_(saved),
+    message: 'Usulan program kerja divisi berhasil disimpan.'
+  });
 }
 
-/**
- * Pengesahan / Penolakan Pagu Program Kerja Divisi oleh Ketua
- */
 function handleApproveDivisiProgram_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua']);
   if (!roleGuard.ok) return roleGuard;
 
-  var programId = payload.program_id || payload.id;
-  if (!programId) return { ok: false, error: 'ID program kerja wajib disertakan.' };
+  var programId = payload && (payload.program_id || payload.id);
+  if (!programId) return apiErr_('VALIDATION', 'ID program kerja wajib disertakan.');
 
   var row = dbFindOne('Sheet_Divisi', { id: programId });
-  if (!row) return { ok: false, error: 'Program kerja tidak ditemukan.' };
+  if (!row) return apiErr_('NOT_FOUND', 'Program kerja tidak ditemukan.');
 
   var tenantGuard = assertRecordTenantAccess_(session, row[COL_DIVISI.WILAYAH_ID]);
   if (!tenantGuard.ok) return tenantGuard;
@@ -2161,50 +2377,51 @@ function handleApproveDivisiProgram_(session, payload) {
   updateMap[COL_DIVISI.UPDATED_AT] = nowStr;
   dbUpdate('Sheet_Divisi', COL_DIVISI.ID, programId, updateMap);
 
+  var saved = dbFindOne('Sheet_Divisi', { id: programId });
   logAudit(session.userId, row[COL_DIVISI.WILAYAH_ID], 'APPROVE_PROGRAM_DIVISI', 'Divisi', programId, { status: newStatus });
-  return {
-    ok: true,
-    programId: programId,
-    status: newStatus,
+  return apiOk_({
+    program: mapDivisiProgramRow_(saved),
     message: isApproved ? 'Program kerja dan pagu RAB telah disetujui Ketua.' : 'Program kerja dikembalikan dengan catatan Ketua.'
-  };
+  });
 }
 
-/**
- * Pengajuan Pencairan Dana Program Kerja ke Kas Syar'i (BKK Tahap 1)
- * Tidak menambah realisasi_dana sebelum BKK disahkan Ketua
- */
 function handleRequestProkerDisbursement_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua_divisi', 'ketua']);
   if (!roleGuard.ok) return roleGuard;
 
-  var programId = payload.program_id || payload.id;
-  if (!programId) return { ok: false, error: 'ID program kerja wajib disertakan.' };
+  var programId = payload && (payload.program_id || payload.id);
+  if (!programId) return apiErr_('VALIDATION', 'ID program kerja wajib disertakan.');
 
   var row = dbFindOne('Sheet_Divisi', { id: programId });
-  if (!row) return { ok: false, error: 'Program kerja tidak ditemukan.' };
+  if (!row) return apiErr_('NOT_FOUND', 'Program kerja tidak ditemukan.');
 
   var wilayahId = row[COL_DIVISI.WILAYAH_ID];
   var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
   if (!tenantGuard.ok) return tenantGuard;
 
   if (session.role === 'ketua_divisi' && session.divisi && String(row[COL_DIVISI.DIVISI_KODE]).toLowerCase() !== String(session.divisi).toLowerCase()) {
-    return { ok: false, code: 'DIVISION_FORBIDDEN', error: 'Anda tidak berwenang mencairkan anggaran divisi lain.' };
+    return apiErr_('DIVISION_FORBIDDEN', 'Anda tidak berwenang mencairkan anggaran divisi lain.');
   }
 
   var statusProker = row[COL_DIVISI.STATUS];
   if (statusProker !== 'DISETUJUI' && statusProker !== 'PELAKSANAAN') {
-    return { ok: false, error: 'Pencairan hanya dapat diajukan untuk program kerja berstatus DISETUJUI (Status saat ini: ' + statusProker + ').' };
+    return apiErr_('VALIDATION', 'Pencairan hanya dapat diajukan untuk program kerja berstatus DISETUJUI (Status saat ini: ' + statusProker + ').');
   }
 
   var nominal = Number(payload.nominal) || Number(row[COL_DIVISI.RAB_NOMINAL]) || 0;
+  if (nominal <= 0) {
+    return apiErr_('VALIDATION', 'Nominal pencairan harus lebih besar dari 0.');
+  }
+  var bufferGuard = validateCashBufferRule_(payload.metode, nominal);
+  if (!bufferGuard.ok) return bufferGuard;
+
   var kantong = payload.kantong_syariah || row[COL_DIVISI.KANTONG_SYARIAH] || 'INFAQ_DAKWAH';
   var kategori = payload.kategori || ('Pencairan Proker: ' + row[COL_DIVISI.NAMA_PROGRAM]);
   var keterangan = payload.keterangan || ('Realisasi program kerja ' + row[COL_DIVISI.NAMA_PROGRAM] + ' [' + programId + ']');
 
   var shariaCheck = validateShariaDisbursement(kantong, kategori, keterangan);
   if (!shariaCheck.valid) {
-    return { ok: false, error: shariaCheck.error };
+    return apiErr_('SHARIA_GUARD', shariaCheck.error);
   }
 
   var now = new Date();
@@ -2236,39 +2453,51 @@ function handleRequestProkerDisbursement_(session, payload) {
     dbUpdate('Sheet_Divisi', COL_DIVISI.ID, programId, progUpdate);
   }
 
-  logAudit(session.userId, wilayahId, 'REQUEST_PROKER_DISBURSEMENT', 'Divisi', programId, { keuId: keuId, nominal: nominal, kantong: kantong });
-  return {
-    ok: true,
-    programId: programId,
-    keuanganId: keuId,
-    status: 'VERIFIKASI_BENDAHARA',
+  var savedProker = dbFindOne('Sheet_Divisi', { id: programId });
+  var savedTrx = dbFindOne('Sheet_Keuangan', { id: keuId });
+  logAudit(session.userId, wilayahId, 'REQUEST_PROKER_DISBURSEMENT', 'Divisi', programId, { keu_id: keuId, nominal: nominal, kantong: kantong });
+
+  return apiOk_({
+    program: mapDivisiProgramRow_(savedProker),
+    transaction: mapKeuanganRow_(savedTrx),
     message: 'Permohonan pencairan dana program kerja telah dikirim ke antrean verifikasi Bendahara.'
-  };
+  });
 }
 
-/**
- * Pengunggahan LPJ Program Kerja & Rekonsiliasi Anggaran (Auto-Refund BKM Internal Aman)
- */
 function handleSubmitDivisiLPJ_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua_divisi']);
   if (!roleGuard.ok) return roleGuard;
 
-  var programId = payload.program_id;
-  if (!programId) return { ok: false, error: 'ID program kerja wajib disertakan.' };
+  var programId = payload && (payload.program_id || payload.id);
+  if (!programId) return apiErr_('VALIDATION', 'ID program kerja wajib disertakan.');
+
+  var preRow = dbFindOne('Sheet_Divisi', { id: programId });
+  if (!preRow) return apiErr_('NOT_FOUND', 'Program kerja tidak ditemukan.');
+
+  var lpjDriveUrl = (payload && payload.lpj_drive_url) || '';
+  var lpjBase64 = payload && (payload.lpj_base64 || payload.file_base64 || payload.base64_data);
+  if (lpjBase64) {
+    var fileName = (payload && (payload.file_name || payload.fileName)) || ('LPJ-' + programId + '.pdf');
+    var mimeType = (payload && (payload.mime_type || payload.mimeType)) || 'application/pdf';
+    var validated = validateAndDecodeUpload_(lpjBase64, mimeType, fileName, { category: '04_LPJ_DIVISI' });
+    if (!validated.ok) return validated;
+    var savedFile = saveBase64FileToVault(preRow[COL_DIVISI.WILAYAH_ID], '04_LPJ_DIVISI', fileName, lpjBase64, validated.mimeType, true);
+    if (!savedFile.ok) return savedFile;
+    lpjDriveUrl = savedFile.url;
+  }
 
   return withScriptLock_(function() {
     var row = dbFindOne('Sheet_Divisi', { id: programId });
-    if (!row) return { ok: false, error: 'Program kerja tidak ditemukan.' };
+    if (!row) return apiErr_('NOT_FOUND', 'Program kerja tidak ditemukan.');
 
     var wilayahId = row[COL_DIVISI.WILAYAH_ID];
     var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
     if (!tenantGuard.ok) return tenantGuard;
 
     if (session.role === 'ketua_divisi' && session.divisi && String(row[COL_DIVISI.DIVISI_KODE]).toLowerCase() !== String(session.divisi).toLowerCase()) {
-      return { ok: false, code: 'DIVISION_FORBIDDEN', error: 'Anda hanya dapat mengunggah LPJ untuk divisi sendiri.' };
+      return apiErr_('DIVISION_FORBIDDEN', 'Anda hanya dapat mengunggah LPJ untuk divisi sendiri.');
     }
 
-    var lpjDriveUrl = payload.lpj_drive_url || '';
     var realisasiDana = Number(payload.realisasi_dana) || 0;
     var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
 
@@ -2282,7 +2511,6 @@ function handleSubmitDivisiLPJ_(session, payload) {
     updateMap[COL_DIVISI.UPDATED_AT] = nowStr;
     dbUpdate('Sheet_Divisi', COL_DIVISI.ID, programId, updateMap);
 
-    // Jika ada sisa anggaran lebih dari 0, otomatis bukukan BKM pengembalian kas via helper internal
     var refundRes = null;
     if (sisaAnggaran > 0) {
       var kantongAsal = row[COL_DIVISI.KANTONG_SYARIAH] || 'INFAQ_DAKWAH';
@@ -2297,21 +2525,25 @@ function handleSubmitDivisiLPJ_(session, payload) {
       );
     }
 
+    var savedProker = dbFindOne('Sheet_Divisi', { id: programId });
+    var refundTrx = (refundRes && refundRes.ok && refundRes.data) ? refundRes.data.transaction : null;
+    var refundVoucher = refundTrx ? refundTrx.no_voucher : null;
+
     logAudit(session.userId, wilayahId, 'SUBMIT_LPJ', 'Divisi', programId, {
-      realisasiDana: realisasiDana,
-      sisaAnggaran: sisaAnggaran,
-      refundVoucher: refundRes ? refundRes.noVoucher : null
+      realisasi_dana: realisasiDana,
+      sisa_anggaran: sisaAnggaran,
+      refund_voucher: refundVoucher
     });
 
-    return {
-      ok: true,
-      sisaAnggaran: sisaAnggaran,
-      refundVoucher: refundRes ? refundRes.noVoucher : null,
+    return apiOk_({
+      program: mapDivisiProgramRow_(savedProker),
+      sisa_anggaran: sisaAnggaran,
+      refund_transaction: refundTrx,
+      refund_voucher: refundVoucher,
       message: 'LPJ program kerja berhasil diserahkan dan diverifikasi.' + (sisaAnggaran > 0 ? ' Sisa anggaran Rp ' + sisaAnggaran + ' otomatis dibukukan kembali ke kas yayasan.' : '')
-    };
+    });
   }, 10000);
 }
-
 
 
 // ============================================================================
@@ -2319,36 +2551,103 @@ function handleSubmitDivisiLPJ_(session, payload) {
 // ============================================================================
 
 /**
- * SIAP APII v3.0.0 Enterprise - Keanggotaan.gs
- * Registrasi Anggota Nasional 100% Bebas Biaya, NIA Otomatis, Masa Berlaku 5 Tahun & KTA CR80
- * 
+ * SIAP APII v3.2.0 Enterprise - Keanggotaan.gs
+ * Registrasi Anggota Nasional 100% Bebas Biaya, Unggahan KTP/Pasfoto Privat, NIA Otomatis & KTA CR80
+ *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
  */
 
-/**
- * Pendaftaran Mandiri Anggota Baru dari Portal Publik (100% Gratis & Selektif)
- */
+function maskNikValue_(raw) {
+  var s = String(raw || '');
+  return s.length >= 8 ? s.substring(0, 4) + '********' + s.slice(-4) : s;
+}
+
+function mapPendaftarRow_(row) {
+  var ktpUrl = row[COL_PENDAFTAR.KTP_WATERMARK_URL] || '';
+  var pasfotoUrl = row[COL_PENDAFTAR.PASFOTO_URL] || '';
+  return {
+    id: row[COL_PENDAFTAR.ID],
+    wilayah_id: row[COL_PENDAFTAR.WILAYAH_ID],
+    nik_masked: maskNikValue_(row[COL_PENDAFTAR.NIK]),
+    nama: row[COL_PENDAFTAR.NAMA],
+    tempat_lahir: row[COL_PENDAFTAR.TEMPAT_LAHIR] || '',
+    tgl_lahir: row[COL_PENDAFTAR.TGL_LAHIR] || '',
+    gender: row[COL_PENDAFTAR.GENDER] || '',
+    alamat: row[COL_PENDAFTAR.ALAMAT] || '',
+    no_wa: row[COL_PENDAFTAR.NO_WA] || '',
+    email: row[COL_PENDAFTAR.EMAIL] || '',
+    divisi_minat: row[COL_PENDAFTAR.DIVISI_MINAT] || '',
+    ktp_watermark_url: ktpUrl,
+    ktp_file_id: extractDriveFileId_(ktpUrl),
+    pasfoto_url: pasfotoUrl,
+    pasfoto_file_id: extractDriveFileId_(pasfotoUrl),
+    status: row[COL_PENDAFTAR.STATUS],
+    verified_sekretaris_at: row[COL_PENDAFTAR.VERIFIED_SEKRETARIS_AT] || '',
+    approved_ketua_at: row[COL_PENDAFTAR.APPROVED_KETUA_AT] || '',
+    nia_assigned: row[COL_PENDAFTAR.NIA_ASSIGNED] || ''
+  };
+}
+
+function mapKtaRow_(row) {
+  var driveUrl = row[COL_KTA_NASIONAL.KTA_DRIVE_URL] || '';
+  return {
+    nia: row[COL_KTA_NASIONAL.NIA],
+    wilayah_id: row[COL_KTA_NASIONAL.WILAYAH_ID],
+    pendaftar_id: row[COL_KTA_NASIONAL.PENDAFTAR_ID],
+    nama_lengkap: row[COL_KTA_NASIONAL.NAMA_LENGKAP],
+    tingkat_lisensi: row[COL_KTA_NASIONAL.TINGKAT_LISENSI],
+    tgl_terbit: row[COL_KTA_NASIONAL.TGL_TERBIT],
+    tgl_kedaluwarsa: row[COL_KTA_NASIONAL.TGL_KEDALUWARSA],
+    kode_etik_versi: row[COL_KTA_NASIONAL.KODE_ETIK_VERSI],
+    kta_drive_url: driveUrl,
+    kta_file_id: extractDriveFileId_(driveUrl),
+    qr_verify_url: row[COL_KTA_NASIONAL.QR_VERIFY_URL] || '',
+    is_active: isTrueFlag_(row[COL_KTA_NASIONAL.IS_ACTIVE])
+  };
+}
+
 function handleRegisterMember_(payload) {
   if (!payload || !payload.nama || !payload.nik || !payload.no_wa) {
-    return { ok: false, error: 'Nama lengkap, NIK, dan nomor WhatsApp wajib diisi.' };
+    return apiErr_('VALIDATION', 'Nama lengkap, NIK, dan nomor WhatsApp wajib diisi.');
+  }
+
+  var wilayahId = payload.wilayah_id || 'DPW_JABO';
+
+  var ktpUrl = payload.ktp_watermark_url || '';
+  var ktpBase64 = payload.ktp_base64 || payload.ktp_watermark_base64;
+  if (ktpBase64) {
+    var ktpName = payload.ktp_file_name || ('ktp-' + new Date().getTime() + '.webp');
+    var ktpMime = payload.ktp_mime_type || 'image/webp';
+    var ktpVal = validateAndDecodeUpload_(ktpBase64, ktpMime, ktpName, { category: '05_BERKAS_KTA', isKtp: true });
+    if (!ktpVal.ok) return ktpVal;
+    var ktpSaved = saveBase64FileToVault(wilayahId, '05_BERKAS_KTA', ktpName, ktpBase64, ktpVal.mimeType, true);
+    if (!ktpSaved.ok) return ktpSaved;
+    ktpUrl = ktpSaved.url;
+  }
+
+  var pasfotoUrl = payload.pasfoto_url || '';
+  var pasfotoBase64 = payload.pasfoto_base64;
+  if (pasfotoBase64) {
+    var fotoName = payload.pasfoto_file_name || ('pasfoto-' + new Date().getTime() + '.webp');
+    var fotoMime = payload.pasfoto_mime_type || 'image/webp';
+    var fotoVal = validateAndDecodeUpload_(pasfotoBase64, fotoMime, fotoName, { category: '05_BERKAS_KTA', isKtp: false });
+    if (!fotoVal.ok) return fotoVal;
+    var fotoSaved = saveBase64FileToVault(wilayahId, '05_BERKAS_KTA', fotoName, pasfotoBase64, fotoVal.mimeType, true);
+    if (!fotoSaved.ok) return fotoSaved;
+    pasfotoUrl = fotoSaved.url;
   }
 
   return withScriptLock_(function() {
     var now = new Date();
-    var wilayahId = payload.wilayah_id || 'DPW_JABO'; // Default wilayah kanonik pilot aktif
     var pendaftarId = 'REG-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 1000);
 
-    // Cek apakah NIK sudah pernah mendaftar secara atomik
     var existingNik = dbFindOne('Sheet_Pendaftar', { nik: payload.nik });
     if (existingNik) {
-      return {
-        ok: false,
-        error: 'NIK ' + String(payload.nik).substring(0, 4) + '**********' + String(payload.nik).slice(-2) + ' sudah terdaftar di sistem keanggotaan APII.'
-      };
+      return apiErr_('VALIDATION', 'NIK ' + maskNikValue_(payload.nik) + ' sudah terdaftar di sistem keanggotaan APII.');
     }
 
-    var rowArray = [
+    dbInsert('Sheet_Pendaftar', [
       pendaftarId,
       wilayahId,
       payload.nik,
@@ -2360,77 +2659,51 @@ function handleRegisterMember_(payload) {
       payload.no_wa,
       payload.email || '',
       payload.divisi_minat || 'dakwah',
-      payload.ktp_watermark_url || '',
-      payload.pasfoto_url || '',
+      ktpUrl,
+      pasfotoUrl,
       'MENUNGGU_VERIFIKASI',
-      '', // verified_sekretaris_at
-      '', // approved_ketua_at
-      ''  // nia_assigned
-    ];
+      '',
+      '',
+      ''
+    ]);
 
-    dbInsert('Sheet_Pendaftar', rowArray);
+    var savedRow = dbFindOne('Sheet_Pendaftar', { id: pendaftarId });
     logAudit('PUBLIC_APPLICANT', wilayahId, 'REGISTER_MEMBER', 'Pendaftar', pendaftarId, { nama: payload.nama });
 
-    return {
-      ok: true,
-      pendaftarId: pendaftarId,
-      wilayahId: wilayahId,
+    return apiOk_({
+      pendaftar: mapPendaftarRow_(savedRow),
       message: 'Pendaftaran anggota berhasil dikirimkan. Berkas Anda akan diverifikasi oleh Sekretariat Wilayah secara selektif.'
-    };
+    });
   }, 10000);
 }
 
-/**
- * Mengambil Daftar Calon Anggota (Portal Pengurus)
- */
 function handleGetPendaftarList_(session, payload) {
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
 
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
   var rawList = dbFind('Sheet_Pendaftar', filter, 300);
-
-  var list = rawList.map(function(row) {
-    // Masking NIK untuk privasi pengurus (UU PDP)
-    var rawNik = String(row[COL_PENDAFTAR.NIK] || '');
-    var maskedNik = rawNik.length >= 8 ? rawNik.substring(0, 4) + '********' + rawNik.slice(-4) : rawNik;
-
-    return {
-      id: row[COL_PENDAFTAR.ID],
-      wilayahId: row[COL_PENDAFTAR.WILAYAH_ID],
-      nikMasked: maskedNik,
-      nama: row[COL_PENDAFTAR.NAMA],
-      tempatLahir: row[COL_PENDAFTAR.TEMPAT_LAHIR],
-      tglLahir: row[COL_PENDAFTAR.TGL_LAHIR],
-      gender: row[COL_PENDAFTAR.GENDER],
-      alamat: row[COL_PENDAFTAR.ALAMAT],
-      noWa: row[COL_PENDAFTAR.NO_WA],
-      email: row[COL_PENDAFTAR.EMAIL],
-      divisiMinat: row[COL_PENDAFTAR.DIVISI_MINAT],
-      ktpUrl: row[COL_PENDAFTAR.KTP_WATERMARK_URL],
-      pasfotoUrl: row[COL_PENDAFTAR.PASFOTO_URL],
-      status: row[COL_PENDAFTAR.STATUS], // MENUNGGU_VERIFIKASI, VERIFIED_SEKRETARIS, APPROVED, REJECTED
-      verifiedSekretarisAt: row[COL_PENDAFTAR.VERIFIED_SEKRETARIS_AT],
-      approvedKetuaAt: row[COL_PENDAFTAR.APPROVED_KETUA_AT],
-      niaAssigned: row[COL_PENDAFTAR.NIA_ASSIGNED]
-    };
-  });
-
-  return { ok: true, list: list };
+  return apiOk_({ list: rawList.map(mapPendaftarRow_) });
 }
 
-/**
- * Verifikasi Tahap 1 Calon Anggota oleh Sekretaris
- */
+function handleGetKtaList_(session, payload) {
+  var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
+  var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
+
+  var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
+  var rawList = dbFind('Sheet_KTA_Nasional', filter, 300);
+  return apiOk_({ list: rawList.map(mapKtaRow_) });
+}
+
 function handleVerifyPendaftarSekretaris_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'sekretaris']);
   if (!roleGuard.ok) return roleGuard;
 
-  var pendaftarId = payload.pendaftar_id;
-  if (!pendaftarId) return { ok: false, error: 'ID pendaftar wajib disertakan.' };
+  var pendaftarId = payload && (payload.pendaftar_id || payload.id);
+  if (!pendaftarId) return apiErr_('VALIDATION', 'ID pendaftar wajib disertakan.');
 
   var pendaftarRow = dbFindOne('Sheet_Pendaftar', { id: pendaftarId });
-  if (!pendaftarRow) return { ok: false, error: 'Data pendaftar tidak ditemukan.' };
+  if (!pendaftarRow) return apiErr_('NOT_FOUND', 'Data pendaftar tidak ditemukan.');
 
   var tenantGuard = assertRecordTenantAccess_(session, pendaftarRow[COL_PENDAFTAR.WILAYAH_ID]);
   if (!tenantGuard.ok) return tenantGuard;
@@ -2444,13 +2717,14 @@ function handleVerifyPendaftarSekretaris_(session, payload) {
   updateMap[COL_PENDAFTAR.VERIFIED_SEKRETARIS_AT] = nowStr;
   dbUpdate('Sheet_Pendaftar', COL_PENDAFTAR.ID, pendaftarId, updateMap);
 
+  var updated = dbFindOne('Sheet_Pendaftar', { id: pendaftarId });
   logAudit(session.userId, pendaftarRow[COL_PENDAFTAR.WILAYAH_ID], 'VERIFY_PENDAFTAR_SEKRETARIS', 'Pendaftar', pendaftarId, { status: status });
-  return { ok: true, status: status, message: isLolos ? 'Berkas pendaftar lolos verifikasi Sekretaris, diajukan ke Ketua.' : 'Pendaftar ditolak.' };
+  return apiOk_({
+    pendaftar: mapPendaftarRow_(updated),
+    message: isLolos ? 'Berkas pendaftar lolos verifikasi Sekretaris, diajukan ke Ketua.' : 'Pendaftar ditolak.'
+  });
 }
 
-/**
- * Helper Internal Penerbitan NIA Kanonik & Pencatatan ke Sheet_KTA_Nasional
- */
 function issueCanonicalNiaAndKta_(pendaftarRow, tingkatLisensi, ktaDriveUrl, actorUserId) {
   return withScriptLock_(function() {
     var pendaftarId = pendaftarRow[COL_PENDAFTAR.ID];
@@ -2463,13 +2737,10 @@ function issueCanonicalNiaAndKta_(pendaftarRow, tingkatLisensi, ktaDriveUrl, act
     var nowStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
     var tahunMasuk = now.getFullYear();
 
-    // Hitung Tanggal Kedaluwarsa Tepat 5 Tahun Kalender
     var expireDate = new Date(now.getFullYear() + 5, now.getMonth(), now.getDate());
     var expireStr = Utilities.formatDate(expireDate, 'Asia/Jakarta', 'dd-MM-yyyy');
     var terbitStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy');
 
-    // Bangkitkan Nomor Induk Anggota (NIA) Sekuensial Atomic
-    // Contoh: APII-JABO-2026-00001
     var seqNia = getNextSequence('NASIONAL', 'NIA_NASIONAL');
     var padNia = ('00000' + seqNia).slice(-5);
     var niaResmi = 'APII-' + kodeWilayah + '-' + tahunMasuk + '-' + padNia;
@@ -2497,7 +2768,7 @@ function issueCanonicalNiaAndKta_(pendaftarRow, tingkatLisensi, ktaDriveUrl, act
     ]);
 
     logAudit(actorUserId, wilayahId, 'APPROVE_ANGGOTA_KTA', 'KTA', niaResmi, {
-      pendaftarId: pendaftarId,
+      pendaftar_id: pendaftarId,
       nama: pendaftarRow[COL_PENDAFTAR.NAMA]
     });
 
@@ -2509,36 +2780,41 @@ function issueCanonicalNiaAndKta_(pendaftarRow, tingkatLisensi, ktaDriveUrl, act
   }, 10000);
 }
 
-/**
- * Pengesahan Akhir Anggota & Penerbitan NIA Nasional 5 Tahun oleh Ketua
- */
 function handleApproveAnggotaKetua_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua']);
   if (!roleGuard.ok) return roleGuard;
 
-  var pendaftarId = payload.pendaftar_id;
-  if (!pendaftarId) return { ok: false, error: 'ID pendaftar wajib disertakan.' };
+  var pendaftarId = payload && (payload.pendaftar_id || payload.id);
+  if (!pendaftarId) return apiErr_('VALIDATION', 'ID pendaftar wajib disertakan.');
 
   var pendaftarRow = dbFindOne('Sheet_Pendaftar', { id: pendaftarId });
-  if (!pendaftarRow) return { ok: false, error: 'Data pendaftar tidak ditemukan.' };
+  if (!pendaftarRow) return apiErr_('NOT_FOUND', 'Data pendaftar tidak ditemukan.');
 
   var tenantGuard = assertRecordTenantAccess_(session, pendaftarRow[COL_PENDAFTAR.WILAYAH_ID]);
   if (!tenantGuard.ok) return tenantGuard;
 
   if (pendaftarRow[COL_PENDAFTAR.STATUS] === 'APPROVED' && pendaftarRow[COL_PENDAFTAR.NIA_ASSIGNED]) {
-    return { ok: true, nia: pendaftarRow[COL_PENDAFTAR.NIA_ASSIGNED], message: 'Anggota ini sudah disahkan sebelumnya.' };
+    var existingKta = dbFindOne('Sheet_KTA_Nasional', { nia: pendaftarRow[COL_PENDAFTAR.NIA_ASSIGNED] });
+    return apiOk_({
+      pendaftar: mapPendaftarRow_(pendaftarRow),
+      kta: existingKta ? mapKtaRow_(existingKta) : null,
+      nia: pendaftarRow[COL_PENDAFTAR.NIA_ASSIGNED],
+      message: 'Anggota ini sudah disahkan sebelumnya.'
+    });
   }
 
   var issued = issueCanonicalNiaAndKta_(pendaftarRow, payload.tingkat_lisensi, payload.kta_drive_url, session.userId);
+  var updatedPendaftar = dbFindOne('Sheet_Pendaftar', { id: pendaftarId });
+  var createdKta = dbFindOne('Sheet_KTA_Nasional', { nia: issued.nia });
 
-  return {
-    ok: true,
+  return apiOk_({
+    pendaftar: mapPendaftarRow_(updatedPendaftar),
+    kta: createdKta ? mapKtaRow_(createdKta) : null,
     nia: issued.nia,
-    masaBerlaku: '5 Tahun (s/d ' + issued.expireStr + ')',
+    masa_berlaku: '5 Tahun (s/d ' + issued.expireStr + ')',
     message: 'Anggota resmi telah disahkan Ketua. Kartu Tanda Anggota (KTA) Digital CR80 resmi aktif.'
-  };
+  });
 }
-
 
 
 // ============================================================================
@@ -2546,25 +2822,133 @@ function handleApproveAnggotaKetua_(session, payload) {
 // ============================================================================
 
 /**
- * SIAP APII v3.0.0 Enterprise - InovasiDakwah.gs
- * Backend Handlers untuk Rangkaian 17 Fitur Inovasi Dakwah Unggulan
- * 
+ * SIAP APII v3.2.0 Enterprise - InovasiDakwah.gs
+ * Backend Handlers untuk Rangkaian Fitur Inovasi Dakwah Unggulan
+ *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
  */
+
+function mapAdvokasiRow_(row) {
+  return {
+    id: row[COL_ADVOKASI.ID],
+    wilayah_id: row[COL_ADVOKASI.WILAYAH_ID],
+    tiket_no: row[COL_ADVOKASI.TIKET_NO],
+    nama_dai: row[COL_ADVOKASI.NAMA_DAI],
+    kontak: row[COL_ADVOKASI.KONTAK],
+    lokasi: row[COL_ADVOKASI.LOKASI],
+    kronologi: row[COL_ADVOKASI.KRONOLOGI],
+    urgensi: row[COL_ADVOKASI.URGENSI],
+    bukti_url: row[COL_ADVOKASI.BUKTI_URL] || '',
+    status: row[COL_ADVOKASI.STATUS],
+    catatan_lbh: row[COL_ADVOKASI.CATATAN_LBH] || '',
+    updated_at: row[COL_ADVOKASI.UPDATED_AT] || ''
+  };
+}
+
+function mapTabayyunRow_(row) {
+  return {
+    id: row[COL_TABAYYUN.ID],
+    wilayah_id: row[COL_TABAYYUN.WILAYAH_ID],
+    judul: row[COL_TABAYYUN.JUDUL],
+    kategori_isu: row[COL_TABAYYUN.KATEGORI_ISU],
+    klarifikasi: row[COL_TABAYYUN.KLARIFIKASI],
+    sumber_rujukan: row[COL_TABAYYUN.SUMBER_RUJUKAN] || '',
+    status: row[COL_TABAYYUN.STATUS],
+    author: row[COL_TABAYYUN.AUTHOR] || '',
+    created_at: row[COL_TABAYYUN.CREATED_AT] || '',
+    updated_at: row[COL_TABAYYUN.UPDATED_AT] || ''
+  };
+}
+
+function mapMuallafRow_(row) {
+  return {
+    id: row[COL_MUALLAF.ID],
+    wilayah_id: row[COL_MUALLAF.WILAYAH_ID],
+    reg_no: row[COL_MUALLAF.REG_NO],
+    nama_asli: row[COL_MUALLAF.NAMA_ASLI],
+    nama_hijrah: row[COL_MUALLAF.NAMA_HIJRAH],
+    tgl_syahadat: row[COL_MUALLAF.TGL_SYAHADAT],
+    pembimbing: row[COL_MUALLAF.PEMBIMBING],
+    sertifikat_url: row[COL_MUALLAF.SERTIFIKAT_URL] || '',
+    status_zakat: row[COL_MUALLAF.STATUS_ZAKAT],
+    created_at: row[COL_MUALLAF.CREATED_AT] || ''
+  };
+}
+
+function mapAttendanceRow_(row) {
+  return {
+    id: row[COL_ATTENDANCE.ID],
+    wilayah_id: row[COL_ATTENDANCE.WILAYAH_ID],
+    event_nama: row[COL_ATTENDANCE.EVENT_NAMA],
+    tanggal: row[COL_ATTENDANCE.TANGGAL],
+    nia: row[COL_ATTENDANCE.NIA],
+    nama_anggota: row[COL_ATTENDANCE.NAMA_ANGGOTA],
+    scan_timestamp: row[COL_ATTENDANCE.SCAN_TIMESTAMP],
+    verified_by: row[COL_ATTENDANCE.VERIFIED_BY]
+  };
+}
+
+function mapConsultationRow_(row) {
+  return {
+    id: row[COL_CONSULTATIONS.ID],
+    tiket_no: row[COL_CONSULTATIONS.TIKET_NO],
+    topik: row[COL_CONSULTATIONS.TOPIK],
+    pertanyaan: row[COL_CONSULTATIONS.PERTANYAAN],
+    jawaban: row[COL_CONSULTATIONS.JAWABAN] || '',
+    status: row[COL_CONSULTATIONS.STATUS],
+    created_at: row[COL_CONSULTATIONS.CREATED_AT] || '',
+    answered_at: row[COL_CONSULTATIONS.ANSWERED_AT] || ''
+  };
+}
+
+function mapMeetingRow_(row) {
+  var items = [];
+  try {
+    items = row[COL_MEETINGS.ACTION_ITEMS_JSON] ? JSON.parse(row[COL_MEETINGS.ACTION_ITEMS_JSON]) : [];
+  } catch (e) {
+    items = [];
+  }
+  return {
+    id: row[COL_MEETINGS.ID],
+    wilayah_id: row[COL_MEETINGS.WILAYAH_ID],
+    judul_rapat: row[COL_MEETINGS.JUDUL_RAPAT],
+    tanggal: row[COL_MEETINGS.TANGGAL],
+    notulen_text: row[COL_MEETINGS.NOTULEN_TEXT],
+    action_items: items,
+    dokumentasi_url: row[COL_MEETINGS.DOKUMENTASI_URL] || '',
+    paraf_pimpinan: row[COL_MEETINGS.PARAF_PIMPINAN] || '',
+    created_by: row[COL_MEETINGS.CREATED_BY] || ''
+  };
+}
 
 // ============================================================================
 // 1. MODUL SIAGA ADVOKASI DA'I (LBH APII CRISIS INTAKE)
 // ============================================================================
 
 function handleSubmitAdvokasiIntake_(payload) {
+  if (!payload || !payload.kronologi) {
+    return apiErr_('VALIDATION', 'Kronologi laporan advokasi wajib diisi.');
+  }
+
+  var wilayahId = payload.wilayah_id || 'DPP_PUSAT';
+  var buktiUrl = payload.bukti_url || '';
+  if (payload.bukti_base64) {
+    var fName = payload.file_name || ('advokasi-' + new Date().getTime() + '.webp');
+    var fMime = payload.mime_type || 'image/webp';
+    var val = validateAndDecodeUpload_(payload.bukti_base64, fMime, fName, { category: '07_ADVOKASI_HUKUM' });
+    if (!val.ok) return val;
+    var savedFile = saveBase64FileToVault(wilayahId, '07_ADVOKASI_HUKUM', fName, payload.bukti_base64, val.mimeType, true);
+    if (!savedFile.ok) return savedFile;
+    buktiUrl = savedFile.url;
+  }
+
   return withScriptLock_(function() {
     var now = new Date();
     var tiketNo = 'LBH-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMdd') + '-' + Math.floor(100 + Math.random() * 900);
     var id = 'ADV-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 100);
-    var wilayahId = payload.wilayah_id || 'DPP_PUSAT';
 
-    var rowArray = [
+    dbInsert('Sheet_Advokasi', [
       id,
       wilayahId,
       tiketNo,
@@ -2572,22 +2956,20 @@ function handleSubmitAdvokasiIntake_(payload) {
       payload.kontak || '',
       payload.lokasi || '',
       payload.kronologi || '',
-      payload.urgensi || 'BIASA', // KILAT atau BIASA
-      payload.bukti_url || '',
+      payload.urgensi || 'BIASA',
+      buktiUrl,
       'MENUNGGU_DISPOSISI_LBH',
       '',
       Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss')
-    ];
+    ]);
 
-    dbInsert('Sheet_Advokasi', rowArray);
-    logAudit('CRISIS_INTAKE', wilayahId, 'SUBMIT_ADVOKASI', 'Advokasi', tiketNo, { urgensi: payload.urgensi });
+    var saved = dbFindOne('Sheet_Advokasi', { id: id });
+    logAudit('CRISIS_INTAKE', wilayahId, 'SUBMIT_ADVOKASI', 'Advokasi', tiketNo, { urgensi: payload.urgensi || 'BIASA' });
 
-    return {
-      ok: true,
-      id: id,
-      tiketNo: tiketNo,
+    return apiOk_({
+      advokasi: mapAdvokasiRow_(saved),
       message: 'Laporan krisis hukum berhasil diterima LBH APII. Tim advokasi segera menindaklanjuti.'
-    };
+    });
   }, 10000);
 }
 
@@ -2596,25 +2978,7 @@ function handleGetAdvokasiList_(session, payload) {
   var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
   var rawList = dbFind('Sheet_Advokasi', filter, 100);
-
-  var list = rawList.map(function(row) {
-    return {
-      id: row[COL_ADVOKASI.ID],
-      wilayahId: row[COL_ADVOKASI.WILAYAH_ID],
-      tiketNo: row[COL_ADVOKASI.TIKET_NO],
-      namaDai: row[COL_ADVOKASI.NAMA_DAI],
-      kontak: row[COL_ADVOKASI.KONTAK],
-      lokasi: row[COL_ADVOKASI.LOKASI],
-      kronologi: row[COL_ADVOKASI.KRONOLOGI],
-      urgensi: row[COL_ADVOKASI.URGENSI],
-      buktiUrl: row[COL_ADVOKASI.BUKTI_URL],
-      status: row[COL_ADVOKASI.STATUS],
-      catatanLbh: row[COL_ADVOKASI.CATATAN_LBH],
-      updatedAt: row[COL_ADVOKASI.UPDATED_AT]
-    };
-  });
-
-  return { ok: true, list: list };
+  return apiOk_({ list: rawList.map(mapAdvokasiRow_) });
 }
 
 function handleUpdateAdvokasiStatus_(session, payload) {
@@ -2622,14 +2986,14 @@ function handleUpdateAdvokasiStatus_(session, payload) {
   if (!roleGuard.ok) return roleGuard;
 
   if (session.role === 'ketua_divisi' && String(session.divisi || '').toLowerCase() !== 'hukum') {
-    return { ok: false, code: 'DIVISION_FORBIDDEN', error: 'Hanya Ketua Divisi Hukum & Advokasi yang berwenang memperbarui status perkara LBH.' };
+    return apiErr_('DIVISION_FORBIDDEN', 'Hanya Ketua Divisi Hukum & Advokasi yang berwenang memperbarui status perkara LBH.');
   }
 
-  var id = payload.id;
-  if (!id) return { ok: false, error: 'ID kasus advokasi wajib disertakan.' };
+  var id = payload && payload.id;
+  if (!id) return apiErr_('VALIDATION', 'ID kasus advokasi wajib disertakan.');
 
   var row = dbFindOne('Sheet_Advokasi', { id: id });
-  if (!row) return { ok: false, error: 'Kasus advokasi tidak ditemukan.' };
+  if (!row) return apiErr_('NOT_FOUND', 'Kasus advokasi tidak ditemukan.');
 
   var tenantGuard = assertRecordTenantAccess_(session, row[COL_ADVOKASI.WILAYAH_ID]);
   if (!tenantGuard.ok) return tenantGuard;
@@ -2644,8 +3008,20 @@ function handleUpdateAdvokasiStatus_(session, payload) {
   updateMap[COL_ADVOKASI.UPDATED_AT] = nowStr;
   dbUpdate('Sheet_Advokasi', COL_ADVOKASI.ID, id, updateMap);
 
+  var updated = dbFindOne('Sheet_Advokasi', { id: id });
   logAudit(session.userId, row[COL_ADVOKASI.WILAYAH_ID], 'UPDATE_ADVOKASI', 'Advokasi', id, { status: status });
-  return { ok: true, status: status, message: 'Status pendampingan LBH APII berhasil diperbarui.' };
+  return apiOk_({
+    advokasi: mapAdvokasiRow_(updated),
+    message: 'Status pendampingan LBH APII berhasil diperbarui.'
+  });
+}
+
+function handleGetTabayyunList_(session, payload) {
+  var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
+  var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
+  var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
+  var rawList = dbFind('Sheet_Tabayyun', filter, 100);
+  return apiOk_({ list: rawList.map(mapTabayyunRow_) });
 }
 
 function handleSaveTabayyun_(session, payload) {
@@ -2655,13 +3031,13 @@ function handleSaveTabayyun_(session, payload) {
   if (session.role === 'ketua_divisi') {
     var div = String(session.divisi || '').toLowerCase();
     if (['humas', 'litbang', 'sosmed', 'hukum'].indexOf(div) === -1) {
-      return { ok: false, code: 'DIVISION_FORBIDDEN', error: 'Divisi Anda tidak berwenang merilis Radar Tabayyun.' };
+      return apiErr_('DIVISION_FORBIDDEN', 'Divisi Anda tidak berwenang merilis Radar Tabayyun.');
     }
   }
 
-  var wilayahId = resolveAuthorizedWilayah_(session, payload.wilayah_id);
+  var wilayahId = resolveAuthorizedWilayah_(session, payload && payload.wilayah_id);
   var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
-  var id = payload.id || ('TBY-' + new Date().getTime());
+  var id = (payload && payload.id) || ('TBY-' + new Date().getTime());
 
   var existing = dbFindOne('Sheet_Tabayyun', { id: id });
   if (existing) {
@@ -2680,19 +3056,23 @@ function handleSaveTabayyun_(session, payload) {
     dbInsert('Sheet_Tabayyun', [
       id,
       wilayahId,
-      payload.judul || 'Klarifikasi Resmi APII',
-      payload.kategori_isu || 'Klarifikasi Isu Publik',
-      payload.klarifikasi || '',
-      payload.sumber_rujukan || '',
-      payload.status || 'TERVERIFIKASI',
+      (payload && payload.judul) || 'Klarifikasi Resmi APII',
+      (payload && payload.kategori_isu) || 'Klarifikasi Isu Publik',
+      (payload && payload.klarifikasi) || '',
+      (payload && payload.sumber_rujukan) || '',
+      (payload && payload.status) || 'TERVERIFIKASI',
       session.username,
       nowStr,
       nowStr
     ]);
   }
 
-  logAudit(session.userId, wilayahId, 'SAVE_TABAYYUN', 'Tabayyun', id, { judul: payload.judul });
-  return { ok: true, id: id, message: 'Rilis Radar Tabayyun berhasil disimpan.' };
+  var saved = dbFindOne('Sheet_Tabayyun', { id: id });
+  logAudit(session.userId, wilayahId, 'SAVE_TABAYYUN', 'Tabayyun', id, { judul: payload && payload.judul });
+  return apiOk_({
+    tabayyun: mapTabayyunRow_(saved),
+    message: 'Rilis Radar Tabayyun berhasil disimpan.'
+  });
 }
 
 // ============================================================================
@@ -2704,23 +3084,7 @@ function handleGetMuallafList_(session, payload) {
   var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
   var rawList = dbFind('Sheet_Muallaf', filter, 100);
-
-  var list = rawList.map(function(row) {
-    return {
-      id: row[COL_MUALLAF.ID],
-      wilayahId: row[COL_MUALLAF.WILAYAH_ID],
-      regNo: row[COL_MUALLAF.REG_NO],
-      namaAsli: row[COL_MUALLAF.NAMA_ASLI],
-      namaHijrah: row[COL_MUALLAF.NAMA_HIJRAH],
-      tglSyahadat: row[COL_MUALLAF.TGL_SYAHADAT],
-      pembimbing: row[COL_MUALLAF.PEMBIMBING],
-      sertifikatUrl: row[COL_MUALLAF.SERTIFIKAT_URL],
-      statusZakat: row[COL_MUALLAF.STATUS_ZAKAT],
-      createdAt: row[COL_MUALLAF.CREATED_AT]
-    };
-  });
-
-  return { ok: true, list: list };
+  return apiOk_({ list: rawList.map(mapMuallafRow_) });
 }
 
 function handleSaveMuallaf_(session, payload) {
@@ -2728,37 +3092,39 @@ function handleSaveMuallaf_(session, payload) {
   if (!roleGuard.ok) return roleGuard;
 
   if (session.role === 'ketua_divisi' && String(session.divisi || '').toLowerCase() !== 'dakwah') {
-    return { ok: false, code: 'DIVISION_FORBIDDEN', error: 'Hanya Ketua Divisi Dakwah yang berwenang mencatat Muallaf binaan.' };
+    return apiErr_('DIVISION_FORBIDDEN', 'Hanya Ketua Divisi Dakwah yang berwenang mencatat Muallaf binaan.');
   }
 
-  var wilayahId = resolveAuthorizedWilayah_(session, payload.wilayah_id);
+  var src = (payload && payload.muallaf) ? payload.muallaf : (payload || {});
+  if (!src.nama_asli) {
+    return apiErr_('VALIDATION', 'Nama asli muallaf wajib diisi.');
+  }
+
+  var wilayahId = resolveAuthorizedWilayah_(session, src.wilayah_id);
 
   return withScriptLock_(function() {
     var now = new Date();
     var seq = getNextSequence(wilayahId, 'MUALLAF_REG');
     var regNo = 'MLF-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyy') + '-' + ('000' + seq).slice(-4);
     var id = 'MLF-ID-' + now.getTime();
-    var nominalZakat = Number(payload.nominal_zakat) || 0;
+    var nominalZakat = Number(src.nominal_zakat) || 0;
 
-    var rowArray = [
+    dbInsert('Sheet_Muallaf', [
       id,
       wilayahId,
       regNo,
-      payload.nama_asli,
-      payload.nama_hijrah || '-',
-      payload.tgl_syahadat || Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
-      payload.pembimbing || session.username,
-      payload.sertifikat_url || '',
-      payload.status_zakat || (nominalZakat > 0 ? 'DIAJUKAN_BKK_ZAKAT' : 'MENUNGGU_PENYALURAN'),
+      src.nama_asli,
+      src.nama_hijrah || '-',
+      src.tgl_syahadat || Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
+      src.pembimbing || session.username,
+      src.sertifikat_url || '',
+      src.status_zakat || (nominalZakat > 0 ? 'DIAJUKAN_BKK_ZAKAT' : 'MENUNGGU_PENYALURAN'),
       Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss')
-    ];
+    ]);
 
-    dbInsert('Sheet_Muallaf', rowArray);
-
-    // Otomatis buat draf BKK Kantong ZAKAT (Ashnaf Muallaf) bila ada pengajuan santunan
-    var zakatDraftId = null;
+    var zakatDraft = null;
     if (nominalZakat > 0) {
-      zakatDraftId = 'KEU-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 1000);
+      var zakatDraftId = 'KEU-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 1000);
       dbInsert('Sheet_Keuangan', [
         zakatDraftId,
         wilayahId,
@@ -2768,7 +3134,7 @@ function handleSaveMuallaf_(session, payload) {
         'Santunan Ashnaf Muallaf',
         nominalZakat,
         Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
-        'Santunan Zakat Ashnaf Muallaf a.n. ' + (payload.nama_hijrah || payload.nama_asli) + ' (' + regNo + ')',
+        'Santunan Zakat Ashnaf Muallaf a.n. ' + (src.nama_hijrah || src.nama_asli) + ' (' + regNo + ')',
         '',
         'VERIFIKASI_BENDAHARA',
         '',
@@ -2776,17 +3142,18 @@ function handleSaveMuallaf_(session, payload) {
         '',
         Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss')
       ]);
+      var zakatRow = dbFindOne('Sheet_Keuangan', { id: zakatDraftId });
+      if (zakatRow) zakatDraft = mapKeuanganRow_(zakatRow);
     }
 
-    logAudit(session.userId, wilayahId, 'REGISTER_MUALLAF', 'Muallaf', regNo, { nama: payload.nama_asli, zakatDraftId: zakatDraftId });
+    var saved = dbFindOne('Sheet_Muallaf', { id: id });
+    logAudit(session.userId, wilayahId, 'REGISTER_MUALLAF', 'Muallaf', regNo, { nama: src.nama_asli, zakat_draft_id: zakatDraft ? zakatDraft.id : null });
 
-    return {
-      ok: true,
-      id: id,
-      regNo: regNo,
-      zakatDraftId: zakatDraftId,
-      message: 'Data muallaf binaan & e-sertifikat syahadat berhasil diterbitkan.' + (zakatDraftId ? ' Draf BKK Santunan Zakat otomatis dibuat.' : '')
-    };
+    return apiOk_({
+      muallaf: mapMuallafRow_(saved),
+      zakat_draft: zakatDraft,
+      message: 'Data muallaf binaan & e-sertifikat syahadat berhasil diterbitkan.' + (zakatDraft ? ' Draf BKK Santunan Zakat otomatis dibuat.' : '')
+    });
   }, 10000);
 }
 
@@ -2795,17 +3162,15 @@ function handleUpdateMuallafProgress_(session, payload) {
   if (!roleGuard.ok) return roleGuard;
 
   if (session.role === 'ketua_divisi' && String(session.divisi || '').toLowerCase() !== 'dakwah') {
-    return { ok: false, code: 'DIVISION_FORBIDDEN', error: 'Hanya Ketua Divisi Dakwah yang berwenang memperbarui pembinaan Muallaf.' };
+    return apiErr_('DIVISION_FORBIDDEN', 'Hanya Ketua Divisi Dakwah yang berwenang memperbarui pembinaan Muallaf.');
   }
 
-  var targetId = payload.id || payload.reg_no;
-  if (!targetId) return { ok: false, error: 'ID atau nomor registrasi muallaf wajib disertakan.' };
+  var targetId = payload && (payload.id || payload.reg_no);
+  if (!targetId) return apiErr_('VALIDATION', 'ID atau nomor registrasi muallaf wajib disertakan.');
 
   var row = dbFindOne('Sheet_Muallaf', { id: targetId });
-  if (!row) {
-    row = dbFindOne('Sheet_Muallaf', { reg_no: targetId });
-  }
-  if (!row) return { ok: false, error: 'Data muallaf tidak ditemukan.' };
+  if (!row) row = dbFindOne('Sheet_Muallaf', { reg_no: targetId });
+  if (!row) return apiErr_('NOT_FOUND', 'Data muallaf tidak ditemukan.');
 
   var tenantGuard = assertRecordTenantAccess_(session, row[COL_MUALLAF.WILAYAH_ID]);
   if (!tenantGuard.ok) return tenantGuard;
@@ -2816,33 +3181,45 @@ function handleUpdateMuallafProgress_(session, payload) {
   if (payload.sertifikat_url !== undefined) updateMap[COL_MUALLAF.SERTIFIKAT_URL] = payload.sertifikat_url;
   dbUpdate('Sheet_Muallaf', COL_MUALLAF.ID, row[COL_MUALLAF.ID], updateMap);
 
-  logAudit(session.userId, row[COL_MUALLAF.WILAYAH_ID], 'UPDATE_MUALLAF_PROGRESS', 'Muallaf', row[COL_MUALLAF.REG_NO], { statusZakat: payload.status_zakat });
-  return { ok: true, regNo: row[COL_MUALLAF.REG_NO], message: 'Progres pembinaan & penyaluran muallaf berhasil diperbarui.' };
+  var updated = dbFindOne('Sheet_Muallaf', { id: row[COL_MUALLAF.ID] });
+  logAudit(session.userId, row[COL_MUALLAF.WILAYAH_ID], 'UPDATE_MUALLAF_PROGRESS', 'Muallaf', row[COL_MUALLAF.REG_NO], { status_zakat: payload.status_zakat });
+  return apiOk_({
+    muallaf: mapMuallafRow_(updated),
+    message: 'Progres pembinaan & penyaluran muallaf berhasil diperbarui.'
+  });
 }
 
 // ============================================================================
 // 3. PRESENSI DIGITAL ACARA VIA SCAN QR KTA
 // ============================================================================
 
+function handleGetAttendanceList_(session, payload) {
+  var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
+  var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
+  var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
+  var rawList = dbFind('Sheet_Attendance', filter, 200);
+  return apiOk_({ list: rawList.map(mapAttendanceRow_) });
+}
+
 function handleRecordEventAttendance_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi']);
   if (!roleGuard.ok) return roleGuard;
 
-  var nia = payload.nia;
-  if (!nia) return { ok: false, error: 'NIA anggota wajib diisi.' };
+  var src = (payload && payload.attendance) ? payload.attendance : (payload || {});
+  var nia = src.nia;
+  if (!nia) return apiErr_('VALIDATION', 'NIA anggota wajib diisi.');
 
-  var eventNama = payload.event_nama || 'Safari Dakwah APII';
+  var eventNama = src.event_nama || 'Safari Dakwah APII';
   var now = new Date();
   var tglStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy');
   var scanTimeStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
-  var wilayahId = resolveAuthorizedWilayah_(session, payload.wilayah_id);
+  var wilayahId = resolveAuthorizedWilayah_(session, src.wilayah_id);
 
-  // Cek validitas NIA di Sheet_KTA_Nasional
   var ktaRow = dbFindOne('Sheet_KTA_Nasional', { nia: nia });
-  var namaAnggota = ktaRow ? ktaRow[COL_KTA_NASIONAL.NAMA_LENGKAP] : (payload.nama_anggota || 'Anggota Tamu');
-  var isValid = ktaRow ? (String(ktaRow[COL_KTA_NASIONAL.IS_ACTIVE]).toLowerCase() === 'true') : false;
+  var namaAnggota = ktaRow ? ktaRow[COL_KTA_NASIONAL.NAMA_LENGKAP] : (src.nama_anggota || 'Anggota Tamu');
+  var isValid = ktaRow ? isTrueFlag_(ktaRow[COL_KTA_NASIONAL.IS_ACTIVE]) : false;
 
-  var id = 'ATT-' + now.getTime();
+  var id = 'ATT-' + now.getTime() + '-' + Math.floor(Math.random() * 100);
   dbInsert('Sheet_Attendance', [
     id,
     wilayahId,
@@ -2854,14 +3231,13 @@ function handleRecordEventAttendance_(session, payload) {
     session.username
   ]);
 
-  logAudit(session.userId, wilayahId, 'SCAN_ATTENDANCE', 'Attendance', nia, { event: eventNama, isValidKta: isValid });
-  return {
-    ok: true,
-    isValidKta: isValid,
-    namaAnggota: namaAnggota,
-    timestamp: scanTimeStr,
+  var saved = dbFindOne('Sheet_Attendance', { id: id });
+  logAudit(session.userId, wilayahId, 'SCAN_ATTENDANCE', 'Attendance', nia, { event: eventNama, is_valid_kta: isValid });
+  return apiOk_({
+    attendance: mapAttendanceRow_(saved),
+    is_valid_kta: isValid,
     message: 'Presensi digital berhasil dicatat: ' + namaAnggota + ' (' + nia + ')'
-  };
+  });
 }
 
 // ============================================================================
@@ -2877,25 +3253,30 @@ function handleGetAssetsList_(session, payload) {
   var list = rawList.map(function(row) {
     return {
       id: row[COL_ASSETS.ID],
-      wilayahId: row[COL_ASSETS.WILAYAH_ID],
-      kodeAset: row[COL_ASSETS.KODE_ASET],
-      namaBarang: row[COL_ASSETS.NAMA_BARANG],
+      wilayah_id: row[COL_ASSETS.WILAYAH_ID],
+      kode_aset: row[COL_ASSETS.KODE_ASET],
+      nama_barang: row[COL_ASSETS.NAMA_BARANG],
       kategori: row[COL_ASSETS.KATEGORI],
       kondisi: row[COL_ASSETS.KONDISI],
-      lokasiSimpan: row[COL_ASSETS.LOKASI_SIMPAN],
-      qrUrl: row[COL_ASSETS.QR_URL]
+      lokasi_simpan: row[COL_ASSETS.LOKASI_SIMPAN],
+      qr_url: row[COL_ASSETS.QR_URL] || '',
+      created_at: row[COL_ASSETS.CREATED_AT] || ''
     };
   });
 
-  return { ok: true, list: list };
+  return apiOk_({ list: list });
 }
 
 function handleSaveAssetLoan_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi']);
   if (!roleGuard.ok) return roleGuard;
 
+  if (!payload || !payload.aset_id) {
+    return apiErr_('VALIDATION', 'ID aset wajib diisi.');
+  }
+
   var now = new Date();
-  var id = 'LOAN-' + now.getTime();
+  var id = 'LOAN-' + now.getTime() + '-' + Math.floor(Math.random() * 100);
   var wilayahId = resolveAuthorizedWilayah_(session, payload.wilayah_id);
 
   dbInsert('Sheet_Asset_Loans', [
@@ -2906,12 +3287,26 @@ function handleSaveAssetLoan_(session, payload) {
     payload.penanggung_jawab || session.username,
     payload.tgl_pinjam || Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
     payload.tgl_kembali_rencana || '',
-    '', // tgl_kembali_aktual
+    '',
     'DIPINJAM'
   ]);
 
-  logAudit(session.userId, wilayahId, 'SAVE_ASSET_LOAN', 'AssetLoan', id, { asetId: payload.aset_id });
-  return { ok: true, id: id, message: 'Peminjaman logistik dakwah berhasil dicatat.' };
+  var saved = dbFindOne('Sheet_Asset_Loans', { id: id });
+  logAudit(session.userId, wilayahId, 'SAVE_ASSET_LOAN', 'AssetLoan', id, { aset_id: payload.aset_id });
+  return apiOk_({
+    loan: {
+      id: saved[COL_ASSET_LOANS.ID],
+      wilayah_id: saved[COL_ASSET_LOANS.WILAYAH_ID],
+      aset_id: saved[COL_ASSET_LOANS.ASET_ID],
+      divisi_peminjam: saved[COL_ASSET_LOANS.DIVISI_PEMINJAM],
+      penanggung_jawab: saved[COL_ASSET_LOANS.PENANGGUNG_JAWAB],
+      tgl_pinjam: saved[COL_ASSET_LOANS.TGL_PINJAM],
+      tgl_kembali_rencana: saved[COL_ASSET_LOANS.TGL_KEMBALI_RENCANA],
+      tgl_kembali_aktual: saved[COL_ASSET_LOANS.TGL_KEMBALI_AKTUAL],
+      status: saved[COL_ASSET_LOANS.STATUS]
+    },
+    message: 'Peminjaman logistik dakwah berhasil dicatat.'
+  });
 }
 
 // ============================================================================
@@ -2935,13 +3330,15 @@ function handleSearchKnowledgeBase_(session, payload) {
       id: row[COL_KNOWLEDGE_BASE.ID],
       kategori: row[COL_KNOWLEDGE_BASE.KATEGORI],
       topik: row[COL_KNOWLEDGE_BASE.TOPIK],
-      dalilText: row[COL_KNOWLEDGE_BASE.DALIL_TEXT],
-      sumberReferensi: row[COL_KNOWLEDGE_BASE.SUMBER_REFERENSI],
-      kataKunci: row[COL_KNOWLEDGE_BASE.KATA_KUNCI]
+      dalil_text: row[COL_KNOWLEDGE_BASE.DALIL_TEXT],
+      sumber_referensi: row[COL_KNOWLEDGE_BASE.SUMBER_REFERENSI],
+      kata_kunci: row[COL_KNOWLEDGE_BASE.KATA_KUNCI],
+      curated_by: row[COL_KNOWLEDGE_BASE.CURATED_BY] || '',
+      updated_at: row[COL_KNOWLEDGE_BASE.UPDATED_AT] || ''
     };
   });
 
-  return { ok: true, list: list };
+  return apiOk_({ list: list });
 }
 
 // ============================================================================
@@ -2950,15 +3347,15 @@ function handleSearchKnowledgeBase_(session, payload) {
 
 function handleSubmitConsultation_(payload) {
   if (!payload || !payload.pertanyaan) {
-    return { ok: false, error: 'Pertanyaan konsultasi wajib diisi.' };
+    return apiErr_('VALIDATION', 'Pertanyaan konsultasi wajib diisi.');
   }
 
   return withScriptLock_(function() {
     var now = new Date();
     var tiketNo = 'TKT-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMdd') + '-' + Math.floor(100 + Math.random() * 900);
-    var secretToken = Utilities.getUuid().substring(0, 8).toUpperCase(); // Kunci Rahasia untuk Penanya
+    var secretToken = Utilities.getUuid().substring(0, 8).toUpperCase();
     var tokenHash = sha256Hex_(secretToken + ':APII_CONSULT');
-    var id = 'CNS-' + now.getTime();
+    var id = 'CNS-' + now.getTime() + '-' + Math.floor(Math.random() * 100);
 
     dbInsert('Sheet_Consultations', [
       id,
@@ -2966,74 +3363,52 @@ function handleSubmitConsultation_(payload) {
       tiketNo,
       payload.topik || 'Kajian Kristologi & Perbandingan Agama',
       payload.pertanyaan || '',
-      '', // Jawaban
+      '',
       'MENUNGGU_JAWABAN',
       Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss'),
       ''
     ]);
 
-    return {
-      ok: true,
-      tiketNo: tiketNo,
-      secretToken: secretToken,
+    var saved = dbFindOne('Sheet_Consultations', { id: id });
+    return apiOk_({
+      consultation: mapConsultationRow_(saved),
+      secret_token: secretToken,
       message: 'Pertanyaan konsultasi aqidah rahasia berhasil dikirim. Simpan Nomor Tiket dan Kunci Rahasia Anda untuk mengecek jawaban privat dari Dewan Pakar.'
-    };
+    });
   }, 10000);
 }
 
 function handleCheckConsultation_(ticketNo, secretToken) {
   if (!ticketNo || !secretToken) {
-    return { ok: false, error: 'Nomor tiket dan kunci rahasia wajib diisi.' };
+    return apiErr_('VALIDATION', 'Nomor tiket dan kunci rahasia wajib diisi.');
   }
   var row = dbFindOne('Sheet_Consultations', { tiket_no: ticketNo });
   if (!row) {
-    return { ok: false, error: 'Tiket konsultasi tidak ditemukan.' };
+    return apiErr_('NOT_FOUND', 'Tiket konsultasi tidak ditemukan.');
   }
 
   var tokenHash = sha256Hex_(secretToken + ':APII_CONSULT');
   if (row[COL_CONSULTATIONS.TOKEN_HASH] !== tokenHash) {
-    return { ok: false, error: 'Kunci rahasia tiket tidak cocok.' };
+    return apiErr_('VALIDATION', 'Kunci rahasia tiket tidak cocok.');
   }
 
-  return {
-    ok: true,
-    tiketNo: ticketNo,
-    topik: row[COL_CONSULTATIONS.TOPIK],
-    pertanyaan: row[COL_CONSULTATIONS.PERTANYAAN],
-    jawaban: row[COL_CONSULTATIONS.JAWABAN],
-    status: row[COL_CONSULTATIONS.STATUS],
-    createdAt: row[COL_CONSULTATIONS.CREATED_AT],
-    answeredAt: row[COL_CONSULTATIONS.ANSWERED_AT]
-  };
+  return apiOk_(mapConsultationRow_(row));
 }
 
 function handleGetConsultationsList_(session, payload) {
   var allowedRead = ['superadmin', 'ketua', 'ketua_divisi', 'pembina', 'pengawas'];
   if (allowedRead.indexOf(session.role) === -1) {
-    return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Anda tidak memiliki akses ke Meja Konsultasi Aqidah.' };
+    return apiErr_('FORBIDDEN_ROLE', 'Anda tidak memiliki akses ke Meja Konsultasi Aqidah.');
   }
   if (session.role === 'ketua_divisi') {
     var div = String(session.divisi || '').toLowerCase();
     if (div !== 'litbang' && div !== 'dakwah') {
-      return { ok: false, code: 'DIVISION_FORBIDDEN', error: 'Meja Konsultasi Aqidah khusus untuk Divisi Litbang atau Dakwah.' };
+      return apiErr_('DIVISION_FORBIDDEN', 'Meja Konsultasi Aqidah khusus untuk Divisi Litbang atau Dakwah.');
     }
   }
 
   var rawList = dbFind('Sheet_Consultations', null, 200);
-  var list = rawList.map(function(row) {
-    return {
-      id: row[COL_CONSULTATIONS.ID],
-      tiketNo: row[COL_CONSULTATIONS.TIKET_NO],
-      topik: row[COL_CONSULTATIONS.TOPIK],
-      pertanyaan: row[COL_CONSULTATIONS.PERTANYAAN],
-      jawaban: row[COL_CONSULTATIONS.JAWABAN],
-      status: row[COL_CONSULTATIONS.STATUS],
-      createdAt: row[COL_CONSULTATIONS.CREATED_AT],
-      answeredAt: row[COL_CONSULTATIONS.ANSWERED_AT]
-    };
-  });
-
-  return { ok: true, list: list };
+  return apiOk_({ list: rawList.map(mapConsultationRow_) });
 }
 
 function handleAnswerConsultation_(session, payload) {
@@ -3043,21 +3418,19 @@ function handleAnswerConsultation_(session, payload) {
   if (session.role === 'ketua_divisi') {
     var div = String(session.divisi || '').toLowerCase();
     if (div !== 'litbang' && div !== 'dakwah') {
-      return { ok: false, code: 'DIVISION_FORBIDDEN', error: 'Hanya Dewan Pakar Litbang/Dakwah atau Ketua yang berwenang menjawab konsultasi.' };
+      return apiErr_('DIVISION_FORBIDDEN', 'Hanya Dewan Pakar Litbang/Dakwah atau Ketua yang berwenang menjawab konsultasi.');
     }
   }
 
-  var targetId = payload.id || payload.tiket_no;
-  if (!targetId || !payload.jawaban) {
-    return { ok: false, error: 'ID/Nomor tiket dan jawaban wajib diisi.' };
+  var targetId = payload && (payload.id || payload.tiket_no);
+  if (!targetId || !(payload && payload.jawaban)) {
+    return apiErr_('VALIDATION', 'ID/Nomor tiket dan jawaban wajib diisi.');
   }
 
   var row = dbFindOne('Sheet_Consultations', { id: targetId });
+  if (!row) row = dbFindOne('Sheet_Consultations', { tiket_no: targetId });
   if (!row) {
-    row = dbFindOne('Sheet_Consultations', { tiket_no: targetId });
-  }
-  if (!row) {
-    return { ok: false, error: 'Tiket konsultasi tidak ditemukan.' };
+    return apiErr_('NOT_FOUND', 'Tiket konsultasi tidak ditemukan.');
   }
 
   var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
@@ -3067,44 +3440,54 @@ function handleAnswerConsultation_(session, payload) {
   updateMap[COL_CONSULTATIONS.ANSWERED_AT] = nowStr;
   dbUpdate('Sheet_Consultations', COL_CONSULTATIONS.ID, row[COL_CONSULTATIONS.ID], updateMap);
 
+  var updated = dbFindOne('Sheet_Consultations', { id: row[COL_CONSULTATIONS.ID] });
   logAudit(session.userId, session.wilayahId, 'ANSWER_CONSULTATION', 'Consultation', row[COL_CONSULTATIONS.TIKET_NO], {});
-  return {
-    ok: true,
-    tiketNo: row[COL_CONSULTATIONS.TIKET_NO],
-    status: 'TERJAWAB',
-    answeredAt: nowStr,
+  return apiOk_({
+    consultation: mapConsultationRow_(updated),
     message: 'Jawaban konsultasi rahasia telah disimpan dan dapat diakses penanya melalui tiket.'
-  };
+  });
 }
 
 // ============================================================================
 // 7. RISALAH MUSYAWARAH DIGITAL (DIGITAL PLENARY LEDGER)
 // ============================================================================
 
+function handleGetMeetingsList_(session, payload) {
+  var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
+  var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
+  var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
+  var rawList = dbFind('Sheet_Meetings', filter, 100);
+  return apiOk_({ list: rawList.map(mapMeetingRow_) });
+}
+
 function handleSaveMeetingPlenary_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua', 'sekretaris']);
   if (!roleGuard.ok) return roleGuard;
 
+  var src = (payload && payload.meeting) ? payload.meeting : (payload || {});
   var now = new Date();
-  var id = 'MTG-' + now.getTime();
-  var wilayahId = resolveAuthorizedWilayah_(session, payload.wilayah_id);
+  var id = 'MTG-' + now.getTime() + '-' + Math.floor(Math.random() * 100);
+  var wilayahId = resolveAuthorizedWilayah_(session, src.wilayah_id);
 
   dbInsert('Sheet_Meetings', [
     id,
     wilayahId,
-    payload.judul_rapat || 'Rapat Pleno BPH APII',
-    payload.tanggal || Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
-    payload.notulen_text || '',
-    JSON.stringify(payload.action_items || []),
-    payload.dokumentasi_url || '',
+    src.judul_rapat || 'Rapat Pleno BPH APII',
+    src.tanggal || Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
+    src.notulen_text || '',
+    JSON.stringify(src.action_items || []),
+    src.dokumentasi_url || '',
     session.username,
     session.username
   ]);
 
-  logAudit(session.userId, wilayahId, 'SAVE_MEETING', 'Meetings', id, { judul: payload.judul_rapat });
-  return { ok: true, id: id, message: 'Risalah musyawarah pleno berhasil didokumentasikan.' };
+  var saved = dbFindOne('Sheet_Meetings', { id: id });
+  logAudit(session.userId, wilayahId, 'SAVE_MEETING', 'Meetings', id, { judul: src.judul_rapat });
+  return apiOk_({
+    meeting: mapMeetingRow_(saved),
+    message: 'Risalah musyawarah pleno berhasil didokumentasikan.'
+  });
 }
-
 
 
 // ============================================================================
@@ -3221,9 +3604,9 @@ function createWhatsAppClickUri(phoneStr, messageText) {
 // ============================================================================
 
 /**
- * SIAP APII v3.0.0 Enterprise - DriveVault.gs
- * Manajemen Struktur Google Drive Vault 3-Tingkat Terisolasi & Pemantauan Kuota
- * 
+ * SIAP APII v3.2.0 Enterprise - DriveVault.gs
+ * Manajemen Struktur Google Drive Vault 3-Tingkat Terisolasi, Validasi Upload Base64 & Pemantauan Kuota
+ *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
  */
@@ -3241,8 +3624,9 @@ var VAULT_CATEGORIES = [
   '10_RISALAH_RAPAT'
 ];
 
-// Kategori sensitif (PII KTP, perkara hukum, bukti kas, LPJ, muallaf, risalah pleno) wajib PRIVATE (UU PDP)
+// Kategori sensitif wajib PRIVATE (UU PDP)
 var PRIVATE_VAULT_CATEGORIES = [
+  '02_SURAT_MASUK',
   '03_BUKTI_KAS',
   '04_LPJ_DIVISI',
   '05_BERKAS_KTA',
@@ -3251,9 +3635,13 @@ var PRIVATE_VAULT_CATEGORIES = [
   '10_RISALAH_RAPAT'
 ];
 
-/**
- * Mendapatkan atau Membuat Folder Induk Root Vault APII
- */
+var ALLOWED_UPLOAD_MIMES = [
+  'image/webp',
+  'image/jpeg',
+  'image/png',
+  'application/pdf'
+];
+
 function getRootVaultFolder_() {
   var props = PropertiesService.getScriptProperties();
   var folderId = props.getProperty('APII_ROOT_VAULT_ID');
@@ -3266,15 +3654,11 @@ function getRootVaultFolder_() {
     }
   }
 
-  // Buat folder root baru di Google Drive
   var root = DriveApp.createFolder('VAULT_SIAP_APII_OFFICIAL');
   props.setProperty('APII_ROOT_VAULT_ID', root.getId());
   return root;
 }
 
-/**
- * Mendapatkan Folder Tenant Wilayah (Tingkat 2)
- */
 function getTenantFolder_(wilayahId) {
   var root = getRootVaultFolder_();
   var folderName = wilayahId || 'DPP_PUSAT';
@@ -3286,9 +3670,6 @@ function getTenantFolder_(wilayahId) {
   return root.createFolder(folderName);
 }
 
-/**
- * Mendapatkan Folder Kategori Khusus (Tingkat 3)
- */
 function getCategoryFolder_(wilayahId, categoryName) {
   var tenantFolder = getTenantFolder_(wilayahId);
   var folders = tenantFolder.getFoldersByName(categoryName);
@@ -3298,21 +3679,86 @@ function getCategoryFolder_(wilayahId, categoryName) {
   return tenantFolder.createFolder(categoryName);
 }
 
-/**
- * Simpan Berkas Base64 ke Folder Vault Kategori dengan Penegakan Akses Privasi UU PDP
- */
-function saveBase64FileToVault(wilayahId, categoryName, fileName, base64Data, mimeType) {
+function normalizeUploadMime_(mimeType, base64Data) {
+  var raw = String(base64Data || '').trim();
+  var dataUriMatch = raw.match(/^data:([^;]+);base64,/i);
+  var inferred = dataUriMatch ? String(dataUriMatch[1]).trim().toLowerCase() : '';
+  var declared = String(mimeType || '').trim().toLowerCase();
+  var chosen = declared || inferred;
+  if (chosen === 'image/jpg') chosen = 'image/jpeg';
+  if (inferred && declared && inferred !== chosen && !(inferred === 'image/jpg' && chosen === 'image/jpeg')) {
+    return { conflict: true, mime: chosen };
+  }
+  return { conflict: false, mime: chosen };
+}
+
+function validateAndDecodeUpload_(base64Data, mimeType, fileName, options) {
+  var opts = options || {};
+  var raw = String(base64Data || '').trim();
+  if (!raw) {
+    return apiErr_('VALIDATION', 'Data berkas base64 wajib disertakan.');
+  }
+
+  var mimeCheck = normalizeUploadMime_(mimeType, raw);
+  if (mimeCheck.conflict) {
+    return apiErr_('VALIDATION', 'Tipe MIME deklarasi tidak sesuai dengan isi data URI berkas.');
+  }
+  var mime = mimeCheck.mime;
+  if (ALLOWED_UPLOAD_MIMES.indexOf(mime) === -1) {
+    return apiErr_('VALIDATION', 'Tipe berkas "' + (mime || 'kosong') + '" tidak diizinkan. Hanya image/webp, image/jpeg, image/png, dan application/pdf yang diterima.');
+  }
+
+  var cleanBase64 = raw.replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
+  if (!cleanBase64 || !/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
+    return apiErr_('VALIDATION', 'Format string base64 berkas tidak valid.');
+  }
+
+  var decoded = Utilities.base64Decode(cleanBase64);
+  if (!decoded || decoded.length === 0) {
+    return apiErr_('VALIDATION', 'Isi berkas kosong.');
+  }
+
+  var byteSize = decoded.length;
+  var lowerName = String(fileName || '').toLowerCase();
+  var isKtp = Boolean(opts.isKtp) || (opts.category === '05_BERKAS_KTA' && lowerName.indexOf('ktp') !== -1);
+
+  if (mime === 'application/pdf') {
+    if (isKtp) {
+      return apiErr_('VALIDATION', 'Berkas KTP wajib berupa gambar (WebP/JPEG/PNG), bukan PDF.');
+    }
+    if (byteSize > 5 * 1024 * 1024) {
+      return apiErr_('VALIDATION', 'Ukuran berkas PDF melebihi batas maksimal 5 MB (' + byteSize + ' bytes).');
+    }
+  } else if (isKtp) {
+    if (byteSize >= 200 * 1024) {
+      return apiErr_('VALIDATION', 'Ukuran foto KTP harus kurang dari 200 KB (' + byteSize + ' bytes). Silakan kompres gambar terlebih dahulu.');
+    }
+  } else {
+    if (byteSize >= 500 * 1024) {
+      return apiErr_('VALIDATION', 'Ukuran foto harus kurang dari 500 KB (' + byteSize + ' bytes). Silakan kompres gambar terlebih dahulu.');
+    }
+  }
+
+  return {
+    ok: true,
+    decoded: decoded,
+    mimeType: mime,
+    size: byteSize
+  };
+}
+
+function saveBase64FileToVault(wilayahId, categoryName, fileName, base64Data, mimeType, forcePrivate) {
   try {
     if (VAULT_CATEGORIES.indexOf(categoryName) === -1) {
-      return { ok: false, error: 'Kategori Drive Vault "' + categoryName + '" tidak valid.' };
+      return apiErr_('VALIDATION', 'Kategori Drive Vault "' + categoryName + '" tidak valid.');
     }
     var folder = getCategoryFolder_(wilayahId, categoryName);
-    var cleanBase64 = String(base64Data || '').replace(/^data:[^;]+;base64,/, '');
+    var cleanBase64 = String(base64Data || '').replace(/^data:[^;]+;base64,/i, '');
     var decoded = Utilities.base64Decode(cleanBase64);
     var blob = Utilities.newBlob(decoded, mimeType || 'application/octet-stream', fileName);
 
     var file = folder.createFile(blob);
-    var isPrivate = PRIVATE_VAULT_CATEGORIES.indexOf(categoryName) !== -1;
+    var isPrivate = Boolean(forcePrivate) || PRIVATE_VAULT_CATEGORIES.indexOf(categoryName) !== -1;
 
     if (isPrivate) {
       file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
@@ -3325,19 +3771,54 @@ function saveBase64FileToVault(wilayahId, categoryName, fileName, base64Data, mi
       fileId: file.getId(),
       name: file.getName(),
       category: categoryName,
+      mimeType: file.getMimeType(),
+      size: file.getSize(),
       access: isPrivate ? 'PRIVATE' : 'ANYONE_WITH_LINK',
       url: file.getUrl(),
       downloadUrl: file.getDownloadUrl()
     };
   } catch (err) {
     Logger.log('saveBase64FileToVault Error: ' + err.message);
-    return { ok: false, error: err.message };
+    return apiErr_('VALIDATION', err.message);
   }
 }
 
-/**
- * Handler Daftar Berkas pada Google Drive Vault Tenant
- */
+function extractDriveFileId_(idOrUrl) {
+  var raw = String(idOrUrl || '').trim();
+  if (!raw) return '';
+  if (raw.indexOf('vault://') === 0) return raw.substring(8);
+  var mLocal = raw.match(/\/local-drive\/(?:file|download)\/([^/?#]+)/);
+  if (mLocal) return mLocal[1];
+  var mGoogle = raw.match(/\/file\/d\/([^/?#]+)/);
+  if (mGoogle) return mGoogle[1];
+  var mQuery = raw.match(/[?&]id=([^&]+)/);
+  if (mQuery) return mQuery[1];
+  return raw;
+}
+
+function resolveDriveFileContext_(file) {
+  var category = '';
+  var wilayahId = '';
+  try {
+    if (typeof file.getParents === 'function') {
+      var parents = file.getParents();
+      if (parents && parents.hasNext()) {
+        var catFolder = parents.next();
+        category = catFolder.getName();
+        if (typeof catFolder.getParents === 'function') {
+          var grandParents = catFolder.getParents();
+          if (grandParents && grandParents.hasNext()) {
+            wilayahId = grandParents.next().getName();
+          }
+        }
+      }
+    }
+  } catch (e) {
+    Logger.log('resolveDriveFileContext_ warning: ' + e.message);
+  }
+  return { category: category, wilayah_id: wilayahId };
+}
+
 function handleListDriveFiles_(session, payload) {
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilayahId = resolveAuthorizedWilayah_(session, reqWilayah);
@@ -3345,7 +3826,7 @@ function handleListDriveFiles_(session, payload) {
 
   var category = payload && payload.category ? String(payload.category) : '';
   if (category && VAULT_CATEGORIES.indexOf(category) === -1) {
-    return { ok: false, error: 'Kategori folder Drive Vault tidak dikenali.' };
+    return apiErr_('VALIDATION', 'Kategori folder Drive Vault tidak dikenali.');
   }
 
   var targetCategories = category ? [category] : VAULT_CATEGORIES;
@@ -3362,13 +3843,15 @@ function handleListDriveFiles_(session, payload) {
         var isPrivate = PRIVATE_VAULT_CATEGORIES.indexOf(cat) !== -1;
         files.push({
           id: f.getId(),
+          file_id: f.getId(),
+          wilayah_id: wilayahId,
           name: f.getName(),
           category: cat,
-          mimeType: f.getMimeType(),
+          mime_type: f.getMimeType(),
           size: f.getSize(),
           url: f.getUrl(),
           access: isPrivate ? 'PRIVATE' : 'ANYONE_WITH_LINK',
-          createdAt: Utilities.formatDate(f.getDateCreated(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss')
+          created_at: Utilities.formatDate(f.getDateCreated(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss')
         });
       }
     } catch (e) {
@@ -3376,17 +3859,13 @@ function handleListDriveFiles_(session, payload) {
     }
   }
 
-  return {
-    ok: true,
-    wilayahId: wilayahId,
+  return apiOk_({
+    wilayah_id: wilayahId,
     categories: VAULT_CATEGORIES,
     files: files
-  };
+  });
 }
 
-/**
- * Handler Unggah Berkas ke Google Drive Vault Tenant
- */
 function handleUploadDriveFile_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'bendahara', 'ketua_divisi']);
   if (!roleGuard.ok) return roleGuard;
@@ -3397,26 +3876,102 @@ function handleUploadDriveFile_(session, payload) {
   var category = payload && payload.category ? String(payload.category) : '';
   var fileName = (payload && (payload.file_name || payload.fileName)) || ('dokumen-' + new Date().getTime());
   var base64Data = payload && (payload.base64_data || payload.base64Data);
-  var mimeType = (payload && (payload.mime_type || payload.mimeType)) || 'application/octet-stream';
+  var mimeType = payload && (payload.mime_type || payload.mimeType);
 
   if (!category || VAULT_CATEGORIES.indexOf(category) === -1) {
-    return { ok: false, error: 'Kategori folder Drive Vault wajib valid (01_SURAT_KELUAR s.d. 10_RISALAH_RAPAT).' };
-  }
-  if (!base64Data) {
-    return { ok: false, error: 'Data berkas base64 wajib disertakan.' };
+    return apiErr_('VALIDATION', 'Kategori folder Drive Vault wajib valid (01_SURAT_KELUAR s.d. 10_RISALAH_RAPAT).');
   }
 
-  var res = saveBase64FileToVault(wilayahId, category, fileName, base64Data, mimeType);
-  if (res.ok) {
-    logAudit(session.userId, wilayahId, 'UPLOAD_DRIVE_FILE', 'DriveVault', res.fileId, {
-      category: category,
-      fileName: fileName,
-      access: res.access
-    });
-  }
-  return res;
+  var validated = validateAndDecodeUpload_(base64Data, mimeType, fileName, {
+    category: category,
+    isKtp: Boolean(payload && payload.is_ktp)
+  });
+  if (!validated.ok) return validated;
+
+  var forcePrivate = Boolean(payload && payload.is_private);
+  var res = saveBase64FileToVault(wilayahId, category, fileName, base64Data, validated.mimeType, forcePrivate);
+  if (!res.ok) return res;
+
+  logAudit(session.userId, wilayahId, 'UPLOAD_DRIVE_FILE', 'DriveVault', res.fileId, {
+    category: category,
+    file_name: fileName,
+    access: res.access,
+    size: res.size
+  });
+
+  return apiOk_({
+    file: {
+      file_id: res.fileId,
+      name: res.name,
+      category: res.category,
+      mime_type: res.mimeType,
+      size: res.size,
+      access: res.access,
+      url: res.url,
+      download_url: res.downloadUrl,
+      wilayah_id: wilayahId
+    }
+  });
 }
 
+function handleGetDriveFile_(session, payload) {
+  var rawRef = payload && (payload.file_id || payload.id || payload.url);
+  var fileId = extractDriveFileId_(rawRef);
+  if (!fileId) {
+    return apiErr_('VALIDATION', 'ID berkas Drive wajib disertakan.');
+  }
+
+  var file;
+  try {
+    file = DriveApp.getFileById(fileId);
+  } catch (e) {
+    return apiErr_('NOT_FOUND', 'Berkas tidak ditemukan di Google Drive Vault.');
+  }
+
+  if (!file || (typeof file.isTrashed === 'function' && file.isTrashed())) {
+    return apiErr_('NOT_FOUND', 'Berkas tidak ditemukan atau telah dihapus.');
+  }
+
+  var ctx = resolveDriveFileContext_(file);
+  var fileWilayah = ctx.wilayah_id || (payload && payload.wilayah_id) || '';
+  var category = ctx.category || '';
+
+  if (fileWilayah) {
+    var tenantGuard = assertRecordTenantAccess_(session, fileWilayah);
+    if (!tenantGuard.ok) return tenantGuard;
+  }
+
+  var fileNameLower = String(file.getName() || '').toLowerCase();
+  var isKtpOrKta = category === '05_BERKAS_KTA' || fileNameLower.indexOf('ktp') !== -1;
+
+  if (isKtpOrKta) {
+    if (['superadmin', 'ketua', 'sekretaris'].indexOf(session.role) === -1) {
+      return apiErr_('FORBIDDEN_ROLE', 'Akses Ditolak: Berkas KTP/KTA hanya dapat diakses oleh Sekretaris, Ketua, atau Superadmin wilayah terkait.');
+    }
+  } else if (category === '07_ADVOKASI_HUKUM') {
+    var canAdvokasi = ['superadmin', 'ketua', 'pembina', 'pengawas'].indexOf(session.role) !== -1 ||
+      (session.role === 'ketua_divisi' && String(session.divisi || '').toLowerCase() === 'hukum');
+    if (!canAdvokasi) {
+      return apiErr_('FORBIDDEN_ROLE', 'Akses Ditolak: Berkas perkara advokasi hanya dapat diakses oleh Divisi Hukum/Pimpinan.');
+    }
+  }
+
+  var blob = file.getBlob();
+  var mime = blob.getContentType() || file.getMimeType() || 'application/octet-stream';
+  var b64 = Utilities.base64Encode(blob.getBytes());
+
+  return apiOk_({
+    file_id: file.getId(),
+    name: file.getName(),
+    mime_type: mime,
+    size: file.getSize(),
+    category: category,
+    wilayah_id: fileWilayah || session.wilayahId,
+    access: typeof file.getSharingAccess === 'function' ? file.getSharingAccess() : 'PRIVATE',
+    base64_data: b64,
+    data_url: 'data:' + mime + ';base64,' + b64
+  });
+}
 
 
 // ============================================================================
@@ -3424,26 +3979,22 @@ function handleUploadDriveFile_(session, payload) {
 // ============================================================================
 
 /**
- * SIAP APII v3.0.0 Enterprise - Setup.gs
- * Fungsi Inisialisasi Idempoten (setup), Seeding Master 28 Tabel & Public API Handlers
- * 
+ * SIAP APII v3.2.0 Enterprise - Setup.gs
+ * Inisialisasi Idempoten (setup), Fixture Dev/Demo (seedDevFixtures_), Public API & Superadmin Handlers
+ *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
  */
 
-/**
- * Inisialisasi Idempoten 28 Tabel Google Sheets & Akun Awal
- * Aman dijalankan berulang kali tanpa menimpa data yang sudah ada (Safe Migration)
- */
 function setup() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   if (!ss) {
     throw new Error('Spreadsheet aktif tidak ditemukan. Pastikan skrip terpasang di Google Sheets.');
   }
 
-  Logger.log('=== MEMULAI SETUP IDEMPOTEN SIAP APII v3.0.0 ENTERPRISE ===');
+  Logger.log('=== MEMULAI SETUP IDEMPOTEN SIAP APII v3.2.0 ENTERPRISE ===');
 
-  // 1. Inisialisasi 28 Tabel
+  // 1. Inisialisasi & Migrasi Kolom 28 Tabel
   for (var tableName in TABLES_SCHEMA) {
     var sheet = ss.getSheetByName(tableName);
     var cols = TABLES_SCHEMA[tableName];
@@ -3451,21 +4002,35 @@ function setup() {
     if (!sheet) {
       sheet = ss.insertSheet(tableName);
       sheet.appendRow(cols);
-      // Format baris header: latar Deep Emerald (#064E3B), teks putih tebal
       var headerRange = sheet.getRange(1, 1, 1, cols.length);
       headerRange.setBackground('#064E3B');
       headerRange.setFontColor('#FFFFFF');
       headerRange.setFontWeight('bold');
       sheet.setFrozenRows(1);
       Logger.log('[NEW TABLE] ' + tableName + ' (' + cols.length + ' kolom)');
+    } else if (sheet.getLastRow() === 0) {
+      sheet.appendRow(cols);
+      var emptyHeaderRange = sheet.getRange(1, 1, 1, cols.length);
+      emptyHeaderRange.setBackground('#064E3B');
+      emptyHeaderRange.setFontColor('#FFFFFF');
+      emptyHeaderRange.setFontWeight('bold');
+      sheet.setFrozenRows(1);
     } else {
-      // Periksa dan sinkronisasi kolom yang mungkin belum ada di paling kanan
       var currentLastCol = sheet.getLastColumn();
       var currentHeaders = currentLastCol > 0 ? sheet.getRange(1, 1, 1, currentLastCol).getValues()[0] : [];
+      while (currentHeaders.length > 0 && String(currentHeaders[currentHeaders.length - 1] || '').trim() === '') {
+        currentHeaders.pop();
+      }
+      var nextHeaderCol = currentHeaders.length + 1;
       for (var c = 0; c < cols.length; c++) {
         if (currentHeaders.indexOf(cols[c]) === -1) {
-          sheet.getRange(1, currentLastCol + 1).setValue(cols[c]);
-          currentLastCol++;
+          var targetCell = sheet.getRange(1, nextHeaderCol);
+          targetCell.setValue(cols[c]);
+          targetCell.setBackground('#064E3B');
+          targetCell.setFontColor('#FFFFFF');
+          targetCell.setFontWeight('bold');
+          currentHeaders.push(cols[c]);
+          nextHeaderCol++;
         }
       }
     }
@@ -3479,14 +4044,14 @@ function setup() {
     Logger.log('[SEED WILAYAH] 2 Wilayah Awal (DPP Pusat & DPW Jabodetabek) Berhasil Ditambahkan');
   }
 
-  // 3. Inisialisasi Akun Pengurus Awal (Superadmin, BPH & Perwakilan Divisi)
+  // 3. Inisialisasi HANYA 1 Akun Superadmin dengan Sandi Acak Kriptografis (Decision 4)
   var sheetUsers = ss.getSheetByName('Sheet_Users');
+  var superadminCreated = false;
   if (sheetUsers.getLastRow() <= 1) {
-    var defaultPass = 'Demo123';
-    var defaultHash = hashPassword_(defaultPass);
+    var randomPass = generateRandomPassword_(16);
+    var passHash = hashPassword_(randomPass);
     var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
 
-    // Superadmin Nasional
     sheetUsers.appendRow([
       'USR-SUPERADMIN-01',
       'DPP_PUSAT',
@@ -3494,95 +4059,17 @@ function setup() {
       'Superadmin Nasional APII',
       'admin@apologetislamindonesia.or.id',
       '+6281358575678',
-      defaultHash,
+      passHash,
       'superadmin',
       'ALL_PERMISSIONS',
       'TRUE',
       nowStr,
-      ''
+      '',
+      'TRUE'
     ]);
 
-    // Ketua Umum DPP
-    sheetUsers.appendRow([
-      'USR-KETUM-01',
-      'DPP_PUSAT',
-      'ketua',
-      'Ustadz Ketua Umum DPP APII',
-      'ketum@apologetislamindonesia.or.id',
-      '+6281200000001',
-      defaultHash,
-      'ketua',
-      'KETUA_APPROVAL',
-      'TRUE',
-      nowStr,
-      ''
-    ]);
-
-    // Sekretaris Umum DPP
-    sheetUsers.appendRow([
-      'USR-SEKJEN-01',
-      'DPP_PUSAT',
-      'sekretaris',
-      'Ustadz Sekretaris Umum DPP APII',
-      'sekretaris@apologetislamindonesia.or.id',
-      '+6281200000002',
-      defaultHash,
-      'sekretaris',
-      'PERSURATAN_DISPOSISI',
-      'TRUE',
-      nowStr,
-      ''
-    ]);
-
-    // Bendahara Umum DPP
-    sheetUsers.appendRow([
-      'USR-BENDUM-01',
-      'DPP_PUSAT',
-      'bendahara',
-      'Ustadz Bendahara Umum DPP APII',
-      'bendahara@apologetislamindonesia.or.id',
-      '+6281200000003',
-      defaultHash,
-      'bendahara',
-      'KAS_KEUANGAN',
-      'TRUE',
-      nowStr,
-      ''
-    ]);
-
-    // Ketua Divisi Dakwah DPP
-    sheetUsers.appendRow([
-      'USR-KADIV-DAKWAH-01',
-      'DPP_PUSAT',
-      'kadiv_dakwah',
-      'Ketua Divisi Dakwah DPP APII',
-      'dakwah@apologetislamindonesia.or.id',
-      '+6281200000004',
-      defaultHash,
-      'ketua_divisi',
-      'DIVISI_DAKWAH',
-      'TRUE',
-      nowStr,
-      'dakwah'
-    ]);
-
-    // Ketua Divisi Hukum & Advokasi DPW Jabodetabek
-    sheetUsers.appendRow([
-      'USR-KADIV-HUKUM-JABO',
-      'DPW_JABO',
-      'kadiv_hukum_jabo',
-      'Ketua Divisi Hukum DPW Jabodetabek',
-      'hukum.jabo@apologetislamindonesia.or.id',
-      '+6281200000005',
-      defaultHash,
-      'ketua_divisi',
-      'DIVISI_HUKUM',
-      'TRUE',
-      nowStr,
-      'hukum'
-    ]);
-
-    Logger.log('[SEED USERS] 6 Akun Pengurus Awal Berhasil Dibuat (Password default: ' + defaultPass + ')');
+    superadminCreated = true;
+    Logger.log('[SETUP SUPERADMIN] Akun superadmin dibuat. Username: admin | Password Sementara: ' + randomPass + ' (Wajib ganti sandi saat login pertama)');
   }
 
   // 4. Inisialisasi Rekening Bank Resmi
@@ -3593,12 +4080,21 @@ function setup() {
     sheetAcc.appendRow(['ACC-03', 'DPP_PUSAT', 'Kasir Tunai Kesekretariatan (Batas Rp 2 Juta)', 'CASH-BUFFER-PUSAT', 'Bendahara Umum', 'CASH', 'TRUE']);
   }
 
-  // 5. Inisialisasi Bank Dalil Awal (Knowledge Base)
+  // 5. Inisialisasi Master Settings Awal
+  var sheetSettings = ss.getSheetByName('Sheet_Settings');
+  if (sheetSettings.getLastRow() <= 1) {
+    var setNow = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+    sheetSettings.appendRow(['PLAFON_KAS_TUNAI', '2000000', 'DPP_PUSAT', 'SYSTEM', setNow]);
+    sheetSettings.appendRow(['KOP_BARIS_1', 'YAYASAN APOLOGET ISLAM INDONESIA (APII)', 'DPP_PUSAT', 'SYSTEM', setNow]);
+    sheetSettings.appendRow(['KOP_AHU', 'AHU-0014970.AH.01.04.Tahun 2023', 'DPP_PUSAT', 'SYSTEM', setNow]);
+  }
+
+  // 6. Inisialisasi Bank Dalil Awal (Knowledge Base)
   var sheetKb = ss.getSheetByName('Sheet_Knowledge_Base');
   if (sheetKb.getLastRow() <= 1) {
     sheetKb.appendRow([
       'KB-01',
-      'Kristologi & Teologi',
+      'Kristologi & Teologi Komparatif',
       'Ketuhanan Yesus dalam Perspektif Al-Qur\'an',
       'QS. Al-Ma\'idah: 72 - "Sesungguhnya telah kafirlah orang-orang yang berkata: Sesungguhnya Allah ialah Al-Masih putra Maryam..."',
       'Tafsir Ibnu Katsir Jilid 3 Hal 150',
@@ -3610,28 +4106,254 @@ function setup() {
 
   SpreadsheetApp.flush();
   Logger.log('=== SETUP PARIPURNA SELESAI DENGAN SUKSES ===');
-  return { ok: true, message: 'Setup 28 tabel Google Sheets dan inisialisasi master data SIAP APII berhasil dilaksanakan.' };
+  return apiOk_({
+    superadmin_created: superadminCreated,
+    message: 'Setup 28 tabel Google Sheets dan inisialisasi master data SIAP APII berhasil dilaksanakan.'
+  });
+}
+
+/**
+ * Seeding Fixture Dev/Demo (21 Akun Roster Demo123 + Data Sampel)
+ * HANYA dipanggil secara eksplisit oleh dev-server atau test harness, TIDAK pernah oleh setup().
+ */
+function seedDevFixtures_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss || !ss.getSheetByName('Sheet_Users')) {
+    setup();
+    ss = SpreadsheetApp.getActiveSpreadsheet();
+  }
+
+  var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+  var demoPass = 'Demo123';
+  var demoHash = hashPassword_(demoPass);
+
+  var roster = [
+    ['USR-SUPERADMIN-01', 'DPP_PUSAT', 'admin', 'Super Administrator Nasional', 'admin@apologetislamindonesia.or.id', '6281358575678', demoHash, 'superadmin', 'ALL_PERMISSIONS', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-002', 'DPP_PUSAT', 'ketua', 'Ust. H. Ahmad Fauzi, Lc., M.A.', 'ketua@apologetislamindonesia.or.id', '6281358575678', demoHash, 'ketua', 'KETUA_APPROVAL', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-003', 'DPP_PUSAT', 'sekretaris', 'Ust. M. Ridwan, S.Pd.I.', 'sekretaris@apologetislamindonesia.or.id', '6281298765432', demoHash, 'sekretaris', 'PERSURATAN_DISPOSISI', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-004', 'DPP_PUSAT', 'bendahara', 'H. Syamsuddin, S.E., Ak.', 'bendahara@apologetislamindonesia.or.id', '6281287654321', demoHash, 'bendahara', 'KAS_KEUANGAN', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-005', 'DPP_PUSAT', 'pembina', 'Prof. Dr. K.H. Ma\'ruf Syafi\'i', 'pembina@apologetislamindonesia.or.id', '628111222333', demoHash, 'pembina', 'READ_ONLY_MACRO', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-006', 'DPP_PUSAT', 'pengawas', 'Drs. H. Sudirman, Ak., CA', 'pengawas@apologetislamindonesia.or.id', '628111444555', demoHash, 'pengawas', 'READ_ONLY_AUDIT', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-007', 'DPP_PUSAT', 'kadiv_humas', 'Ilham Kurniawan, S.I.Kom.', 'humas@apologetislamindonesia.or.id', '6281234567801', demoHash, 'ketua_divisi', 'DIVISI_HUMAS', 'TRUE', nowStr, 'humas', 'FALSE'],
+    ['USR-008', 'DPP_PUSAT', 'kadiv_litbang', 'Ust. Dani Ramadhan, M.Ag.', 'litbang@apologetislamindonesia.or.id', '6281234567802', demoHash, 'ketua_divisi', 'DIVISI_LITBANG', 'TRUE', nowStr, 'litbang', 'FALSE'],
+    ['USR-009', 'DPP_PUSAT', 'kadiv_sosmed', 'Ahmad Farhan, S.Kom.', 'sosmed@apologetislamindonesia.or.id', '6281234567803', demoHash, 'ketua_divisi', 'DIVISI_SOSMED', 'TRUE', nowStr, 'sosmed', 'FALSE'],
+    ['USR-010', 'DPP_PUSAT', 'kadiv_dakwah', 'Ust. Yohanes Fachruddin', 'dakwah@apologetislamindonesia.or.id', '6281234567804', demoHash, 'ketua_divisi', 'DIVISI_DAKWAH', 'TRUE', nowStr, 'dakwah', 'FALSE'],
+    ['USR-011', 'DPP_PUSAT', 'kadiv_bisnis', 'H. Bambang Hermawan', 'bisnis@apologetislamindonesia.or.id', '6281234567805', demoHash, 'ketua_divisi', 'DIVISI_BISNIS', 'TRUE', nowStr, 'bisnis', 'FALSE'],
+    ['USR-012', 'DPP_PUSAT', 'kadiv_hukum', 'Adv. M. Rizqi, S.H., M.H.', 'hukum@apologetislamindonesia.or.id', '6281234567806', demoHash, 'ketua_divisi', 'DIVISI_HUKUM', 'TRUE', nowStr, 'hukum', 'FALSE'],
+    ['USR-013', 'DPP_PUSAT', 'kadiv_umum', 'Fathur Rahman, S.Pd.', 'umum@apologetislamindonesia.or.id', '6281234567807', demoHash, 'ketua_divisi', 'DIVISI_UMUM', 'TRUE', nowStr, 'umum', 'FALSE'],
+    ['USR-014', 'DPP_PUSAT', 'anggota', 'Ust. Zulkifli, S.Th.I.', 'zulkifli@apologetislamindonesia.or.id', '6281234567899', demoHash, 'anggota_divisi', 'STANDARD', 'TRUE', nowStr, 'dakwah', 'FALSE'],
+    ['USR-015', 'DPW_JABO', 'ketua_jabo', 'Ust. Bambang Hidayat, M.Si.', 'ketua.jabo@apologetislamindonesia.or.id', '6281234567891', demoHash, 'ketua', 'KETUA_APPROVAL', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-016', 'DPW_JABO', 'sekretaris_jabo', 'Ust. Irwan Setiawan, S.Pd.I.', 'sekretaris.jabo@apologetislamindonesia.or.id', '6281234567898', demoHash, 'sekretaris', 'PERSURATAN_DISPOSISI', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-017', 'DPW_JABO', 'bendahara_jabo', 'H. Achmad Syafi\'i, S.T.', 'bendahara.jabo@apologetislamindonesia.or.id', '6281234567897', demoHash, 'bendahara', 'KAS_KEUANGAN', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-018', 'DPW_JABO', 'kadiv_dakwah_jabo', 'Ust. Hendra Gunawan, S.Pd.I.', 'dakwah.jabo@apologetislamindonesia.or.id', '6281234567895', demoHash, 'ketua_divisi', 'DIVISI_DAKWAH', 'TRUE', nowStr, 'dakwah', 'FALSE'],
+    ['USR-019', 'DPW_JABO', 'kadiv_hukum_jabo', 'Adv. Syarif Hidayatullah, S.H.', 'hukum.jabo@apologetislamindonesia.or.id', '6281234567894', demoHash, 'ketua_divisi', 'DIVISI_HUKUM', 'TRUE', nowStr, 'hukum', 'FALSE'],
+    ['USR-020', 'DPW_JABO', 'anggota_jabo', 'Ust. Fajar Ramadhan, S.Sos.', 'anggota.jabo@apologetislamindonesia.or.id', '6281234567896', demoHash, 'anggota_divisi', 'STANDARD', 'TRUE', nowStr, 'dakwah', 'FALSE'],
+    ['KAD-001', 'DPW_JABO', 'kader_ahmad', 'Ahmad Fauzan (Kader Umum)', 'ahmad.fauzan@gmail.com', '6281299998888', demoHash, 'kader_biasa', 'NONE', 'TRUE', nowStr, '', 'FALSE']
+  ];
+
+  var sheetUsers = ss.getSheetByName('Sheet_Users');
+  for (var u = 0; u < roster.length; u++) {
+    var acc = roster[u];
+    var byUsername = dbFindOne('Sheet_Users', { username: acc[2] });
+    if (byUsername) {
+      var upd = {};
+      upd[COL_USERS.PASSWORD_HASH] = demoHash;
+      upd[COL_USERS.MUST_CHANGE_PASSWORD] = 'FALSE';
+      upd[COL_USERS.IS_ACTIVE] = 'TRUE';
+      dbUpdate('Sheet_Users', COL_USERS.USERNAME, acc[2], upd);
+    } else {
+      sheetUsers.appendRow(acc);
+    }
+  }
+
+  // Seed Surat Keluar
+  var sheetSurat = ss.getSheetByName('Sheet_Surat');
+  if (sheetSurat.getLastRow() <= 1) {
+    var srt1Hash = sha256Hex_('005/SM-DPP-APII/XI/2026|Surat Mandat Delegasi Dialog Teologi & Kristologi Nasional 2026|09-11-2026|ketua');
+    var srt3Hash = sha256Hex_('002/UND-DPW-JABO/XI/2026|Undangan Silaturahmi Akbar dan Pembinaan Muallaf se-Jabodetabek|07-11-2026|ketua_jabo');
+    sheetSurat.appendRow(['SRT-001', 'DPP_PUSAT', '005/SM-DPP-APII/XI/2026', 'Surat Mandat', 'Surat Mandat Delegasi Dialog Teologi & Kristologi Nasional 2026', 'Ust. Dani Ramadhan, M.Ag.', '09-11-2026', 'Jakarta, 29 Jumadil Awal 1448 H / 09 November 2026 M', JSON.stringify({ isi: 'Memberikan mandat penuh kepada nama tertera di atas.' }), 'APPROVED', 'ketua', srt1Hash, '', 'sekretaris', '09-11-2026 09:30:00', '']);
+    sheetSurat.appendRow(['SRT-002', 'DPP_PUSAT', 'DRAFT / BELUM DITERBITKAN', 'Surat Keputusan (SK)', 'Surat Keputusan Pengesahan Susunan Pengurus DPW APII Jabodetabek 2026-2031', 'Dewan Pengurus Wilayah APII Jabodetabek', '08-11-2026', 'Jakarta, 28 Jumadil Awal 1448 H / 08 November 2026 M', JSON.stringify({ isi: 'Menimbang, Mengingat AD/ART APII.' }), 'AJUKAN', '', '', '', 'sekretaris', '08-11-2026 10:00:00', '']);
+    sheetSurat.appendRow(['SRT-003', 'DPW_JABO', '002/UND-DPW-JABO/XI/2026', 'Surat Undangan', 'Undangan Silaturahmi Akbar dan Pembinaan Muallaf se-Jabodetabek', 'Seluruh Pembina & Relawan Muallaf APII Jabodetabek', '07-11-2026', 'Jabodetabek, 27 Jumadil Awal 1448 H / 07 November 2026 M', JSON.stringify({ isi: 'Mengharap kehadiran seluruh kader.' }), 'APPROVED', 'ketua_jabo', srt3Hash, '', 'sekretaris_jabo', '07-11-2026 14:15:00', '']);
+  }
+
+  // Seed Surat Masuk & Disposisi
+  var sheetSm = ss.getSheetByName('Sheet_Surat_Masuk');
+  if (sheetSm.getLastRow() <= 1) {
+    sheetSm.appendRow(['SMK-001', 'DPP_PUSAT', 'AGD-2026-0018', 'Kementerian Agama RI - Ditjen Bimas Islam', 'B-421/Setjen/BimasIslam/XI/2026', '08-11-2026', '09-11-2026', 'Permohonan Narasumber Dialog Literasi Apologetika & Kerukunan', 'Permohonan kehadiran narasumber pakar teologi komparatif.', '', 'MENUNGGU_DISPOSISI', '09-11-2026 09:00:00']);
+    sheetSm.appendRow(['SMK-002', 'DPP_PUSAT', 'AGD-2026-0017', 'Majelis Ulama Indonesia (MUI) Prov. DKI Jakarta', '102/MUI-DKI/Kom-Ukhuwah/XI/2026', '05-11-2026', '06-11-2026', 'Undangan Rapat Koordinasi Penanganan Pemurtadan & Perlindungan Muallaf', 'Koordinasi penanganan kasus pemurtadan terselubung.', '', 'SELESAI', '06-11-2026 09:00:00']);
+  }
+
+  var sheetDisp = ss.getSheetByName('Sheet_Disposisi');
+  if (sheetDisp.getLastRow() <= 1) {
+    sheetDisp.appendRow(['DSP-001', 'DPP_PUSAT', 'SMK-001', 'Hadiri dan tugaskan Kadiv Litbang & Humas.', '', 'litbang,humas', 'Segera', '14-11-2026', '', '', 'DRAF_SEKRETARIS', '', '09-11-2026 09:15:00', '{}']);
+    sheetDisp.appendRow(['DSP-002', 'DPP_PUSAT', 'SMK-002', 'Dihadiri oleh Kadiv Dakwah & LBH APII.', 'TINDAK_LANJUTI, WAKILKAN_HADIRI', 'dakwah,hukum', 'Penting', '10-11-2026', 'Siapkan resume pendampingan.', 'ketua', 'SELESAI_DITINDAKLANJUTI', 'Telah dihadiri dan diserahkan ke komisi fatwa MUI.', '09-11-2026 10:15:00', JSON.stringify({ dakwah: { laporan: 'Hadir memaparkan 10 kasus.', isTuntas: true }, hukum: { laporan: 'Serahkan resume hukum.', isTuntas: true } })]);
+  }
+
+  // Seed Keuangan
+  var sheetKeu = ss.getSheetByName('Sheet_Keuangan');
+  if (sheetKeu.getLastRow() <= 1) {
+    sheetKeu.appendRow(['TRX-001', 'DPP_PUSAT', 'BKM-202611-001', 'MASUK', 'INFAQ_DAKWAH', 'Infaq Dakwah Tematik', 63100000, '09-11-2026', 'Saldo & Penerimaan Infaq Safari Dakwah Kristologi Komparatif', '', 'APPROVED', 'bendahara', 'ketua', 'KW-IN-202611-001', '09-11-2026 09:00:00']);
+    sheetKeu.appendRow(['TRX-002', 'DPP_PUSAT', 'BKM-202611-002', 'MASUK', 'ZAKAT', 'Penerimaan Zakat Maal', 85200000, '09-11-2026', 'Penerimaan Zakat Maal Ashnaf Muallaf & Fisabilillah', '', 'APPROVED', 'bendahara', 'ketua', 'KW-IN-202611-002', '09-11-2026 09:05:00']);
+    sheetKeu.appendRow(['TRX-003', 'DPP_PUSAT', 'BKM-202611-003', 'MASUK', 'WAKAF', 'Wakaf Produktif Studio', 145000000, '09-11-2026', 'Wakaf Produktif Studio Multimedia Dakwah APII', '', 'APPROVED', 'bendahara', 'ketua', 'KW-IN-202611-003', '09-11-2026 09:10:00']);
+    sheetKeu.appendRow(['TRX-004', 'DPP_PUSAT', 'BKM-202611-004', 'MASUK', 'AMIL_OPERASIONAL', 'Dana Operasional Amil', 46350000, '09-11-2026', 'Alokasi Dana Operasional Kesekretariatan', '', 'APPROVED', 'bendahara', 'ketua', 'KW-IN-202611-004', '09-11-2026 09:15:00']);
+    sheetKeu.appendRow(['TRX-005', 'DPP_PUSAT', 'BKK-202611-001', 'KELUAR', 'AMIL_OPERASIONAL', 'Operasional Server & Digitalisasi', 3500000, '08-11-2026', 'Biaya Sewa Server Cloud, Domain & Zoom Pro Dakwah', '', 'APPROVED', 'bendahara', 'ketua', 'KW-OUT-202611-001', '08-11-2026 14:00:00']);
+    sheetKeu.appendRow(['TRX-006', 'DPP_PUSAT', 'DRAFT-BKK-006', 'KELUAR', 'ZAKAT', 'Santunan Muallaf & Fisabilillah', 7500000, '09-11-2026', 'Bantuan Darurat Biaya Hidup & Hukum Muallaf', '', 'VERIFIKASI_BENDAHARA', '', '', '', '09-11-2026 11:00:00']);
+    sheetKeu.appendRow(['TRX-007', 'DPW_JABO', 'BKM-202611-101', 'MASUK', 'INFAQ_DAKWAH', 'Infaq Dakwah Wilayah', 18500000, '09-11-2026', 'Penerimaan Infaq Safari Dakwah Jabodetabek', '', 'APPROVED', 'bendahara_jabo', 'ketua_jabo', 'KW-IN-202611-101', '09-11-2026 10:00:00']);
+  }
+
+  // Seed Causes
+  var sheetCauses = ss.getSheetByName('Sheet_Causes');
+  if (sheetCauses.getLastRow() <= 1) {
+    sheetCauses.appendRow(['CSE-001', 'DPP_PUSAT', 'Pembangunan Studio Multimedia Dakwah & Pusat Riset Manuskrip Kuno APII', 'WAKAF', 250000000, 178450000, 'Pengadaan studio multimedia dakwah & pusat riset manuskrip kuno.', '', 'AKTIF', '31-12-2026']);
+    sheetCauses.appendRow(['CSE-002', 'DPW_JABO', 'Operasional Shelter Darurat & Pembinaan 50 Muallaf Urban Jabodetabek', 'ZAKAT', 120000000, 84500000, 'Perlindungan dan pembinaan ekonomi muallaf binaan di Jabodetabek.', '', 'AKTIF', '31-12-2026']);
+  }
+
+  // Seed Divisi Proker
+  var sheetDiv = ss.getSheetByName('Sheet_Divisi');
+  if (sheetDiv.getLastRow() <= 1) {
+    sheetDiv.appendRow(['PRK-001', 'DPP_PUSAT', 'litbang', 'Penyusunan Modul & Silabus Kristologi Komparatif untuk 500 Da\'i', 'Standardisasi argumentasi ilmiah apologetika Islam.', '500 Dai Muda', 25000000, '15-11-2026', 'DISETUJUI', 'Disetujui Ketua Umum.', '', 18500000, 'kadiv_litbang', '09-11-2026 10:00:00', 'INFAQ_DAKWAH']);
+    sheetDiv.appendRow(['PRK-002', 'DPP_PUSAT', 'hukum', 'Posko Siaga Bantuan Hukum 24 Jam Kasus Diskriminasi & Somasi Da\'i', 'Pendampingan hukum dai di lapangan.', 'Seluruh dai APII', 35000000, '01-12-2026', 'PELAKSANAAN', 'Sangat mendesak.', '', 12000000, 'kadiv_hukum', '09-11-2026 10:30:00', 'INFAQ_DAKWAH']);
+    sheetDiv.appendRow(['PRK-003', 'DPP_PUSAT', 'dakwah', 'Shelter Perlindungan & Kemandirian Ekonomi 10 Muallaf Binaan', 'Perlindungan tempat tinggal muallaf.', '10 Muallaf binaan', 40000000, '20-12-2026', 'AJUKAN', '', '', 0, 'kadiv_dakwah', '09-11-2026 11:00:00', 'ZAKAT']);
+  }
+
+  // Seed Pendaftar & KTA
+  var sheetPend = ss.getSheetByName('Sheet_Pendaftar');
+  if (sheetPend.getLastRow() <= 1) {
+    sheetPend.appendRow(['MBR-001', 'DPP_PUSAT', '3171010101850001', 'Ust. Dani Ramadhan, M.Ag.', 'Jakarta', '01-01-1985', 'Laki-laki', 'Jakarta Pusat', '6281234567802', 'litbang@apologetislamindonesia.or.id', 'litbang', '', '', 'APPROVED', '14-01-2026 10:00:00', '15-01-2026 08:30:00', 'APII-PUSAT-2026-00125']);
+    sheetPend.appendRow(['MBR-002', 'DPP_PUSAT', '3275020202880002', 'Ilham Kurniawan, S.I.Kom.', 'Bekasi', '02-02-1988', 'Laki-laki', 'Bekasi', '6281234567801', 'humas@apologetislamindonesia.or.id', 'humas', '', '', 'APPROVED', '09-02-2026 11:00:00', '10-02-2026 09:15:00', 'APII-PUSAT-2026-00126']);
+    sheetPend.appendRow(['MBR-003', 'DPW_JABO', '3674030303920003', 'Ust. Zulkifli, S.Th.I.', 'Tangerang', '03-03-1992', 'Laki-laki', 'Tangerang Selatan', '6281234567899', 'zulkifli@apologetislamindonesia.or.id', 'dakwah', '', '', 'VERIFIED_SEKRETARIS', '08-11-2026 16:00:00', '', '']);
+  }
+
+  var sheetKta = ss.getSheetByName('Sheet_KTA_Nasional');
+  if (sheetKta.getLastRow() <= 1) {
+    sheetKta.appendRow(['APII-PUSAT-2026-00125', 'DPP_PUSAT', 'MBR-001', 'Ust. Dani Ramadhan, M.Ag.', 'Tingkat 3 (Dewan Pakar Senior)', '15-01-2026', '15-01-2031', 'Kode Etik APII v2026 (5 Butir)', '', 'https://apologetislamindonesia.or.id/public/#/verifikasi?token=APII-PUSAT-2026-00125', 'TRUE']);
+    sheetKta.appendRow(['APII-PUSAT-2026-00126', 'DPP_PUSAT', 'MBR-002', 'Ilham Kurniawan, S.I.Kom.', 'Tingkat 2 (Dai Madya)', '10-02-2026', '10-02-2031', 'Kode Etik APII v2026 (5 Butir)', '', 'https://apologetislamindonesia.or.id/public/#/verifikasi?token=APII-PUSAT-2026-00126', 'TRUE']);
+  }
+
+  // Seed Attendance
+  var sheetAtt = ss.getSheetByName('Sheet_Attendance');
+  if (sheetAtt.getLastRow() <= 1) {
+    sheetAtt.appendRow(['ATT-001', 'DPP_PUSAT', 'Dauroh Kristologi Komparatif Nasional 2026', '09-11-2026', 'APII-PUSAT-2026-00125', 'Ust. Dani Ramadhan, M.Ag.', '09-11-2026 08:15:22', 'kadiv_dakwah']);
+  }
+
+  // Seed Editorial CMS (Warta & Agenda)
+  var sheetCms = ss.getSheetByName('Sheet_EditorialHistory');
+  if (sheetCms.getLastRow() <= 1) {
+    sheetCms.appendRow(['CMS-001', 'DPP_PUSAT', 'WARTA', 'Maklumat DPP APII tentang Standar Verifikasi Syariah & Legalitas Dakwah', 'Penegasan integritas kelembagaan Yayasan Apologet Islam Indonesia dengan landasan SK Kemenkumham RI AHU-0014970.AH.01.04.Tahun 2023.', 'sekretaris', '09-11-2026 09:00:00']);
+    sheetCms.appendRow(['CMS-002', 'DPP_PUSAT', 'WARTA', 'Kajian Komparatif: Membedah Otentisitas Manuskrip Kuno & Argumentasi Teologis Islam', 'Telaah kritis terhadap naskah Sinaiticus, Vaticanus, dan papirus awal dibandingkan tradisi mutawatir Al-Quran.', 'kadiv_litbang', '05-11-2026 14:00:00']);
+    sheetCms.appendRow(['CMS-003', 'DPP_PUSAT', 'AGENDA', 'Dialog Teologi & Kristologi Komparatif Nasional 2026', 'Auditorium Jakarta Islamic Centre (JIC), Koja | Pemateri: Ust. Dani Ramadhan, M.Ag. | 15 November 2026', 'sekretaris', '09-11-2026 10:00:00']);
+    sheetCms.appendRow(['CMS-004', 'DPW_JABO', 'AGENDA', 'Kupas Tuntas Syubhat Akidah Modern & Teologi Rasional', 'Masjid Nurul Hidayah SCBD Sudirman, Jakarta Selatan | Pemateri: Ust. Bambang Hidayat, M.Si. | 20 November 2026', 'sekretaris_jabo', '09-11-2026 11:00:00']);
+  }
+
+  // Seed Advokasi, Tabayyun, Muallaf, Assets, Consultations, Meetings
+  var sheetAdv = ss.getSheetByName('Sheet_Advokasi');
+  if (sheetAdv.getLastRow() <= 1) {
+    sheetAdv.appendRow(['ADV-001', 'DPP_PUSAT', 'LBH-20261109-001', 'Ust. Dani Ramadhan, M.Ag.', '6281234567802', 'Bekasi Timur', 'Somasi terkait kajian ilmiah tertutup.', 'KILAT', '', 'PENDAMPINGAN_BERJALAN', 'Telah diterbitkan Surat Tugas Advokat LBH APII.', '09-11-2026 11:30:00']);
+    sheetAdv.appendRow(['ADV-002', 'DPW_JABO', 'LBH-20261109-002', 'Ust. Bambang Hidayat, M.Si.', '6281234567891', 'Jakarta Selatan', 'Perlindungan saksi untuk muallaf baru.', 'BIASA', '', 'MENUNGGU_DISPOSISI_LBH', 'Berkas masuk.', '09-11-2026 14:00:00']);
+  }
+
+  var sheetTby = ss.getSheetByName('Sheet_Tabayyun');
+  if (sheetTby.getLastRow() <= 1) {
+    sheetTby.appendRow(['TBY-001', 'DPP_PUSAT', 'Klarifikasi Resmi DPP APII atas Potongan Video Kajian Al-Maidah 72', 'Counter-Framing Media', 'Video yang beredar telah dipotong secara sengaja; kajian aslinya adalah bedah naskah tafsir ilmiah.', 'https://apologetislamindonesia.or.id/tabayyun/001', 'TERVERIFIKASI', 'kadiv_sosmed', '09-11-2026 12:00:00', '09-11-2026 12:00:00']);
+  }
+
+  var sheetMlf = ss.getSheetByName('Sheet_Muallaf');
+  if (sheetMlf.getLastRow() <= 1) {
+    sheetMlf.appendRow(['MLF-001', 'DPP_PUSAT', 'MLF-2026-0045', 'Christian Robertus Sihombing', 'Muhammad Zayd Abdullah', '25-10-2026', 'Ust. Yohanes Fachruddin', '', 'TERIMA_SANTUNAN_ZAKAT', '25-10-2026 15:30:00']);
+  }
+
+  var sheetAst = ss.getSheetByName('Sheet_Assets');
+  if (sheetAst.getLastRow() <= 1) {
+    sheetAst.appendRow(['AST-001', 'DPP_PUSAT', 'AST-PUSAT-SND-01', 'Sound System Portable Wireless 500W', 'Perlengkapan Acara', 'Baik', 'Gudang Logistik Lt. 1', '', '10-01-2026 09:00:00']);
+  }
+
+  var sheetCns = ss.getSheetByName('Sheet_Consultations');
+  if (sheetCns.getLastRow() <= 1) {
+    sheetCns.appendRow(['CSL-001', sha256Hex_('DEMO1234:APII_CONSULT'), 'TKT-20261108-001', 'Ketuhanan Yesus & Naskah Yohanes 1:1', 'Bagaimana kajian bahasa Yunani asli pada Yohanes 1:1?', 'Dalam teks Yunani kuno, Theos kedua tanpa artikel penentu menunjukkan kualitas ilahi.', 'TERJAWAB', '08-11-2026 20:15:00', '09-11-2026 10:30:00']);
+  }
+
+  var sheetMtg = ss.getSheetByName('Sheet_Meetings');
+  if (sheetMtg.getLastRow() <= 1) {
+    sheetMtg.appendRow(['MTG-001', 'DPP_PUSAT', 'Rapat Pleno BPH DPP APII: Peluncuran SIAP APII v3.2', '08-11-2026', 'Rapat pleno memutuskan pengesahan SK DPW percontohan.', JSON.stringify([{ task: 'Terbitkan SK DPW', pic: 'sekretaris', deadline: '10-11-2026', status: 'SELESAI' }]), '', 'ketua', 'sekretaris']);
+  }
+
+  SpreadsheetApp.flush();
+  Logger.log('[SEED DEV FIXTURES] 21 akun Demo123 dan data sampel berhasil di-seed.');
+  return apiOk_({
+    seeded_users: roster.length,
+    message: 'Fixture dev/demo SIAP APII berhasil di-seed.'
+  });
 }
 
 // ============================================================================
 // HANDLER FUNGSI PUBLIK & CMS
 // ============================================================================
 
+function mapPublicContentRow_(r) {
+  return {
+    id: r[COL_EDITORIAL_HISTORY.ID],
+    wilayah_id: r[COL_EDITORIAL_HISTORY.WILAYAH_ID],
+    kategori: r[COL_EDITORIAL_HISTORY.KATEGORI],
+    judul: r[COL_EDITORIAL_HISTORY.JUDUL],
+    konten: r[COL_EDITORIAL_HISTORY.KONTEN],
+    author: r[COL_EDITORIAL_HISTORY.AUTHOR],
+    updated_at: r[COL_EDITORIAL_HISTORY.UPDATED_AT]
+  };
+}
+
+function mapCauseRow_(r) {
+  return {
+    id: r[COL_CAUSES.ID],
+    wilayah_id: r[COL_CAUSES.WILAYAH_ID],
+    judul_program: r[COL_CAUSES.JUDUL_PROGRAM],
+    divisi_kode: r[COL_CAUSES.DIVISI_KODE],
+    target_nominal: Number(r[COL_CAUSES.TARGET_NOMINAL]) || 0,
+    terkumpul_nominal: Number(r[COL_CAUSES.TERKUMPUL_NOMINAL]) || 0,
+    deskripsi: r[COL_CAUSES.DESKRIPSI] || '',
+    banner_url: r[COL_CAUSES.BANNER_URL] || '',
+    status: r[COL_CAUSES.STATUS] || 'AKTIF',
+    expires_at: r[COL_CAUSES.EXPIRES_AT] || ''
+  };
+}
+
+function mapWilayahRow_(r) {
+  return {
+    id: r[COL_WILAYAH.ID],
+    nama: r[COL_WILAYAH.NAMA],
+    kode: r[COL_WILAYAH.KODE],
+    slug: r[COL_WILAYAH.SLUG],
+    alamat: r[COL_WILAYAH.ALAMAT],
+    is_active: isTrueFlag_(r[COL_WILAYAH.IS_ACTIVE])
+  };
+}
+
+function resolvePublicWilayahId_(wilayahParam) {
+  var param = String(wilayahParam || '').trim();
+  if (!param) return 'DPP_PUSAT';
+  var bySlug = dbFindOne('Sheet_Wilayah', { slug: param });
+  if (bySlug) return bySlug[COL_WILAYAH.ID];
+  var byId = dbFindOne('Sheet_Wilayah', { id: param });
+  if (byId) return byId[COL_WILAYAH.ID];
+  return 'DPP_PUSAT';
+}
+
 function handleVerifyPublicDoc_(token, expectedHash) {
-  if (!token) return { ok: false, error: 'Token verifikasi tidak valid atau kosong.' };
+  if (!token) {
+    return apiErr_('VALIDATION', 'Token verifikasi tidak valid atau kosong.');
+  }
   var cleanToken = String(token).trim();
 
-  // 1. Cek apakah ini KTA Anggota
+  // 1. Cek KTA Anggota
   var kta = dbFindOne('Sheet_KTA_Nasional', { nia: cleanToken });
   if (kta) {
-    if (String(kta[COL_KTA_NASIONAL.IS_ACTIVE]).toLowerCase() !== 'true') {
-      return { ok: false, error: 'KTA Anggota tidak aktif atau telah dicabut.' };
+    if (!isTrueFlag_(kta[COL_KTA_NASIONAL.IS_ACTIVE])) {
+      return apiErr_('VALIDATION', 'KTA Anggota tidak aktif atau telah dicabut.');
     }
     var pendaftarId = kta[COL_KTA_NASIONAL.PENDAFTAR_ID];
     if (pendaftarId) {
       var pend = dbFindOne('Sheet_Pendaftar', { id: pendaftarId });
       if (pend && pend[COL_PENDAFTAR.STATUS] !== 'APPROVED') {
-        return { ok: false, error: 'Status pendaftaran anggota belum berstatus APPROVED.' };
+        return apiErr_('VALIDATION', 'Status pendaftaran anggota belum berstatus APPROVED.');
       }
     }
     var expStr = kta[COL_KTA_NASIONAL.TGL_KEDALUWARSA];
@@ -3640,40 +4362,32 @@ function handleVerifyPublicDoc_(token, expectedHash) {
       var todayStart = new Date();
       todayStart.setHours(0, 0, 0, 0);
       if (expDate < todayStart) {
-        return { ok: false, expired: true, error: 'KTA Anggota telah kedaluwarsa pada ' + expStr + '.' };
+        return apiErr_('VALIDATION', 'KTA Anggota telah kedaluwarsa pada ' + expStr + '.');
       }
     }
     var wilayahRow = dbFindOne('Sheet_Wilayah', { id: kta[COL_KTA_NASIONAL.WILAYAH_ID] });
-    return {
-      ok: true,
+    return apiOk_({
       tipe: 'KTA_ANGGOTA',
       nia: kta[COL_KTA_NASIONAL.NIA],
       nama: kta[COL_KTA_NASIONAL.NAMA_LENGKAP],
-      tingkatLisensi: kta[COL_KTA_NASIONAL.TINGKAT_LISENSI],
+      tingkat_lisensi: kta[COL_KTA_NASIONAL.TINGKAT_LISENSI],
       wilayah: wilayahRow ? wilayahRow[COL_WILAYAH.NAMA] : 'Wilayah APII',
-      tglTerbit: kta[COL_KTA_NASIONAL.TGL_TERBIT],
-      tglKedaluwarsa: expStr,
-      statusKeaktifan: 'AKTIF RESMI',
-      kodeEtik: kta[COL_KTA_NASIONAL.KODE_ETIK_VERSI]
-    };
+      tgl_terbit: kta[COL_KTA_NASIONAL.TGL_TERBIT],
+      tgl_kedaluwarsa: expStr,
+      status_keaktifan: 'AKTIF RESMI',
+      kode_etik: kta[COL_KTA_NASIONAL.KODE_ETIK_VERSI]
+    });
   }
 
-  // 2. Cek apakah ini Surat Dinas Resmi (berdasarkan nomor surat, hash SHA-256, atau ID)
+  // 2. Cek Surat Dinas Resmi
   var surat = dbFindOne('Sheet_Surat', { nomor_surat: cleanToken });
-  if (!surat) {
-    surat = dbFindOne('Sheet_Surat', { hash_sha256: cleanToken });
-  }
-  if (!surat) {
-    surat = dbFindOne('Sheet_Surat', { id: cleanToken });
-  }
+  if (!surat) surat = dbFindOne('Sheet_Surat', { hash_sha256: cleanToken });
+  if (!surat) surat = dbFindOne('Sheet_Surat', { id: cleanToken });
 
   if (surat) {
     var suratStatus = surat[COL_SURAT_KELUAR.STATUS];
     if (suratStatus !== 'APPROVED') {
-      return {
-        ok: false,
-        error: 'Dokumen belum disahkan atau tidak berstatus APPROVED (Status saat ini: ' + suratStatus + ').'
-      };
+      return apiErr_('VALIDATION', 'Dokumen belum disahkan atau tidak berstatus APPROVED (Status saat ini: ' + suratStatus + ').');
     }
 
     var storedHash = String(surat[COL_SURAT_KELUAR.HASH_SHA256] || '').trim().toLowerCase();
@@ -3694,98 +4408,171 @@ function handleVerifyPublicDoc_(token, expectedHash) {
     }
 
     if (isTampered) {
-      return {
-        ok: false,
-        tampered: true,
-        message: 'PERINGATAN: DOKUMEN TIDAK VALID / TELAH DIMANIPULASI!',
-        error: 'PERINGATAN: DOKUMEN TIDAK VALID / TELAH DIMANIPULASI!'
-      };
+      return apiErr_('VALIDATION', 'PERINGATAN: DOKUMEN TIDAK VALID / TELAH DIMANIPULASI!');
     }
 
     var wilayahRow2 = dbFindOne('Sheet_Wilayah', { id: surat[COL_SURAT_KELUAR.WILAYAH_ID] });
-    return {
-      ok: true,
+    return apiOk_({
       tipe: 'SURAT_DINAS',
-      nomorSurat: surat[COL_SURAT_KELUAR.NOMOR_SURAT],
-      jenisSurat: surat[COL_SURAT_KELUAR.TIPE],
+      nomor_surat: surat[COL_SURAT_KELUAR.NOMOR_SURAT],
+      jenis_surat: surat[COL_SURAT_KELUAR.TIPE],
       perihal: surat[COL_SURAT_KELUAR.PERIHAL],
       penerbit: wilayahRow2 ? wilayahRow2[COL_WILAYAH.NAMA] : 'Yayasan APII',
       tanggal: surat[COL_SURAT_KELUAR.TANGGAL_HIJRIAH] || surat[COL_SURAT_KELUAR.TANGGAL],
       penandatangan: surat[COL_SURAT_KELUAR.SIGNED_BY],
       status: suratStatus,
-      hashSha256: storedHash,
+      hash_sha256: storedHash,
       keabsahan: '100% ASLI & TERDAFTAR DI GOOGLE DRIVE VAULT RESMI APII'
-    };
+    });
   }
 
-  // 3. Cek apakah ini Piagam Ikrar Syahadat Muallaf
+  // 3. Cek Piagam Ikrar Syahadat Muallaf
   var muallaf = dbFindOne('Sheet_Muallaf', { reg_no: cleanToken });
   if (muallaf) {
-    return {
-      ok: true,
+    return apiOk_({
       tipe: 'PIAGAM_SYAHADAT',
-      regNo: muallaf[COL_MUALLAF.REG_NO],
-      namaAsli: muallaf[COL_MUALLAF.NAMA_ASLI],
-      namaHijrah: muallaf[COL_MUALLAF.NAMA_HIJRAH],
-      tglSyahadat: muallaf[COL_MUALLAF.TGL_SYAHADAT],
+      reg_no: muallaf[COL_MUALLAF.REG_NO],
+      nama_asli: muallaf[COL_MUALLAF.NAMA_ASLI],
+      nama_hijrah: muallaf[COL_MUALLAF.NAMA_HIJRAH],
+      tgl_syahadat: muallaf[COL_MUALLAF.TGL_SYAHADAT],
       pembimbing: muallaf[COL_MUALLAF.PEMBIMBING],
       keabsahan: 'SAH TERCATAT DI DIVISI DAKWAH & PEMBINAAN MUALLAF APII'
-    };
+    });
   }
 
-  // 4. Cek apakah ini Kwitansi Kas Resmi (BKM / BKK) -> Wajib APPROVED
+  // 4. Cek Kwitansi Kas Resmi (BKM / BKK)
   var kas = dbFindOne('Sheet_Keuangan', { no_voucher: cleanToken });
-  if (!kas) {
-    kas = dbFindOne('Sheet_Keuangan', { no_kwitansi: cleanToken });
-  }
+  if (!kas) kas = dbFindOne('Sheet_Keuangan', { no_kwitansi: cleanToken });
   if (kas) {
     var kasStatus = kas[COL_KEUANGAN.STATUS_APPROVAL];
     if (kasStatus !== 'APPROVED') {
-      return {
-        ok: false,
-        error: 'Bukti transaksi kas belum berstatus APPROVED (Status saat ini: ' + kasStatus + ').'
-      };
+      return apiErr_('VALIDATION', 'Bukti transaksi kas belum berstatus APPROVED (Status saat ini: ' + kasStatus + ').');
     }
-    return {
-      ok: true,
+    return apiOk_({
       tipe: 'KWITANSI_KAS',
-      noVoucher: kas[COL_KEUANGAN.NO_VOUCHER],
-      noKwitansi: kas[COL_KEUANGAN.NO_KWITANSI],
-      kantongSyariah: kas[COL_KEUANGAN.KANTONG_SYARIAH],
+      no_voucher: kas[COL_KEUANGAN.NO_VOUCHER],
+      no_kwitansi: kas[COL_KEUANGAN.NO_KWITANSI],
+      kantong_syariah: kas[COL_KEUANGAN.KANTONG_SYARIAH],
       nominal: Number(kas[COL_KEUANGAN.NOMINAL]) || 0,
       tanggal: kas[COL_KEUANGAN.TANGGAL],
       keterangan: kas[COL_KEUANGAN.KETERANGAN],
       status: kasStatus,
       keabsahan: 'BUKTI KAS RESMI TERCATAT DI BUKU KAS UMUM (BKU) APII'
-    };
+    });
   }
 
-  return { ok: false, error: 'Nomor atau kode verifikasi tidak ditemukan di basis data resmi Yayasan APII.' };
+  return apiErr_('NOT_FOUND', 'Nomor atau kode verifikasi tidak ditemukan di basis data resmi Yayasan APII.');
 }
 
 function handleGetPublicContent_(wilayahSlug) {
   var slug = wilayahSlug || 'pusat';
   var wilayahRow = dbFindOne('Sheet_Wilayah', { slug: slug });
-  var wilayahId = wilayahRow ? wilayahRow[COL_WILAYAH.ID] : 'DPP_PUSAT';
+  var wilayahId = wilayahRow ? wilayahRow[COL_WILAYAH.ID] : resolvePublicWilayahId_(slug);
 
-  // Smart Fallback jika data wilayah lokal kosong
-  var wartaList = dbFind('Sheet_EditorialHistory', { wilayah_id: wilayahId }, 10);
+  var wartaList = dbFind('Sheet_EditorialHistory', { wilayah_id: wilayahId }, 20);
   if (wartaList.length === 0 && wilayahId !== 'DPP_PUSAT') {
-    wartaList = dbFind('Sheet_EditorialHistory', { wilayah_id: 'DPP_PUSAT' }, 10);
+    wartaList = dbFind('Sheet_EditorialHistory', { wilayah_id: 'DPP_PUSAT' }, 20);
   }
 
-  return {
-    ok: true,
+  return apiOk_({
     wilayah: {
       id: wilayahId,
       nama: wilayahRow ? wilayahRow[COL_WILAYAH.NAMA] : 'Dewan Pimpinan Pusat (DPP)',
-      slug: slug,
+      slug: wilayahRow ? wilayahRow[COL_WILAYAH.SLUG] : slug,
       alamat: wilayahRow ? wilayahRow[COL_WILAYAH.ALAMAT] : 'Gedung Dakwah Pusat APII, Jakarta'
     },
-    wartaMaklumat: wartaList.map(function(r) {
-      return { id: r[0], wilayahId: r[1], kategori: r[2], judul: r[3], konten: r[4], author: r[5], updatedAt: r[6] };
-    })
-  };
+    warta_maklumat: wartaList.map(mapPublicContentRow_)
+  });
+}
+
+function handleGetPublicCauses_(wilayahParam) {
+  var raw = dbFind('Sheet_Causes', null, 200);
+  var filterWilayah = wilayahParam ? resolvePublicWilayahId_(wilayahParam) : '';
+  var list = [];
+  for (var i = 0; i < raw.length; i++) {
+    var row = raw[i];
+    if (String(row[COL_CAUSES.STATUS] || 'AKTIF').toUpperCase() !== 'AKTIF') continue;
+    if (filterWilayah && row[COL_CAUSES.WILAYAH_ID] !== filterWilayah) continue;
+    list.push(mapCauseRow_(row));
+  }
+  return apiOk_({ list: list });
+}
+
+function handleGetPublicAgenda_(wilayahParam) {
+  var wilayahId = wilayahParam ? resolvePublicWilayahId_(wilayahParam) : 'DPP_PUSAT';
+  var raw = dbFind('Sheet_EditorialHistory', { wilayah_id: wilayahId }, 100);
+  var agendaRows = raw.filter(function(r) {
+    return String(r[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase() === 'AGENDA';
+  });
+  if (agendaRows.length === 0 && wilayahId !== 'DPP_PUSAT') {
+    var fallback = dbFind('Sheet_EditorialHistory', { wilayah_id: 'DPP_PUSAT' }, 100);
+    agendaRows = fallback.filter(function(r) {
+      return String(r[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase() === 'AGENDA';
+    });
+  }
+  return apiOk_({
+    wilayah_id: wilayahId,
+    list: agendaRows.map(mapPublicContentRow_)
+  });
+}
+
+function handleGetKasTransparency_(wilayahParam) {
+  var raw = dbFind('Sheet_Keuangan', null, 1000);
+  var targetWilayah = wilayahParam ? resolvePublicWilayahId_(wilayahParam) : '';
+  var byWilayah = {};
+
+  function emptyBal() {
+    return { total: 0, zakat: 0, infaq_dakwah: 0, wakaf: 0, amil_operasional: 0 };
+  }
+
+  var overall = emptyBal();
+
+  for (var i = 0; i < raw.length; i++) {
+    var row = raw[i];
+    if (row[COL_KEUANGAN.STATUS_APPROVAL] !== 'APPROVED') continue;
+    var wId = row[COL_KEUANGAN.WILAYAH_ID] || 'DPP_PUSAT';
+    var nominal = Number(row[COL_KEUANGAN.NOMINAL]) || 0;
+    var mult = (row[COL_KEUANGAN.TIPE] === 'MASUK') ? 1 : -1;
+    var net = nominal * mult;
+    var kantong = row[COL_KEUANGAN.KANTONG_SYARIAH] || 'INFAQ_DAKWAH';
+
+    if (!byWilayah[wId]) byWilayah[wId] = emptyBal();
+    byWilayah[wId].total += net;
+    if (kantong === 'ZAKAT') byWilayah[wId].zakat += net;
+    else if (kantong === 'WAKAF') byWilayah[wId].wakaf += net;
+    else if (kantong === 'AMIL_OPERASIONAL') byWilayah[wId].amil_operasional += net;
+    else byWilayah[wId].infaq_dakwah += net;
+
+    if (!targetWilayah || targetWilayah === wId) {
+      overall.total += net;
+      if (kantong === 'ZAKAT') overall.zakat += net;
+      else if (kantong === 'WAKAF') overall.wakaf += net;
+      else if (kantong === 'AMIL_OPERASIONAL') overall.amil_operasional += net;
+      else overall.infaq_dakwah += net;
+    }
+  }
+
+  return apiOk_({
+    wilayah_id: targetWilayah || 'ALL',
+    balances: overall,
+    by_wilayah: byWilayah
+  });
+}
+
+function handleGetCausesList_(session, payload) {
+  var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
+  var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
+  var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
+  var raw = dbFind('Sheet_Causes', filter, 200);
+  return apiOk_({ list: raw.map(mapCauseRow_) });
+}
+
+function handleGetPublicContentList_(session, payload) {
+  var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
+  var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
+  var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
+  var raw = dbFind('Sheet_EditorialHistory', filter, 200);
+  return apiOk_({ list: raw.map(mapPublicContentRow_) });
 }
 
 function handleSavePublicContent_(session, payload) {
@@ -3820,29 +4607,30 @@ function handleSavePublicContent_(session, payload) {
     ]);
   }
 
+  var saved = dbFindOne('Sheet_EditorialHistory', { id: id });
   logAudit(session.userId, wilayahId, 'SAVE_PUBLIC_CONTENT', 'EditorialCMS', id, { judul: payload && payload.judul });
-  return { ok: true, id: id, message: 'Konten warta/agenda publik berhasil dipublikasikan.' };
+  return apiOk_({
+    content: mapPublicContentRow_(saved),
+    message: 'Konten warta/agenda publik berhasil dipublikasikan.'
+  });
 }
 
 function handleGetWilayahList_() {
   var raw = dbFind('Sheet_Wilayah', { is_active: 'TRUE' });
-  var list = raw.map(function(r) {
-    return { id: r[0], nama: r[1], kode: r[2], slug: r[3], alamat: r[4] };
-  });
-  return { ok: true, list: list };
+  return apiOk_({ list: raw.map(mapWilayahRow_) });
 }
 
 function handleRecordVisitor_(payload) {
   var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
   dbInsert('Sheet_Visitors', [
     'VIS-' + new Date().getTime(),
-    payload.wilayah_id || 'DPP_PUSAT',
+    (payload && payload.wilayah_id) || 'DPP_PUSAT',
     nowStr,
-    payload.ip_hash || 'anon',
-    payload.user_agent || '',
-    payload.page_viewed || '/'
+    (payload && payload.ip_hash) || 'anon',
+    (payload && payload.user_agent) || '',
+    (payload && payload.page_viewed) || '/'
   ]);
-  return { ok: true };
+  return apiOk_({ recorded: true });
 }
 
 function handleGetDashboardStats_(session, targetWilayah) {
@@ -3853,73 +4641,86 @@ function handleGetDashboardStats_(session, targetWilayah) {
   var suratMasukCount = dbFind('Sheet_Surat_Masuk', filter).length;
   var pendaftarCount = dbFind('Sheet_Pendaftar', filter).length;
   var keuangan = handleGetKeuanganList_(session, { wilayah_id: wil });
+  var saldoObj = keuangan.ok && keuangan.data ? keuangan.data.saldo : { total: 0, zakat: 0, infaq_dakwah: 0, wakaf: 0, amil_operasional: 0 };
 
-  return {
-    ok: true,
+  return apiOk_({
     stats: {
-      suratKeluarCount: suratCount,
-      suratMasukCount: suratMasukCount,
-      pendaftarCount: pendaftarCount,
-      saldoKas: keuangan.saldo
+      surat_keluar_count: suratCount,
+      surat_masuk_count: suratMasukCount,
+      pendaftar_count: pendaftarCount,
+      saldo_kas: saldoObj
     }
-  };
+  });
 }
 
 function handleGetUsersList_(session) {
   if (session.role !== 'superadmin') {
-    return { ok: false, error: 'Hanya Superadmin yang berwenang melihat daftar seluruh pengguna.' };
+    return apiErr_('FORBIDDEN_ROLE', 'Hanya Superadmin yang berwenang melihat daftar seluruh pengguna.');
   }
   var raw = dbFind('Sheet_Users', null, 200);
-  var list = raw.map(function(r) {
-    return {
-      userId: r[COL_USERS.USER_ID],
-      wilayahId: r[COL_USERS.WILAYAH_ID],
-      username: r[COL_USERS.USERNAME],
-      fullname: r[COL_USERS.FULLNAME],
-      email: r[COL_USERS.EMAIL],
-      phone: r[COL_USERS.PHONE],
-      role: r[COL_USERS.ROLE],
-      divisi: r[COL_USERS.DIVISI] || '',
-      isActive: r[COL_USERS.IS_ACTIVE]
-    };
-  });
-  return { ok: true, list: list };
+  return apiOk_({ list: raw.map(mapUserRow_) });
 }
 
 function handleSaveUser_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin']);
   if (!roleGuard.ok) return roleGuard;
 
+  if (!payload) {
+    return apiErr_('VALIDATION', 'Payload pengguna wajib diisi.');
+  }
+
   var userId = payload.user_id || ('USR-' + new Date().getTime() + '-' + Utilities.getUuid().substring(0, 6).toUpperCase());
-  var passwordHash = hashPassword_(payload.password || 'APII@Baru2026');
   var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
   var isActiveStr = (payload.is_active === false || String(payload.is_active).toUpperCase() === 'FALSE' || String(payload.is_active) === '0')
     ? 'FALSE'
     : 'TRUE';
 
   var existing = dbFindOne('Sheet_Users', { user_id: userId });
+  var tempPassword = null;
+
   if (existing) {
     var updateMap = {};
     if (payload.wilayah_id !== undefined) updateMap[COL_USERS.WILAYAH_ID] = payload.wilayah_id;
     if (payload.username !== undefined) updateMap[COL_USERS.USERNAME] = payload.username;
-    if (payload.fullname !== undefined) updateMap[COL_USERS.FULLNAME] = payload.fullname;
+    if (payload.fullname !== undefined || payload.full_name !== undefined) {
+      updateMap[COL_USERS.FULLNAME] = payload.fullname !== undefined ? payload.fullname : payload.full_name;
+    }
     if (payload.email !== undefined) updateMap[COL_USERS.EMAIL] = payload.email;
     if (payload.phone !== undefined) updateMap[COL_USERS.PHONE] = payload.phone;
     if (payload.role !== undefined) updateMap[COL_USERS.ROLE] = payload.role;
     if (payload.divisi !== undefined) updateMap[COL_USERS.DIVISI] = payload.divisi;
-    updateMap[COL_USERS.IS_ACTIVE] = isActiveStr;
+    if (payload.is_active !== undefined) updateMap[COL_USERS.IS_ACTIVE] = isActiveStr;
+
+    if (payload.reset_password === true || payload.password) {
+      tempPassword = payload.password || generateRandomPassword_(12);
+      updateMap[COL_USERS.PASSWORD_HASH] = hashPassword_(tempPassword);
+      updateMap[COL_USERS.MUST_CHANGE_PASSWORD] = 'TRUE';
+      revokeAllUserSessions_(userId);
+      revokeAllUserSessions_(existing[COL_USERS.USERNAME]);
+    }
+
     dbUpdate('Sheet_Users', COL_USERS.USER_ID, userId, updateMap);
 
-    if (isActiveStr === 'FALSE') {
+    if (payload.is_active !== undefined && isActiveStr === 'FALSE') {
       revokeAllUserSessions_(userId);
       revokeAllUserSessions_(existing[COL_USERS.USERNAME]);
     }
   } else {
+    if (!payload.username || !(payload.fullname || payload.full_name)) {
+      return apiErr_('VALIDATION', 'Username dan nama lengkap wajib diisi untuk pengguna baru.');
+    }
+    var dupUsername = dbFindOne('Sheet_Users', { username: payload.username });
+    if (dupUsername) {
+      return apiErr_('VALIDATION', 'Username "' + payload.username + '" sudah terdaftar.');
+    }
+    tempPassword = payload.password || generateRandomPassword_(12);
+    var passwordHash = hashPassword_(tempPassword);
+
     dbInsert('Sheet_Users', [
       userId,
       payload.wilayah_id || 'DPP_PUSAT',
       payload.username,
-      payload.fullname,
+      payload.fullname || payload.full_name,
       payload.email || '',
       payload.phone || '',
       passwordHash,
@@ -3927,30 +4728,43 @@ function handleSaveUser_(session, payload) {
       'STANDARD',
       isActiveStr,
       nowStr,
-      payload.divisi || ''
+      payload.divisi || '',
+      'TRUE'
     ]);
   }
 
-  logAudit(session.userId, session.wilayahId, 'SAVE_USER', 'User', userId, { role: payload.role, isActive: isActiveStr });
-  return { ok: true, userId: userId, message: 'Data pengguna pengurus berhasil disimpan.' };
+  var savedUser = dbFindOne('Sheet_Users', { user_id: userId });
+  logAudit(session.userId, session.wilayahId, 'SAVE_USER', 'User', userId, {
+    role: savedUser ? savedUser[COL_USERS.ROLE] : payload.role,
+    is_active: isActiveStr
+  });
+
+  var responseData = {
+    user: mapUserRow_(savedUser),
+    message: 'Data pengguna pengurus berhasil disimpan.'
+  };
+  if (tempPassword !== null) {
+    responseData.temp_password = tempPassword;
+  }
+  return apiOk_(responseData);
 }
 
 function handleRegisterNewWilayah_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin']);
   if (!roleGuard.ok) return roleGuard;
 
-  var rawKode = payload.kode || payload.code || 'NEW';
+  var rawKode = (payload && (payload.kode || payload.code)) || 'NEW';
   var cleanCode = String(rawKode).toUpperCase().replace(/^(DPW[_-])/i, '').replace(/[^A-Z0-9]/g, '');
   var id = 'DPW_' + (cleanCode || 'NEW');
   var existing = dbFindOne('Sheet_Wilayah', { id: id });
   if (existing) {
-    return { ok: false, error: 'Kode wilayah ' + id + ' sudah terdaftar.' };
+    return apiErr_('VALIDATION', 'Kode wilayah ' + id + ' sudah terdaftar.');
   }
 
-  var nama = payload.nama || payload.name || ('DPW ' + cleanCode);
-  var kode = payload.kode || payload.code || ('DPW-' + cleanCode);
-  var slug = payload.slug || cleanCode.toLowerCase();
-  var alamat = payload.alamat || payload.address || (payload.city ? ('Sekretariat DPW APII, ' + payload.city) : '');
+  var nama = (payload && (payload.nama || payload.name)) || ('DPW ' + cleanCode);
+  var kode = (payload && (payload.kode || payload.code)) || ('DPW-' + cleanCode);
+  var slug = (payload && payload.slug) || cleanCode.toLowerCase();
+  var alamat = (payload && (payload.alamat || payload.address)) || (payload && payload.city ? ('Sekretariat DPW APII, ' + payload.city) : '');
 
   dbInsert('Sheet_Wilayah', [
     id,
@@ -3961,8 +4775,12 @@ function handleRegisterNewWilayah_(session, payload) {
     'TRUE'
   ]);
 
+  var saved = dbFindOne('Sheet_Wilayah', { id: id });
   logAudit(session.userId, 'DPP_PUSAT', 'REGISTER_TENANT_WILAYAH', 'Wilayah', id, { nama: nama, slug: slug });
-  return { ok: true, wilayahId: id, slug: slug, message: 'DPW baru berhasil didaftarkan ke jaringan multi-tenant nasional.' };
+  return apiOk_({
+    wilayah: mapWilayahRow_(saved),
+    message: 'DPW baru berhasil didaftarkan ke jaringan multi-tenant nasional.'
+  });
 }
 
 function handleAddNewTenantWilayah_(session, payload) {
@@ -3971,7 +4789,7 @@ function handleAddNewTenantWilayah_(session, payload) {
 
 function handleGetAuditLogs_(session, payload) {
   if (['superadmin', 'pengawas', 'pembina'].indexOf(session.role) === -1) {
-    return { ok: false, error: 'Hanya Dewan Pengawas, Pembina, atau Superadmin yang berwenang meninjau log audit.' };
+    return apiErr_('FORBIDDEN_ROLE', 'Hanya Dewan Pengawas, Pembina, atau Superadmin yang berwenang meninjau log audit.');
   }
 
   var targetWilayah = resolveAuthorizedWilayah_(session, payload && payload.wilayah_id);
@@ -3982,54 +4800,52 @@ function handleGetAuditLogs_(session, payload) {
     return {
       id: r[COL_AUDIT_LOGS.ID],
       timestamp: r[COL_AUDIT_LOGS.TIMESTAMP],
-      userId: r[COL_AUDIT_LOGS.USER_ID],
-      wilayahId: r[COL_AUDIT_LOGS.WILAYAH_ID],
+      user_id: r[COL_AUDIT_LOGS.USER_ID],
+      wilayah_id: r[COL_AUDIT_LOGS.WILAYAH_ID],
       action: r[COL_AUDIT_LOGS.ACTION],
       entity: r[COL_AUDIT_LOGS.ENTITY],
-      recordId: r[COL_AUDIT_LOGS.RECORD_ID],
-      entityId: r[COL_AUDIT_LOGS.RECORD_ID],
-      details: r[COL_AUDIT_LOGS.DETAILS_JSON],
-      ipAddress: r[COL_AUDIT_LOGS.IP_ADDRESS]
+      record_id: r[COL_AUDIT_LOGS.RECORD_ID],
+      details_json: r[COL_AUDIT_LOGS.DETAILS_JSON],
+      ip_address: r[COL_AUDIT_LOGS.IP_ADDRESS]
     };
   });
 
-  return { ok: true, list: list };
+  return apiOk_({ list: list });
 }
 
 function handleGetSettings_(session) {
   var rows = dbFind('Sheet_Settings', null, 500);
   var settings = {};
   for (var i = 0; i < rows.length; i++) {
-    settings[rows[i][0]] = rows[i][1];
+    settings[rows[i][COL_SETTINGS.KEY]] = rows[i][COL_SETTINGS.VALUE];
   }
-  return { ok: true, settings: settings };
+  return apiOk_({ settings: settings });
 }
 
 function handleGetSettingsAudit_(session, payload) {
   if (['superadmin', 'pengawas', 'pembina', 'ketua'].indexOf(session.role) === -1) {
-    return { ok: false, error: 'Anda tidak memiliki izin melihat riwayat perubahan pengaturan sistem.' };
+    return apiErr_('FORBIDDEN_ROLE', 'Anda tidak memiliki izin melihat riwayat perubahan pengaturan sistem.');
   }
   var rows = dbFind('Sheet_Settings_Audit', null, 200);
   var list = rows.map(function(r) {
     return {
       id: r[COL_SETTINGS_AUDIT.ID],
       key: r[COL_SETTINGS_AUDIT.KEY],
-      oldValue: r[COL_SETTINGS_AUDIT.OLD_VALUE],
-      newValue: r[COL_SETTINGS_AUDIT.NEW_VALUE],
-      changedBy: r[COL_SETTINGS_AUDIT.CHANGED_BY],
+      old_value: r[COL_SETTINGS_AUDIT.OLD_VALUE],
+      new_value: r[COL_SETTINGS_AUDIT.NEW_VALUE],
+      changed_by: r[COL_SETTINGS_AUDIT.CHANGED_BY],
       timestamp: r[COL_SETTINGS_AUDIT.TIMESTAMP]
     };
   });
-  return { ok: true, list: list };
+  return apiOk_({ list: list });
 }
 
 function handleSaveSettings_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin']);
   if (!roleGuard.ok) return roleGuard;
 
-  var newSettings = payload.settings || {};
-  var now = new Date();
-  var nowStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+  var newSettings = (payload && payload.settings) || {};
+  var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
   var existingRows = dbFind('Sheet_Settings', null, 500);
   var existingMap = {};
   for (var i = 0; i < existingRows.length; i++) {
@@ -4041,7 +4857,6 @@ function handleSaveSettings_(session, payload) {
     var oldVal = String(existingMap[key] || '');
     var newVal = String(newSettings[key] || '');
     if (oldVal !== newVal) {
-      // Record Diff in Sheet_Settings_Audit
       var auditId = 'SET-AUD-' + Math.floor(1000 + Math.random() * 9000);
       dbInsert('Sheet_Settings_Audit', [
         auditId,
@@ -4052,7 +4867,6 @@ function handleSaveSettings_(session, payload) {
         nowStr
       ]);
 
-      // Upsert Sheet_Settings
       var existingRow = dbFindOne('Sheet_Settings', { key: key });
       if (existingRow) {
         dbUpdate('Sheet_Settings', { key: key }, {
@@ -4064,22 +4878,27 @@ function handleSaveSettings_(session, payload) {
         dbInsert('Sheet_Settings', [
           key,
           newVal,
-          payload.wilayah_id || 'DPP_PUSAT',
+          (payload && payload.wilayah_id) || 'DPP_PUSAT',
           session.userId,
           nowStr
         ]);
       }
+      existingMap[key] = newVal;
       changedKeys.push(key);
     }
   }
 
-  logAudit(session.userId, 'DPP_PUSAT', 'UPDATE_SETTINGS', 'Settings', 'MASTER_SETTINGS', { changedKeys: changedKeys });
-  return { ok: true, message: 'Master Pengaturan Yayasan berhasil disinkronkan.', changedCount: changedKeys.length };
+  logAudit(session.userId, 'DPP_PUSAT', 'UPDATE_SETTINGS', 'Settings', 'MASTER_SETTINGS', { changed_keys: changedKeys });
+  return apiOk_({
+    settings: existingMap,
+    changed_count: changedKeys.length,
+    message: 'Master Pengaturan Yayasan berhasil disinkronkan.'
+  });
 }
 
 function handleGetActiveSessions_(session) {
   if (['superadmin', 'ketua', 'sekretaris'].indexOf(session.role) === -1) {
-    return { ok: false, error: 'Hanya Ketua, Sekretaris, atau Superadmin yang berwenang memantau sesi login multi-device.' };
+    return apiErr_('FORBIDDEN_ROLE', 'Hanya Ketua, Sekretaris, atau Superadmin yang berwenang memantau sesi login multi-device.');
   }
 
   var userLookup = {};
@@ -4096,44 +4915,46 @@ function handleGetActiveSessions_(session) {
     var divisi = r[COL_SESSIONS.DIVISI] || (uRow ? (uRow[COL_USERS.DIVISI] || '') : '');
     return {
       token: r[COL_SESSIONS.TOKEN],
-      userId: r[COL_SESSIONS.USER_ID],
+      user_id: r[COL_SESSIONS.USER_ID],
       username: r[COL_SESSIONS.USERNAME],
-      fullName: fullName,
+      full_name: fullName,
       role: r[COL_SESSIONS.ROLE],
-      tenantId: r[COL_SESSIONS.WILAYAH_ID],
+      wilayah_id: r[COL_SESSIONS.WILAYAH_ID],
       divisi: divisi,
       device: r[COL_SESSIONS.DEVICE] || 'Web Portal Browser',
-      ipAddress: r[COL_SESSIONS.IP_ADDRESS] || '-',
-      loginAt: r[COL_SESSIONS.LOGIN_AT] || '-',
-      expiresAt: r[COL_SESSIONS.EXPIRES_AT]
+      ip_address: r[COL_SESSIONS.IP_ADDRESS] || '-',
+      login_at: r[COL_SESSIONS.LOGIN_AT] || '-',
+      expires_at: r[COL_SESSIONS.EXPIRES_AT]
     };
   });
 
-  return { ok: true, sessions: sessions };
+  return apiOk_({ sessions: sessions });
 }
 
 function handleRevokeSession_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin']);
   if (!roleGuard.ok) return roleGuard;
 
-  var token = payload.token;
+  var token = payload && payload.token;
   if (!token) {
-    return { ok: false, error: 'Token sesi wajib disertakan.' };
+    return apiErr_('VALIDATION', 'Token sesi wajib disertakan.');
   }
 
   var deleted = dbDelete('Sheet_Sessions', COL_SESSIONS.TOKEN, token);
-  logAudit(session.userId, 'DPP_PUSAT', 'REVOKE_SESSION', 'Session', token, { revokedBy: session.userId });
-  return { ok: deleted, message: deleted ? 'Izin sesi perangkat berhasil dicabut.' : 'Token sesi tidak ditemukan.' };
+  if (!deleted) {
+    return apiErr_('NOT_FOUND', 'Token sesi tidak ditemukan.');
+  }
+  logAudit(session.userId, 'DPP_PUSAT', 'REVOKE_SESSION', 'Session', token, { revoked_by: session.userId });
+  return apiOk_({ revoked: true, token: token, message: 'Izin sesi perangkat berhasil dicabut.' });
 }
 
 function handleGetDeadlockQueue_(session, payload) {
   if (session.role !== 'superadmin') {
-    return { ok: false, error: 'Hanya Superadmin Nasional yang berwenang melihat antrean Deadlock Breaker.' };
+    return apiErr_('FORBIDDEN_ROLE', 'Hanya Superadmin Nasional yang berwenang melihat antrean Deadlock Breaker.');
   }
 
   var queue = [];
 
-  // 1. Surat Keluar tertahan
   var suratRows = dbFind('Sheet_Surat', null, 200);
   for (var i = 0; i < suratRows.length; i++) {
     var sr = suratRows[i];
@@ -4141,15 +4962,14 @@ function handleGetDeadlockQueue_(session, payload) {
       queue.push({
         type: 'surat',
         id: sr[COL_SURAT_KELUAR.ID],
-        wilayahId: sr[COL_SURAT_KELUAR.WILAYAH_ID],
+        wilayah_id: sr[COL_SURAT_KELUAR.WILAYAH_ID],
         title: sr[COL_SURAT_KELUAR.PERIHAL],
         status: sr[COL_SURAT_KELUAR.STATUS],
-        createdAt: sr[COL_SURAT_KELUAR.CREATED_AT]
+        created_at: sr[COL_SURAT_KELUAR.CREATED_AT]
       });
     }
   }
 
-  // 2. Kas Keluar tertahan (termasuk VERIFIKASI_BENDAHARA, VERIFIED_BENDAHARA, VERIFIKASI_KETUM)
   var kasRows = dbFind('Sheet_Keuangan', null, 200);
   for (var k = 0; k < kasRows.length; k++) {
     var kr = kasRows[k];
@@ -4158,15 +4978,14 @@ function handleGetDeadlockQueue_(session, payload) {
       queue.push({
         type: 'kas',
         id: kr[COL_KEUANGAN.ID],
-        wilayahId: kr[COL_KEUANGAN.WILAYAH_ID],
+        wilayah_id: kr[COL_KEUANGAN.WILAYAH_ID],
         title: kr[COL_KEUANGAN.KETERANGAN] + ' (' + formatRupiah(kr[COL_KEUANGAN.NOMINAL]) + ')',
         status: ks,
-        createdAt: kr[COL_KEUANGAN.CREATED_AT]
+        created_at: kr[COL_KEUANGAN.CREATED_AT]
       });
     }
   }
 
-  // 3. Disposisi / Surat Masuk tertahan
   var smRows = dbFind('Sheet_Surat_Masuk', null, 200);
   for (var m = 0; m < smRows.length; m++) {
     var sm = smRows[m];
@@ -4174,15 +4993,14 @@ function handleGetDeadlockQueue_(session, payload) {
       queue.push({
         type: 'disposisi',
         id: sm[COL_SURAT_MASUK.ID],
-        wilayahId: sm[COL_SURAT_MASUK.WILAYAH_ID],
+        wilayah_id: sm[COL_SURAT_MASUK.WILAYAH_ID],
         title: sm[COL_SURAT_MASUK.NO_AGENDA] + ' - ' + sm[COL_SURAT_MASUK.PERIHAL],
         status: sm[COL_SURAT_MASUK.STATUS_DISPOSISI],
-        createdAt: sm[COL_SURAT_MASUK.CREATED_AT]
+        created_at: sm[COL_SURAT_MASUK.CREATED_AT]
       });
     }
   }
 
-  // 4. Pendaftar KTA tertahan
   var penRows = dbFind('Sheet_Pendaftar', null, 200);
   for (var p = 0; p < penRows.length; p++) {
     var pr = penRows[p];
@@ -4190,28 +5008,31 @@ function handleGetDeadlockQueue_(session, payload) {
       queue.push({
         type: 'kta',
         id: pr[COL_PENDAFTAR.ID],
-        wilayahId: pr[COL_PENDAFTAR.WILAYAH_ID],
+        wilayah_id: pr[COL_PENDAFTAR.WILAYAH_ID],
         title: 'Calon Anggota: ' + pr[COL_PENDAFTAR.NAMA],
         status: pr[COL_PENDAFTAR.STATUS],
-        createdAt: ''
+        created_at: ''
       });
     }
   }
 
-  return { ok: true, queue: queue };
+  return apiOk_({ queue: queue });
 }
 
 function handleExecuteDeadlockBreaker_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin']);
   if (!roleGuard.ok) return roleGuard;
 
-  var docType = payload.doc_type;
-  var docId = payload.doc_id;
-  var reason = payload.reason;
-  var docRef = payload.doc_ref || 'SK-DPP/PLENO-DARURAT/XI/2026';
+  var docType = payload && (payload.doc_type || payload.docType);
+  var docId = payload && (payload.doc_id || payload.docId);
+  var reason = payload && payload.reason;
+  var docRef = (payload && (payload.doc_ref || payload.docRef)) || 'SK-DPP/PLENO-DARURAT/XI/2026';
 
-  if (!reason || reason.length < 15) {
-    return { ok: false, error: 'Alasan kedaruratan wajib minimal 15 karakter.' };
+  if (!docType || !docId) {
+    return apiErr_('VALIDATION', 'Tipe dokumen dan ID dokumen wajib diisi.');
+  }
+  if (!reason || String(reason).length < 15) {
+    return apiErr_('VALIDATION', 'Alasan kedaruratan wajib minimal 15 karakter.');
   }
 
   return withScriptLock_(function() {
@@ -4245,7 +5066,7 @@ function handleExecuteDeadlockBreaker_(session, payload) {
           signed_by: signer,
           hash_sha256: hashSha
         });
-        resolvedItem = { id: docId, type: 'Surat Keluar', nomorSurat: nomorResmi };
+        resolvedItem = { id: docId, type: 'Surat Keluar', nomor_surat: nomorResmi };
       }
     } else if (docType === 'kas') {
       var kas = dbFindOne('Sheet_Keuangan', { id: docId });
@@ -4266,7 +5087,7 @@ function handleExecuteDeadlockBreaker_(session, payload) {
           approved_ketua_by: session.userId + ' [SUPERADMIN DEADLOCK OVERRIDE]',
           no_kwitansi: noKwitansi
         });
-        resolvedItem = { id: docId, type: 'Kas Keluar', noVoucher: noVoucher };
+        resolvedItem = { id: docId, type: 'Kas Keluar', no_voucher: noVoucher };
       }
     } else if (docType === 'disposisi') {
       var disp = dbFindOne('Sheet_Disposisi', { id: docId });
@@ -4304,7 +5125,7 @@ function handleExecuteDeadlockBreaker_(session, payload) {
         dbUpdate('Sheet_Surat_Masuk', { id: smId }, {
           status_disposisi: 'SUDAH_DIDISPOSISIKAN'
         });
-        resolvedItem = { id: docId, suratMasukId: smId, type: 'Disposisi' };
+        resolvedItem = { id: docId, surat_masuk_id: smId, type: 'Disposisi' };
       }
     } else if (docType === 'kta') {
       var pendaftar = dbFindOne('Sheet_Pendaftar', { id: docId });
@@ -4315,23 +5136,21 @@ function handleExecuteDeadlockBreaker_(session, payload) {
     }
 
     if (!resolvedItem) {
-      return { ok: false, error: 'Dokumen target tidak ditemukan di sistem.' };
+      return apiErr_('NOT_FOUND', 'Dokumen target tidak ditemukan di sistem.');
     }
 
     logAudit(session.userId, 'DPP_PUSAT', 'SUPERADMIN_OVERRIDE', docType.toUpperCase(), docId, {
       reason: reason,
-      risalahRef: docRef,
-      resolvedItem: resolvedItem
+      risalah_ref: docRef,
+      resolved_item: resolvedItem
     });
 
-    return {
-      ok: true,
-      message: 'Deadlock Breaker Berhasil: Pengesahan darurat telah dieksekusi dan dicatat di WORM Audit Trail.',
-      resolvedItem: resolvedItem
-    };
+    return apiOk_({
+      resolved_item: resolvedItem,
+      message: 'Deadlock Breaker Berhasil: Pengesahan darurat telah dieksekusi dan dicatat di WORM Audit Trail.'
+    });
   }, 10000);
 }
-
 
 
 // ============================================================================
@@ -4339,103 +5158,114 @@ function handleExecuteDeadlockBreaker_(session, payload) {
 // ============================================================================
 
 /**
- * SIAP APII v3.0.0 Enterprise - Code.gs
- * Central HTTP Gateway (doGet & doPost) dengan CORS Handler & Action Router Aman
- * 
+ * SIAP APII v3.2.0 Enterprise - Code.gs
+ * Central HTTP Gateway (doGet & doPost) dengan Envelope Baku, Forced Password Gate & Action Router Aman
+ *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
  */
 
-/**
- * Helper Respon JSON Berstandar APII dengan Header CORS Lengkap
- */
 function createJsonResponse_(dataObj) {
   var output = ContentService.createTextOutput(JSON.stringify(dataObj));
   output.setMimeType(ContentService.MimeType.JSON);
   return output;
 }
 
-/**
- * Penangan Permintaan HTTP GET (doGet)
- * Digunakan untuk: Health Check, Info Organisasi, Verifikasi Dokumen Publik (QR Scan), dan Data Publik (Warta/Agenda)
- */
 function doGet(e) {
   try {
     var params = e && e.parameter ? e.parameter : {};
     var action = params.action || 'ping';
 
-    // 1. Health check & Informasi Sistem
     if (action === 'ping') {
-      return createJsonResponse_({
-        ok: true,
-        system: 'SIAP APII v3.0.0 Enterprise',
+      return createJsonResponse_(apiOk_({
+        system: 'SIAP APII v3.2.0 Enterprise',
         organisasi: 'Yayasan Apologet Islam Indonesia (APII)',
         legalitas: 'AHU-0014970.AH.01.04.Tahun 2023',
         status: 'ONLINE',
         timestamp: Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss')
-      });
+      }));
     }
 
-    // 2. Verifikasi Dokumen Publik (QR Code Surat / KTA / Piagam Syahadat / Kwitansi)
     if (action === 'verifyPublic' || action === 'verifyDocument') {
       var token = params.token || params.hash || params.id || '';
       return createJsonResponse_(handleVerifyPublicDoc_(token, params.hash || ''));
     }
 
-    // 3. Pengambilan Konten Publik (Warta Maklumat & Agenda Dakwah)
     if (action === 'getPublicContent') {
       var wilayahSlug = params.wilayah || 'pusat';
       return createJsonResponse_(handleGetPublicContent_(wilayahSlug));
     }
 
-    // 4. Pengambilan Master Tenant Wilayah (Daftar DPW Aktif)
+    if (action === 'getPublicCauses') {
+      return createJsonResponse_(handleGetPublicCauses_(params.wilayah || ''));
+    }
+
+    if (action === 'getPublicAgenda') {
+      return createJsonResponse_(handleGetPublicAgenda_(params.wilayah || 'pusat'));
+    }
+
+    if (action === 'getKasTransparency') {
+      return createJsonResponse_(handleGetKasTransparency_(params.wilayah || ''));
+    }
+
     if (action === 'getWilayahList') {
       return createJsonResponse_(handleGetWilayahList_());
     }
 
-    // 5. Cek Tiket Konsultasi Aqidah Rahasia
     if (action === 'checkConsultation') {
       var ticketNo = params.ticket || '';
       var secretToken = params.token || '';
       return createJsonResponse_(handleCheckConsultation_(ticketNo, secretToken));
     }
 
-    // Rute default
-    return createJsonResponse_({ ok: false, error: 'Aksi GET "' + action + '" tidak dikenali.' });
+    return createJsonResponse_(apiErr_('NOT_FOUND', 'Aksi GET "' + action + '" tidak dikenali.'));
   } catch (err) {
     Logger.log('doGet Error: ' + err.message);
-    return createJsonResponse_({ ok: false, error: err.message });
+    return createJsonResponse_(apiErr_('VALIDATION', err.message));
   }
 }
 
 var READ_ONLY_POST_ACTIONS_ = [
   'logout',
+  'changePassword',
+  'getBootstrap',
   'getDashboardStats',
   'getSuratList',
   'getSuratMasukList',
+  'getDisposisiList',
   'getKeuanganList',
+  'getKasBalances',
   'getDivisiPrograms',
   'getPendaftarList',
+  'getKtaList',
+  'getAttendanceList',
   'getAdvokasiList',
+  'getTabayyunList',
   'getMuallafList',
   'getAssetsList',
+  'getMeetingsList',
+  'getCausesList',
+  'getPublicContentList',
   'searchKnowledgeBase',
   'getConsultationsList',
   'getAuditLogs',
   'getSettings',
   'getSettingsAudit',
-  'listDriveFiles'
+  'listDriveFiles',
+  'getDriveFile'
 ];
 
-/**
- * Penangan Permintaan HTTP POST (doPost)
- * Gerbang Utama Transaksi Frontend ke Backend (Auth, Persuratan, Keuangan, Disposisi, KTA, dll.)
- */
+var PASSWORD_CHANGE_EXEMPT_ACTIONS_ = [
+  'changePassword',
+  'logout',
+  'getBootstrap'
+];
+
 function doPost(e) {
   try {
     var rawPost = e && e.postData ? e.postData.contents : '';
     if (!rawPost) {
-      return createJsonResponse_({ ok: false, error: 'Payload POST kosong.' });
+      return createJsonResponse_(apiErr_('VALIDATION', 'Payload POST kosong.'));
     }
 
     var request = JSON.parse(rawPost);
@@ -4443,7 +5273,7 @@ function doPost(e) {
     var token = request.token || '';
     var payload = request.payload || {};
 
-    // 1. Aksi Publik Tanpa Token Sesi (Pendaftaran, Verifikasi, Konsultasi, Pelaporan Advokasi)
+    // 1. Aksi Publik Tanpa Token Sesi
     if (action === 'login') {
       return createJsonResponse_(handleLogin_(payload.username, payload.password, payload.wilayah_id, payload.meta));
     }
@@ -4463,10 +5293,15 @@ function doPost(e) {
       return createJsonResponse_(handleRecordVisitor_(payload));
     }
 
-    // 2. Validasi Token Sesi untuk Seluruh Aksi Private Pengurus
+    // 2. Validasi Token Sesi untuk Seluruh Aksi Privat Pengurus
     var session = validateSession_(token);
     if (!session.valid) {
-      return createJsonResponse_({ ok: false, code: 'AUTH_EXPIRED', error: session.error || 'Sesi pengurus telah kedaluwarsa. Silakan login kembali.' });
+      return createJsonResponse_(apiErr_('AUTH_EXPIRED', session.error || 'Sesi pengurus telah kedaluwarsa. Silakan login kembali.'));
+    }
+
+    // 2a. Gate Wajib Ganti Kata Sandi Sementara (Decision 4)
+    if (session.mustChangePassword && PASSWORD_CHANGE_EXEMPT_ACTIONS_.indexOf(action) === -1) {
+      return createJsonResponse_(apiErr_('PASSWORD_CHANGE_REQUIRED', 'Kata sandi sementara wajib diganti terlebih dahulu sebelum mengakses fitur portal.'));
     }
 
     var currentUserId = session.userId;
@@ -4474,22 +5309,20 @@ function doPost(e) {
 
     // 2b. Guard Global: Peran Read-Only (pembina & pengawas) DILARANG melakukan mutasi apapun
     if (isReadOnlyRole_(currentRole) && READ_ONLY_POST_ACTIONS_.indexOf(action) === -1) {
-      return createJsonResponse_({
-        ok: false,
-        code: 'READ_ONLY_ROLE',
-        error: 'Akses Ditolak: Peran "' + currentRole + '" bersifat Read-Only dan tidak diizinkan melakukan mutasi (' + action + ').'
-      });
+      return createJsonResponse_(apiErr_('READ_ONLY_ROLE', 'Akses Ditolak: Peran "' + currentRole + '" bersifat Read-Only dan tidak diizinkan melakukan mutasi (' + action + ').'));
     }
 
     // 3. Router Berdasarkan Modul Kerja
     switch (action) {
-      // Sesi & Profil Pengurus
+      // Sesi, Bootstrap & Profil Pengurus
+      case 'getBootstrap':
+        return createJsonResponse_(handleGetBootstrap_(session));
       case 'logout':
         return createJsonResponse_(handleLogout_(token));
       case 'changePassword':
-        return createJsonResponse_(handleChangePassword_(currentUserId, payload.old_password, payload.new_password));
+        return createJsonResponse_(handleChangePassword_(currentUserId, payload.old_password, payload.new_password, token));
       case 'getDashboardStats':
-        return createJsonResponse_(handleGetDashboardStats_(session, payload.target_wilayah));
+        return createJsonResponse_(handleGetDashboardStats_(session, payload.target_wilayah || payload.wilayah_id));
 
       // Modul 2: Persuratan Keluar & Naskah Dinas
       case 'getSuratList':
@@ -4506,6 +5339,8 @@ function doPost(e) {
       // Modul 3: Agenda Surat Masuk & Lembar Disposisi Multi-Divisi
       case 'getSuratMasukList':
         return createJsonResponse_(handleGetSuratMasukList_(session, payload));
+      case 'getDisposisiList':
+        return createJsonResponse_(handleGetDisposisiList_(session, payload));
       case 'saveSuratMasuk':
         return createJsonResponse_(handleSaveSuratMasuk_(session, payload));
       case 'saveDisposisi':
@@ -4516,6 +5351,8 @@ function doPost(e) {
       // Modul 4: Keuangan Kas Syar'i (4 Kantong & Dual-Approval)
       case 'getKeuanganList':
         return createJsonResponse_(handleGetKeuanganList_(session, payload));
+      case 'getKasBalances':
+        return createJsonResponse_(handleGetKasBalances_(session, payload));
       case 'saveKasMasuk':
         return createJsonResponse_(handleSaveKasMasuk_(session, payload));
       case 'ajukanKasKeluar':
@@ -4542,16 +5379,20 @@ function doPost(e) {
       // Modul 6: Keanggotaan Nasional & KTA Digital CR80
       case 'getPendaftarList':
         return createJsonResponse_(handleGetPendaftarList_(session, payload));
+      case 'getKtaList':
+        return createJsonResponse_(handleGetKtaList_(session, payload));
       case 'verifyPendaftarSekretaris':
         return createJsonResponse_(handleVerifyPendaftarSekretaris_(session, payload));
       case 'approveAnggotaKetua':
         return createJsonResponse_(handleApproveAnggotaKetua_(session, payload));
 
-      // Modul 7 s/d 9: Rangkaian Inovasi Dakwah & CMS
+      // Modul 7 s/d 9: Rangkaian Inovasi Dakwah, Crowdfunding & CMS
       case 'getAdvokasiList':
         return createJsonResponse_(handleGetAdvokasiList_(session, payload));
       case 'updateAdvokasiStatus':
         return createJsonResponse_(handleUpdateAdvokasiStatus_(session, payload));
+      case 'getTabayyunList':
+        return createJsonResponse_(handleGetTabayyunList_(session, payload));
       case 'saveTabayyun':
         return createJsonResponse_(handleSaveTabayyun_(session, payload));
       case 'getMuallafList':
@@ -4560,6 +5401,8 @@ function doPost(e) {
         return createJsonResponse_(handleSaveMuallaf_(session, payload));
       case 'updateMuallafProgress':
         return createJsonResponse_(handleUpdateMuallafProgress_(session, payload));
+      case 'getAttendanceList':
+        return createJsonResponse_(handleGetAttendanceList_(session, payload));
       case 'recordEventAttendance':
         return createJsonResponse_(handleRecordEventAttendance_(session, payload));
       case 'getAssetsList':
@@ -4572,8 +5415,14 @@ function doPost(e) {
         return createJsonResponse_(handleGetConsultationsList_(session, payload));
       case 'answerConsultation':
         return createJsonResponse_(handleAnswerConsultation_(session, payload));
+      case 'getMeetingsList':
+        return createJsonResponse_(handleGetMeetingsList_(session, payload));
       case 'saveMeetingPlenary':
         return createJsonResponse_(handleSaveMeetingPlenary_(session, payload));
+      case 'getCausesList':
+        return createJsonResponse_(handleGetCausesList_(session, payload));
+      case 'getPublicContentList':
+        return createJsonResponse_(handleGetPublicContentList_(session, payload));
       case 'savePublicContent':
         return createJsonResponse_(handleSavePublicContent_(session, payload));
 
@@ -4582,6 +5431,8 @@ function doPost(e) {
         return createJsonResponse_(handleListDriveFiles_(session, payload));
       case 'uploadDriveFile':
         return createJsonResponse_(handleUploadDriveFile_(session, payload));
+      case 'getDriveFile':
+        return createJsonResponse_(handleGetDriveFile_(session, payload));
       case 'getUsersList':
         return createJsonResponse_(handleGetUsersList_(session));
       case 'saveUser':
@@ -4609,12 +5460,11 @@ function doPost(e) {
         return createJsonResponse_(handleExecuteDeadlockBreaker_(session, payload));
 
       default:
-        return createJsonResponse_({ ok: false, error: 'Aksi POST "' + action + '" tidak dikenali di sistem.' });
+        return createJsonResponse_(apiErr_('NOT_FOUND', 'Aksi POST "' + action + '" tidak dikenali di sistem.'));
     }
   } catch (err) {
     Logger.log('doPost Error: ' + err.message);
-    return createJsonResponse_({ ok: false, error: 'Terjadi kesalahan sistem: ' + err.message });
+    return createJsonResponse_(apiErr_('VALIDATION', 'Terjadi kesalahan sistem: ' + err.message));
   }
 }
-
 

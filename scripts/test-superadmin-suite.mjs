@@ -9,10 +9,35 @@ import crypto from 'crypto';
 
 console.log('=== TEST SUITE: SIAP APII v3.1 ENTERPRISE, GAS VM, FRONTEND VM & ANTISLOP ===\n');
 
-// 1. Test Portal State & Auth in simulated Node environment
+// 1. Test Portal State & Auth in simulated Node environment (Demo Mode for offline unit suite)
 const configCode = fs.readFileSync('portal/config.js', 'utf8');
 const stateCode = fs.readFileSync('portal/state.js', 'utf8');
+const repoCode = fs.readFileSync('portal/repo.js', 'utf8');
+const adaptersCode = fs.readFileSync('portal/adapters.js', 'utf8');
+const demoCoreCode = fs.readFileSync('portal/demo/core.js', 'utf8');
+const demoAccountsCode = fs.readFileSync('portal/demo/accounts.js', 'utf8');
 const authCode = fs.readFileSync('portal/auth.js', 'utf8');
+
+const PORTAL_WORKSPACE_FILES = [
+  'portal/workspaces/dashboard.js',
+  'portal/workspaces/surat.js',
+  'portal/workspaces/disposisi.js',
+  'portal/workspaces/kas.js',
+  'portal/workspaces/proker.js',
+  'portal/workspaces/keanggotaan.js',
+  'portal/workspaces/advokasi.js',
+  'portal/workspaces/muallaf.js',
+  'portal/workspaces/maktabah.js',
+  'portal/workspaces/sistem.js'
+];
+const PORTAL_SPLIT_FILES = [
+  'portal/app.js',
+  'portal/lib/a4.js',
+  ...PORTAL_WORKSPACE_FILES
+];
+function readPortalSplitSources() {
+  return PORTAL_SPLIT_FILES.map(f => fs.readFileSync(f, 'utf8')).join('\n');
+}
 
 // Mock localStorage & window
 const mockLocalStorage = {
@@ -23,20 +48,53 @@ const mockLocalStorage = {
   clear() { this.store = {}; }
 };
 
+const mockSessionStorage = {
+  store: {},
+  getItem(k) { return Object.prototype.hasOwnProperty.call(this.store, k) ? this.store[k] : null; },
+  setItem(k, v) { this.store[k] = String(v); },
+  removeItem(k) { delete this.store[k]; },
+  clear() { this.store = {}; }
+};
+
 const window = {
-  localStorage: mockLocalStorage
+  localStorage: mockLocalStorage,
+  sessionStorage: mockSessionStorage,
+  location: { hostname: 'siapii.sigitadi.id', href: 'https://siapii.sigitadi.id/portal/', search: '', hash: '' }
 };
 global.window = window;
 global.localStorage = mockLocalStorage;
+global.sessionStorage = mockSessionStorage;
 
 function evaluatePortalCore(winObj, storageObj) {
-  const cfg = new Function('window', configCode + '; return CONFIG;')(winObj);
-  winObj.CONFIG = cfg;
-  const st = new Function('window', 'localStorage', 'CONFIG', stateCode + '; return State;')(winObj, storageObj, cfg);
+  if (!winObj.location) {
+    winObj.location = { hostname: 'siapii.sigitadi.id', href: 'https://siapii.sigitadi.id/portal/', search: '', hash: '' };
+  }
+  if (!winObj.sessionStorage) {
+    winObj.sessionStorage = mockSessionStorage;
+  }
+  const cfgRes = new Function('window', 'localStorage', 'sessionStorage', configCode + '; return { CONFIG, Config, ApiClient };')(winObj, storageObj, winObj.sessionStorage);
+  winObj.CONFIG = cfgRes.CONFIG;
+  winObj.Config = cfgRes.Config;
+  winObj.ApiClient = cfgRes.ApiClient;
+
+  const ad = new Function('window', adaptersCode + '; return Adapters;')(winObj);
+  winObj.Adapters = ad;
+
+  const st = new Function('window', 'localStorage', 'CONFIG', 'Config', stateCode + '; return State;')(winObj, storageObj, cfgRes.CONFIG, cfgRes.Config);
   winObj.State = st;
-  const au = new Function('window', 'localStorage', 'State', 'CONFIG', authCode + '; return Auth;')(winObj, storageObj, st, cfg);
+
+  const dbCore = new Function('window', 'CONFIG', 'Config', 'State', demoCoreCode + '; return DemoBackend;')(winObj, cfgRes.CONFIG, cfgRes.Config, st);
+  winObj.DemoBackend = dbCore;
+
+  const rp = new Function('window', 'CONFIG', 'Config', 'ApiClient', 'DemoBackend', 'State', 'Adapters', repoCode + '; return Repo;')(winObj, cfgRes.CONFIG, cfgRes.Config, cfgRes.ApiClient, dbCore, st, ad);
+  winObj.Repo = rp;
+
+  const da = new Function('window', 'localStorage', 'CONFIG', 'Config', 'State', 'DemoBackend', 'Adapters', demoAccountsCode + '; return DemoAccounts;')(winObj, storageObj, cfgRes.CONFIG, cfgRes.Config, st, dbCore, ad);
+  winObj.DemoAccounts = da;
+
+  const au = new Function('window', 'localStorage', 'State', 'CONFIG', 'Config', 'Repo', 'Adapters', 'DemoAccounts', 'ApiClient', authCode + '; return Auth;')(winObj, storageObj, st, cfgRes.CONFIG, cfgRes.Config, rp, ad, da, cfgRes.ApiClient);
   winObj.Auth = au;
-  return { CONFIG: cfg, State: st, Auth: au };
+  return { CONFIG: cfgRes.CONFIG, Config: cfgRes.Config, State: st, Repo: rp, Adapters: ad, DemoBackend: dbCore, DemoAccounts: da, Auth: au };
 }
 
 let core = evaluatePortalCore(window, mockLocalStorage);
@@ -44,21 +102,32 @@ let CONFIG = core.CONFIG;
 let State = core.State;
 let Auth = core.Auth;
 global.CONFIG = CONFIG;
+global.Config = core.Config;
 global.State = State;
+global.Repo = core.Repo;
+global.Adapters = core.Adapters;
+global.DemoBackend = core.DemoBackend;
+global.DemoAccounts = core.DemoAccounts;
 global.Auth = Auth;
 
 function resetState(options = {}) {
   mockLocalStorage.clear();
+  mockSessionStorage.clear();
   Object.keys(window).forEach(k => {
-    if (k !== 'localStorage') delete window[k];
+    if (k !== 'localStorage' && k !== 'sessionStorage') delete window[k];
   });
-  if (options.location) window.location = options.location;
+  window.location = options.location || { hostname: 'siapii.sigitadi.id', href: 'https://siapii.sigitadi.id/portal/', search: '', hash: '' };
   core = evaluatePortalCore(window, mockLocalStorage);
   CONFIG = core.CONFIG;
   State = core.State;
   Auth = core.Auth;
   global.CONFIG = CONFIG;
+  global.Config = core.Config;
   global.State = State;
+  global.Repo = core.Repo;
+  global.Adapters = core.Adapters;
+  global.DemoBackend = core.DemoBackend;
+  global.DemoAccounts = core.DemoAccounts;
   global.Auth = Auth;
   if (options.skipInit !== true) {
     State.init();
@@ -258,7 +327,7 @@ assert.strictEqual(cadre.isPengurus, false, 'Cadre must have isPengurus === fals
 assert.strictEqual(cadre.role, 'kader_biasa', 'Cadre role must be kader_biasa');
 
 // Attempt login with credentials (uniform Demo123 password also blocked for non-pengurus)
-const loginRes = Auth.login('kader_ahmad', 'Demo123');
+const loginRes = await Auth.login('kader_ahmad', 'Demo123');
 assert.strictEqual(loginRes.ok, false, 'Cadre login must fail');
 assert.strictEqual(loginRes.isKaderNonPengurus, true, 'isKaderNonPengurus flag must be true');
 assert.ok(loginRes.error.includes('Akses Ditolak'), 'Error message must specify access denied');
@@ -273,7 +342,7 @@ window.App = {
   }
 };
 
-const switchRes = Auth.loginAsUser('kader_ahmad');
+const switchRes = await Auth.loginAsUser('kader_ahmad');
 assert.strictEqual(switchRes, null, 'loginAsUser must reject cadre and return null');
 assert.strictEqual(blockedModalTriggered, true, 'App.showKaderAccessDeniedModal must be triggered');
 console.log('[PASS] Non-pengurus cadres strictly blocked from Portal Pengurus and guided to Portal Publik');
@@ -301,14 +370,14 @@ console.log('\n--- TEST 10: Strict Segregation of Duties (SoD) & Role Workspace 
 const allWorkspaces = ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'muallaf', 'maktabah', 'sistem'];
 
 // 10.1 Superadmin Nasional: Akses mutlak ke seluruh 10 workspace
-Auth.loginAsUser('admin');
+await Auth.loginAsUser('admin');
 allWorkspaces.forEach(ws => {
   assert.strictEqual(Auth.canAccessWorkspace(ws), true, `Superadmin must have access to ${ws}`);
 });
 console.log('[PASS] Superadmin: Full access to all 10 workspaces verified');
 
 // 10.2 Ketua Umum DPP: Fokus 6 workspace otorisasi eksekutif (bebas dari operasional divisi/maktabah/sistem teknis)
-Auth.loginAsUser('ketua');
+await Auth.loginAsUser('ketua');
 ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan'].forEach(ws => {
   assert.strictEqual(Auth.canAccessWorkspace(ws), true, `Ketua must access executive workspace ${ws}`);
 });
@@ -318,7 +387,7 @@ Auth.loginAsUser('ketua');
 console.log('[PASS] Ketua: Simplified 6 executive approval workspaces allowed; advokasi/muallaf/maktabah/sistem blocked');
 
 // 10.3 Sekretaris Umum DPP: 5 workspace (SoD: Kas Syar\'i & Sistem terkunci)
-Auth.loginAsUser('sekretaris');
+await Auth.loginAsUser('sekretaris');
 assert.strictEqual(Auth.canAccessWorkspace('surat'), true, 'Sekretaris must access surat');
 assert.strictEqual(Auth.canAccessWorkspace('disposisi'), true, 'Sekretaris must access disposisi');
 assert.strictEqual(Auth.canAccessWorkspace('keanggotaan'), true, 'Sekretaris must access keanggotaan');
@@ -331,7 +400,7 @@ assert.strictEqual(Auth.canAccessWorkspace('sistem'), false, 'Sekretaris must NO
 console.log('[PASS] Sekretaris: Exactly 5 workspaces allowed; kas strictly blocked by SoD');
 
 // 10.4 Bendahara Umum DPP: 3 workspace (SoD: Persuratan, Disposisi & Keanggotaan terkunci)
-Auth.loginAsUser('bendahara');
+await Auth.loginAsUser('bendahara');
 assert.strictEqual(Auth.canAccessWorkspace('dashboard'), true, 'Bendahara must access dashboard');
 assert.strictEqual(Auth.canAccessWorkspace('kas'), true, 'Bendahara must access kas');
 assert.strictEqual(Auth.canAccessWorkspace('maktabah'), true, 'Bendahara must access maktabah');
@@ -344,19 +413,19 @@ console.log('[PASS] Bendahara: Exactly 3 workspaces allowed; persuratan/disposis
 
 // 10.5 Dynamic Divisional Access (ART Pasal 16):
 // Kadiv Hukum DPW Jabodetabek: Dapat advokasi, tidak dapat muallaf/kas/surat
-Auth.loginAsUser('kadiv_hukum_jabo');
+await Auth.loginAsUser('kadiv_hukum_jabo');
 assert.strictEqual(Auth.canAccessWorkspace('advokasi'), true, 'Kadiv Hukum must access advokasi');
 assert.strictEqual(Auth.canAccessWorkspace('muallaf'), false, 'Kadiv Hukum must NOT access muallaf');
 assert.strictEqual(Auth.canAccessWorkspace('kas'), false, 'Kadiv Hukum must NOT access kas');
 assert.strictEqual(Auth.canAccessWorkspace('surat'), false, 'Kadiv Hukum must NOT access surat');
 
 // Kadiv Dakwah DPP: Dapat muallaf, tidak dapat advokasi
-Auth.loginAsUser('kadiv_dakwah');
+await Auth.loginAsUser('kadiv_dakwah');
 assert.strictEqual(Auth.canAccessWorkspace('muallaf'), true, 'Kadiv Dakwah must access muallaf');
 assert.strictEqual(Auth.canAccessWorkspace('advokasi'), false, 'Kadiv Dakwah must NOT access advokasi');
 
 // Kadiv Humas DPP: Tidak dapat advokasi maupun muallaf
-Auth.loginAsUser('kadiv_humas');
+await Auth.loginAsUser('kadiv_humas');
 assert.strictEqual(Auth.canAccessWorkspace('advokasi'), false, 'Kadiv Humas must NOT access advokasi');
 assert.strictEqual(Auth.canAccessWorkspace('muallaf'), false, 'Kadiv Humas must NOT access muallaf');
 assert.strictEqual(Auth.canAccessWorkspace('proker'), true, 'Kadiv Humas must access proker');
@@ -386,7 +455,7 @@ function simulateSidebarNav(user) {
 }
 
 // Bendahara: 3 Visible, 7 Hidden
-Auth.loginAsUser('bendahara');
+await Auth.loginAsUser('bendahara');
 const bendaharaNav = simulateSidebarNav(Auth.getCurrentUser());
 assert.strictEqual(bendaharaNav.visibleCount, 3, 'Bendahara must have exactly 3 visible sidebar items');
 assert.strictEqual(bendaharaNav.hiddenCount, 7, 'Bendahara must have 7 hidden sidebar items');
@@ -396,7 +465,7 @@ assert.strictEqual(bendaharaNav.visibilityMap['disposisi'], 'HIDDEN');
 assert.strictEqual(bendaharaNav.visibilityMap['keanggotaan'], 'HIDDEN');
 
 // Sekretaris: 5 Visible, 5 Hidden
-Auth.loginAsUser('sekretaris');
+await Auth.loginAsUser('sekretaris');
 const sekretarisNav = simulateSidebarNav(Auth.getCurrentUser());
 assert.strictEqual(sekretarisNav.visibleCount, 5, 'Sekretaris must have exactly 5 visible sidebar items');
 assert.strictEqual(sekretarisNav.hiddenCount, 5, 'Sekretaris must have 5 hidden sidebar items');
@@ -406,7 +475,7 @@ assert.strictEqual(sekretarisNav.visibilityMap['keanggotaan'], 'VISIBLE');
 assert.strictEqual(sekretarisNav.visibilityMap['kas'], 'HIDDEN');
 
 // Kadiv Humas: 4 Visible, 6 Hidden
-Auth.loginAsUser('kadiv_humas');
+await Auth.loginAsUser('kadiv_humas');
 const humasNav = simulateSidebarNav(Auth.getCurrentUser());
 assert.strictEqual(humasNav.visibleCount, 4, 'Kadiv Humas must have 4 visible sidebar items');
 assert.strictEqual(humasNav.hiddenCount, 6, 'Kadiv Humas must have 6 hidden sidebar items');
@@ -419,22 +488,22 @@ console.log('[PASS] Sidebar clean UI/UX: unauthorized workspaces completely hidd
 console.log('\n--- TEST 12: Divisional Boundary Isolation & Unauthorized Action Prevention ---');
 
 // 12.1 Permission Isolation per Division (ART Pasal 16)
-Auth.loginAsUser('kadiv_humas');
+await Auth.loginAsUser('kadiv_humas');
 assert.strictEqual(Auth.hasPermission('advokasi:manage'), false, 'Kadiv Humas must NOT have advokasi:manage');
 assert.strictEqual(Auth.hasPermission('muallaf:manage'), false, 'Kadiv Humas must NOT have muallaf:manage');
 assert.strictEqual(Auth.hasPermission('aset:loan'), false, 'Kadiv Humas must NOT have aset:loan');
 assert.strictEqual(Auth.hasPermission('proker:compose'), true, 'Kadiv Humas has proker:compose');
 assert.strictEqual(Auth.hasPermission('disposisi:report'), true, 'Kadiv Humas has disposisi:report');
 
-Auth.loginAsUser('kadiv_litbang');
+await Auth.loginAsUser('kadiv_litbang');
 assert.strictEqual(Auth.hasPermission('advokasi:manage'), false, 'Kadiv Litbang must NOT have advokasi:manage');
 assert.strictEqual(Auth.hasPermission('muallaf:manage'), false, 'Kadiv Litbang must NOT have muallaf:manage');
 
-Auth.loginAsUser('kadiv_dakwah');
+await Auth.loginAsUser('kadiv_dakwah');
 assert.strictEqual(Auth.hasPermission('muallaf:manage'), true, 'Kadiv Dakwah MUST have muallaf:manage');
 assert.strictEqual(Auth.hasPermission('advokasi:manage'), false, 'Kadiv Dakwah must NOT have advokasi:manage');
 
-Auth.loginAsUser('kadiv_hukum_jabo');
+await Auth.loginAsUser('kadiv_hukum_jabo');
 assert.strictEqual(Auth.hasPermission('advokasi:manage'), true, 'Kadiv Hukum MUST have advokasi:manage');
 assert.strictEqual(Auth.hasPermission('muallaf:manage'), false, 'Kadiv Hukum must NOT have muallaf:manage');
 
@@ -454,16 +523,16 @@ function canDivisiActOnProker(user, proker) {
   return false;
 }
 
-Auth.loginAsUser('kadiv_litbang');
+await Auth.loginAsUser('kadiv_litbang');
 assert.strictEqual(canDivisiActOnProker(Auth.getCurrentUser(), prkLitbang), true, 'Kadiv Litbang can manage their own proker');
 
-Auth.loginAsUser('kadiv_humas');
+await Auth.loginAsUser('kadiv_humas');
 assert.strictEqual(canDivisiActOnProker(Auth.getCurrentUser(), prkLitbang), false, 'Kadiv Humas MUST be blocked from managing Litbang proker');
 
-Auth.loginAsUser('kadiv_dakwah_jabo');
+await Auth.loginAsUser('kadiv_dakwah_jabo');
 assert.strictEqual(canDivisiActOnProker(Auth.getCurrentUser(), prkLitbang), false, 'Kadiv Dakwah DPW MUST be blocked from Litbang proker');
 
-Auth.loginAsUser('admin');
+await Auth.loginAsUser('admin');
 assert.strictEqual(canDivisiActOnProker(Auth.getCurrentUser(), prkLitbang), true, 'Superadmin can oversee proker');
 console.log('[PASS] Proker action boundary verified: Division head blocked from acting on other divisions proker');
 
@@ -482,27 +551,27 @@ function canDivisiSubmitDisposisiReport(user, sm) {
   return false;
 }
 
-Auth.loginAsUser('kadiv_litbang');
+await Auth.loginAsUser('kadiv_litbang');
 assert.strictEqual(canDivisiSubmitDisposisiReport(Auth.getCurrentUser(), smk1), true, 'Kadiv Litbang can report on SMK-001 (assigned)');
 assert.strictEqual(canDivisiSubmitDisposisiReport(Auth.getCurrentUser(), smk2), false, 'Kadiv Litbang BLOCKED on SMK-002 (unassigned)');
 
-Auth.loginAsUser('kadiv_humas');
+await Auth.loginAsUser('kadiv_humas');
 assert.strictEqual(canDivisiSubmitDisposisiReport(Auth.getCurrentUser(), smk1), true, 'Kadiv Humas can report on SMK-001 (assigned)');
 assert.strictEqual(canDivisiSubmitDisposisiReport(Auth.getCurrentUser(), smk2), false, 'Kadiv Humas BLOCKED on SMK-002 (unassigned)');
 
-Auth.loginAsUser('kadiv_dakwah');
+await Auth.loginAsUser('kadiv_dakwah');
 assert.strictEqual(canDivisiSubmitDisposisiReport(Auth.getCurrentUser(), smk1), false, 'Kadiv Dakwah BLOCKED on SMK-001 (unassigned)');
 assert.strictEqual(canDivisiSubmitDisposisiReport(Auth.getCurrentUser(), smk2), true, 'Kadiv Dakwah can report on SMK-002 (assigned)');
 
 console.log('[PASS] Disposisi report action guard verified: Only designated divisions can submit follow-up reports');
 
-// 12.4 Verify Implementation in portal/app.js Source Code
-const appJsCode = fs.readFileSync('portal/app.js', 'utf8');
-assert.ok(appJsCode.includes('proker.divisiKode !== user.divisi'), 'portal/app.js must check proker.divisiKode !== user.divisi in ajukanPencairanProker and unggahLpjProker');
-assert.ok(appJsCode.includes('!sm.targetDivisi.includes(user.divisi)'), 'portal/app.js must check !sm.targetDivisi.includes(user.divisi) in submitLaporanDisposisi');
-assert.ok(appJsCode.includes("user.role === 'ketua_divisi' && user.divisi !== 'hukum'"), 'portal/app.js must guard terbitkanSuratTugasLbh');
-assert.ok(appJsCode.includes("user.role === 'ketua_divisi' && user.divisi === 'dakwah'"), 'portal/app.js must guard openTambahMuallafModal to dakwah division only');
-console.log('[PASS] Source code audit in portal/app.js confirms strict divisional boundaries');
+// 12.4 Verify Implementation in split portal workspace source code
+const appJsCode = readPortalSplitSources();
+assert.ok(appJsCode.includes('proker.divisiKode !== user.divisi'), 'portal/workspaces/proker.js must check proker.divisiKode !== user.divisi in ajukanPencairanProker and unggahLpjProker');
+assert.ok(appJsCode.includes('!sm.targetDivisi.includes(user.divisi)'), 'portal/workspaces/disposisi.js must check !sm.targetDivisi.includes(user.divisi) in submitLaporanDisposisi');
+assert.ok(appJsCode.includes("user.role === 'ketua_divisi' && user.divisi !== 'hukum'"), 'portal/workspaces/advokasi.js must guard terbitkanSuratTugasLbh');
+assert.ok(appJsCode.includes("user.role === 'ketua_divisi' && user.divisi === 'dakwah'"), 'portal/workspaces/muallaf.js must guard openTambahMuallafModal to dakwah division only');
+console.log('[PASS] Source code audit in split portal files confirms strict divisional boundaries');
 
 // =========================================================================
 // TEST 13: Automated Official Letter Numbering & Dedicated Surat Masuk Modal
@@ -565,7 +634,7 @@ console.log('[PASS] Auto-locked numbering indicators & quick templates verified 
 console.log('\n--- TEST 14: Dedicated Modal Usulan Program Kerja Divisi (Proposal Proker) ---');
 
 // 14.1 Zero Browser Prompts in Proker Proposal
-const latestAppJs = fs.readFileSync('portal/app.js', 'utf8');
+const latestAppJs = readPortalSplitSources();
 const prokerFuncMatch = latestAppJs.match(/function openTambahProkerModal\(\) \{[\s\S]*?\n  \}/);
 assert.ok(prokerFuncMatch, 'openTambahProkerModal must be defined');
 assert.ok(!prokerFuncMatch[0].includes('prompt('), 'openTambahProkerModal MUST contain zero browser prompt() calls');
@@ -584,7 +653,7 @@ assert.ok(latestIndexHtml.includes('id="proker-form-divisi-locked"'), '#modal-ta
 console.log('[PASS] Dedicated modal #modal-tambah-proker verified with full proposal fields & sharia wallet options');
 
 // 14.3 Proker Submission & Sharia Wallet Assignment
-Auth.loginAsUser('kadiv_dakwah');
+await Auth.loginAsUser('kadiv_dakwah');
 const currentUser = Auth.getCurrentUser();
 const sampleProker = {
   id: 'PRK-TEST-001',
@@ -640,8 +709,8 @@ assert.ok(latestIndexHtml.includes('id="btn-wa-send-direct"'), '#modal-whatsapp-
 assert.ok(latestIndexHtml.includes('id="btn-wa-copy-group"'), '#modal-whatsapp-relay must have copy to group button');
 console.log('[PASS] Smart WhatsApp Relay modal DOM elements verified');
 
-// 15.3 Smart WhatsApp Relay Function Definition & Sanitizer in portal/app.js
-const fullAppCode = fs.readFileSync('portal/app.js', 'utf8');
+// 15.3 Smart WhatsApp Relay Function Definition & Sanitizer in split portal files
+const fullAppCode = readPortalSplitSources();
 assert.ok(fullAppCode.includes('function showWhatsAppRelayModal(targetName, targetRole, targetPhone, messageText)'), 'showWhatsAppRelayModal must be defined');
 assert.ok(fullAppCode.includes("const cleanPhone = String(targetPhone || '').replace(/\\D/g, '');"), 'showWhatsAppRelayModal must sanitize phone number');
 assert.ok(fullAppCode.includes('https://wa.me/${cleanPhone}?text='), 'showWhatsAppRelayModal must use cleanPhone in wa.me URL');
@@ -914,8 +983,8 @@ assert.ok(dppRender.stempelHtml.includes('alt="Stempel Basah Ormas"'), 'Stempel 
 assert.ok(dppRender.stempelHtml.includes('width: 130px; height: 130px; opacity: 0.92; left: -18px; top: 14px; transform: rotate(-15deg);'), 'Stempel geometry matches all custom sliders');
 console.log('[PASS] buildA4DocumentHtml accurately renders uploaded TTD images and wet stamp with exact geometric transform');
 
-// 17.5 Code Audit in portal/app.js for File Upload & Geometry Controls
-const appJsAfterEdit = fs.readFileSync('portal/app.js', 'utf8');
+// 17.5 Code Audit in split portal files for File Upload & Geometry Controls
+const appJsAfterEdit = readPortalSplitSources();
 assert.ok(appJsAfterEdit.includes('function handleImageFileUpload('), 'handleImageFileUpload must be defined');
 assert.ok(appJsAfterEdit.includes('canvas.toDataURL(\'image/png\', 0.9);'), 'Canvas compression to PNG data URL must be implemented');
 assert.ok(appJsAfterEdit.includes('function updateUploadThumbnail('), 'updateUploadThumbnail must be defined');
@@ -923,7 +992,7 @@ assert.ok(appJsAfterEdit.includes('function clearUploadedImage('), 'clearUploade
 assert.ok(appJsAfterEdit.includes('function toggleTtdUploadView('), 'toggleTtdUploadView must be defined');
 assert.ok(appJsAfterEdit.includes('function toggleStempelUploadView('), 'toggleStempelUploadView must be defined');
 
-// Check input IDs in portal/app.js
+// Check input IDs in portal/workspaces/sistem.js
 assert.ok(appJsAfterEdit.includes('id="upload-ketua-ttd"'), 'File input for Ketua TTD must exist');
 assert.ok(appJsAfterEdit.includes('id="settings-ketua-ttd-size"'), 'Height slider for Ketua TTD must exist');
 assert.ok(appJsAfterEdit.includes('id="upload-sek-ttd"'), 'File input for Sekretaris TTD must exist');
@@ -935,12 +1004,13 @@ assert.ok(appJsAfterEdit.includes('id="settings-stempel-opacity"'), 'Opacity sli
 assert.ok(appJsAfterEdit.includes('id="settings-stempel-offset-x"'), 'Offset X slider for Stempel must exist');
 assert.ok(appJsAfterEdit.includes('id="settings-stempel-offset-y"'), 'Offset Y slider for Stempel must exist');
 
-// Check App exports
-assert.ok(appJsAfterEdit.includes('handleImageFileUpload,'), 'handleImageFileUpload must be exported in App');
-assert.ok(appJsAfterEdit.includes('updateUploadThumbnail,'), 'updateUploadThumbnail must be exported in App');
-assert.ok(appJsAfterEdit.includes('clearUploadedImage,'), 'clearUploadedImage must be exported in App');
-assert.ok(appJsAfterEdit.includes('toggleTtdUploadView,'), 'toggleTtdUploadView must be exported in App');
-assert.ok(appJsAfterEdit.includes('toggleStempelUploadView,'), 'toggleStempelUploadView must be exported in App');
+// Check App exports in portal/app.js
+const shellAppSrc = fs.readFileSync('portal/app.js', 'utf8');
+assert.ok(shellAppSrc.includes('handleImageFileUpload:'), 'handleImageFileUpload must be exported in App');
+assert.ok(shellAppSrc.includes('updateUploadThumbnail:'), 'updateUploadThumbnail must be exported in App');
+assert.ok(shellAppSrc.includes('clearUploadedImage:'), 'clearUploadedImage must be exported in App');
+assert.ok(shellAppSrc.includes('toggleTtdUploadView:'), 'toggleTtdUploadView must be exported in App');
+assert.ok(shellAppSrc.includes('toggleStempelUploadView:'), 'toggleStempelUploadView must be exported in App');
 console.log('[PASS] Full code verification: image compressor, thumbnail sync, and layout controls properly exported');
 
 // =========================================================================
@@ -1179,6 +1249,9 @@ function createGasVmRuntime() {
   vm.createContext(sandbox);
   vm.runInContext(gsCode, sandbox, { filename: 'build/dist_Code.gs' });
   sandbox.setup();
+  if (typeof sandbox.seedDevFixtures_ === 'function') {
+    sandbox.seedDevFixtures_();
+  }
 
   function post(action, token = '', payload = {}) {
     const out = sandbox.doPost({ postData: { contents: JSON.stringify({ action, token, payload }) } });
@@ -1193,7 +1266,7 @@ function createGasVmRuntime() {
   function login(username, password = sandbox.DEFAULT_SEED_PASS || 'Demo123') {
     const res = post('login', '', { username, password });
     assert.ok(res.ok, `GAS login failed for ${username}: ${res.error}`);
-    return res.token;
+    return (res.data && res.data.token) ? res.data.token : res.token;
   }
 
   return { sandbox, sheets, driveAudit, logs, getLockCount: () => lockCount, post, get, login };
@@ -1239,17 +1312,18 @@ console.log('\n--- TEST 18: GAS Backend VM Execution — Core Bug Fixes [B-01..B
   const validBkk = post('ajukanKasKeluar', dakwahToken, {
     nominal: 500000, kantong_syariah: 'INFAQ_DAKWAH', kategori: 'Safari Dakwah', keterangan: 'Honor penceramah safari dakwah', bukti_url: 'https://drive.google.com/bukti-03'
   });
-  assert.ok(validBkk.ok && validBkk.id, '[B-03] Valid BKK submission must succeed');
+  const bkkId = validBkk.data && validBkk.data.transaction && validBkk.data.transaction.id;
+  assert.ok(validBkk.ok && bkkId, '[B-03] Valid BKK submission must succeed');
 
   const bendaharaToken = login('bendahara');
-  const verRes = post('verifyKasBendahara', bendaharaToken, { keuangan_id: validBkk.id, is_verified: true });
+  const verRes = post('verifyKasBendahara', bendaharaToken, { keuangan_id: bkkId, is_verified: true });
   assert.ok(verRes.ok, `[B-03] verifyKasBendahara must succeed: ${verRes.error}`);
 
   const ketumToken = login('ketua');
-  const appRes = post('approveKasKetua', ketumToken, { keuangan_id: validBkk.id, is_approved: true });
+  const appRes = post('approveKasKetua', ketumToken, { keuangan_id: bkkId, is_approved: true });
   assert.ok(appRes.ok, `[B-03] approveKasKetua must succeed: ${appRes.error}`);
 
-  const keuRow = sandbox.dbFindOne('Sheet_Keuangan', { id: validBkk.id });
+  const keuRow = sandbox.dbFindOne('Sheet_Keuangan', { id: bkkId });
   assert.strictEqual(keuRow[sandbox.COL_KEUANGAN.BUKTI_URL], 'https://drive.google.com/bukti-03', '[B-03] BUKTI_URL (col 9) must remain intact');
   assert.strictEqual(keuRow[sandbox.COL_KEUANGAN.STATUS_APPROVAL], 'APPROVED', '[B-03] STATUS_APPROVAL (col 10) must be APPROVED');
   assert.strictEqual(keuRow[sandbox.COL_KEUANGAN.VERIFIED_BENDAHARA_BY], 'bendahara', '[B-03] VERIFIED_BENDAHARA_BY (col 11) must be bendahara');
@@ -1258,13 +1332,15 @@ console.log('\n--- TEST 18: GAS Backend VM Execution — Core Bug Fixes [B-01..B
 
   // [B-04] Consultation SHA-256 hash match
   const consultSub = post('submitConsultation', '', { topik: 'Aqidah Islamiyah', pertanyaan: 'Bagaimana adab dialog lintas iman?' });
-  assert.ok(consultSub.ok && consultSub.tiketNo && consultSub.secretToken, '[B-04] submitConsultation must issue tiketNo and secretToken');
-  const cRow = sandbox.dbFindOne('Sheet_Consultations', { tiket_no: consultSub.tiketNo });
-  const expectedConsultHash = crypto.createHash('sha256').update(`${consultSub.secretToken}:APII_CONSULT`).digest('hex');
+  const consultTiketNo = consultSub.data && consultSub.data.consultation && consultSub.data.consultation.tiket_no;
+  const consultSecret = consultSub.data && consultSub.data.secret_token;
+  assert.ok(consultSub.ok && consultTiketNo && consultSecret, '[B-04] submitConsultation must issue tiket_no and secret_token');
+  const cRow = sandbox.dbFindOne('Sheet_Consultations', { tiket_no: consultTiketNo });
+  const expectedConsultHash = crypto.createHash('sha256').update(`${consultSecret}:APII_CONSULT`).digest('hex');
   assert.strictEqual(cRow[sandbox.COL_CONSULTATIONS.TOKEN_HASH], expectedConsultHash, '[B-04] Stored TOKEN_HASH must equal 64-hex SHA-256');
-  const cCheckOk = get({ action: 'checkConsultation', ticket: consultSub.tiketNo, token: consultSub.secretToken });
+  const cCheckOk = get({ action: 'checkConsultation', ticket: consultTiketNo, token: consultSecret });
   assert.ok(cCheckOk.ok, '[B-04] checkConsultation with valid secretToken must succeed');
-  const cCheckBad = get({ action: 'checkConsultation', ticket: consultSub.tiketNo, token: 'WRONG-TOKEN' });
+  const cCheckBad = get({ action: 'checkConsultation', ticket: consultTiketNo, token: 'WRONG-TOKEN' });
   assert.strictEqual(cCheckBad.ok, false, '[B-04] checkConsultation with wrong token must fail');
 
   // [B-05] handleGetActiveSessions_ roles: superadmin, ketua, sekretaris
@@ -1278,15 +1354,17 @@ console.log('\n--- TEST 18: GAS Backend VM Execution — Core Bug Fixes [B-01..B
   const regMember = post('registerMember', '', {
     nama: 'Kader Uji B06', nik: '3174010101900077', no_wa: '6281199887766', email: 'b06@apii.test'
   });
-  assert.ok(regMember.ok && regMember.pendaftarId, '[B-06] Public registerMember without wilayah_id must succeed');
-  const pendRow = sandbox.dbFindOne('Sheet_Pendaftar', { id: regMember.pendaftarId });
+  const pendaftarId = regMember.data && regMember.data.pendaftar && regMember.data.pendaftar.id;
+  assert.ok(regMember.ok && pendaftarId, '[B-06] Public registerMember without wilayah_id must succeed');
+  const pendRow = sandbox.dbFindOne('Sheet_Pendaftar', { id: pendaftarId });
   assert.strictEqual(pendRow[sandbox.COL_PENDAFTAR.WILAYAH_ID], 'DPW_JABO', '[B-06] Default wilayah_id must be DPW_JABO');
 
-  const sekVerKta = post('verifyPendaftarSekretaris', sekToken, { pendaftar_id: regMember.pendaftarId, is_lolos: true });
+  const sekVerKta = post('verifyPendaftarSekretaris', sekToken, { pendaftar_id: pendaftarId, is_lolos: true });
   assert.ok(sekVerKta.ok, `[B-06] verifyPendaftarSekretaris must succeed: ${sekVerKta.error}`);
-  const ketAppKta = post('approveAnggotaKetua', ketumToken, { pendaftar_id: regMember.pendaftarId, tingkat_lisensi: '1' });
+  const ketAppKta = post('approveAnggotaKetua', ketumToken, { pendaftar_id: pendaftarId, tingkat_lisensi: '1' });
+  const issuedNia = ketAppKta.data && ketAppKta.data.nia;
   assert.ok(ketAppKta.ok, `[B-06] approveAnggotaKetua must succeed: ${ketAppKta.error}`);
-  assert.ok(/^APII-JABO-\d{4}-\d{5}$/.test(ketAppKta.nia), `[B-06] Issued NIA must match APII-JABO-YYYY-NNNNN, got ${ketAppKta.nia}`);
+  assert.ok(/^APII-JABO-\d{4}-\d{5}$/.test(issuedNia), `[B-06] Issued NIA must match APII-JABO-YYYY-NNNNN, got ${issuedNia}`);
   console.log('[PASS] Test 18: GAS VM verified [B-01..B-06] (dbUpdate, dbDelete, Keuangan cols, Consultation SHA-256, Sessions RBAC, DPW_JABO NIA)');
 }
 
@@ -1314,9 +1392,16 @@ console.log('\n--- TEST 19: GAS Backend VM Execution — Security & Concurrency 
     user_id: 'USR-QA-KETUA-JABO', username: 'ketua_jabo_qa', fullname: 'Ketua DPW Jabo QA', role: 'ketua', wilayah_id: 'DPW_JABO', password: 'Demo123', is_active: true
   }).ok, 'Create ketua_jabo_qa');
 
+  function loginAndActivate(username) {
+    const tok = login(username, 'Demo123');
+    const cp = post('changePassword', tok, { old_password: 'Demo123', new_password: 'Demo123Updated!' });
+    assert.ok(cp.ok, `changePassword for ${username} must succeed: ${cp.error}`);
+    return (cp.data && cp.data.token) ? cp.data.token : tok;
+  }
+
   // [S-01] Global Read-Only Rejection for pembina & pengawas
-  const pembinaToken = login('pembina_qa');
-  const pengawasToken = login('pengawas_qa');
+  const pembinaToken = loginAndActivate('pembina_qa');
+  const pengawasToken = loginAndActivate('pengawas_qa');
   for (const [roleLabel, rTok] of [['pembina', pembinaToken], ['pengawas', pengawasToken]]) {
     for (const mutAction of ['saveSurat', 'ajukanKasKeluar', 'saveDivisiProgram', 'updateAdvokasiStatus', 'saveMuallaf', 'saveSettings']) {
       const mRes = post(mutAction, rTok, { perihal: 'Unauthorized Mutasi', nominal: 100000 });
@@ -1332,38 +1417,41 @@ console.log('\n--- TEST 19: GAS Backend VM Execution — Security & Concurrency 
     wilayah_id: 'DPP_PUSAT', tipe: 'Surat Tugas', perihal: 'Surat Rahasia Pusat', tujuan: 'Mitra Nasional', status: 'AJUKAN',
     konten_json: { isi: 'Naskah internal DPP Pusat' }
   });
-  assert.ok(pusSurat.ok && pusSurat.suratId, '[S-02] DPP Sekretaris creates DPP_PUSAT surat');
+  const pusSuratId = pusSurat.data && pusSurat.data.surat && pusSurat.data.surat.id;
+  assert.ok(pusSurat.ok && pusSuratId, '[S-02] DPP Sekretaris creates DPP_PUSAT surat');
 
-  const jaboKetuaToken = login('ketua_jabo_qa');
-  const crossApprove = post('approveSurat', jaboKetuaToken, { surat_id: pusSurat.suratId, is_approved: true });
+  const jaboKetuaToken = loginAndActivate('ketua_jabo_qa');
+  const crossApprove = post('approveSurat', jaboKetuaToken, { surat_id: pusSuratId, is_approved: true });
   assert.strictEqual(crossApprove.ok, false, '[S-02] DPW_JABO ketua cannot approve DPP_PUSAT surat');
-  assert.strictEqual(crossApprove.code, 'TENANT_FORBIDDEN', '[S-02] Cross-tenant approval must return TENANT_FORBIDDEN');
+  assert.strictEqual(crossApprove.code, 'FORBIDDEN_TENANT', '[S-02] Cross-tenant approval must return FORBIDDEN_TENANT');
 
   const jaboSpoofCreate = post('saveSurat', jaboKetuaToken, {
     wilayah_id: 'DPP_PUSAT', perihal: 'Spoof Tenant Attempt'
   });
-  if (jaboSpoofCreate.ok && jaboSpoofCreate.suratId) {
-    const spoofedRow = sandbox.dbFindOne('Sheet_SuratKeluar', { id: jaboSpoofCreate.suratId });
+  const jaboSpoofId = jaboSpoofCreate.data && jaboSpoofCreate.data.surat && jaboSpoofCreate.data.surat.id;
+  if (jaboSpoofCreate.ok && jaboSpoofId) {
+    const spoofedRow = sandbox.dbFindOne('Sheet_Surat', { id: jaboSpoofId });
     assert.strictEqual(spoofedRow[sandbox.COL_SURAT_KELUAR.WILAYAH_ID], 'DPW_JABO', '[S-02] Non-national user write must stay clamped to own DPW_JABO');
   }
 
   // [S-03] SK Generator by sekretaris -> 'AJUKAN' & LPJ Auto-Refund without SoD block
   const skGen = post('generateSKKepengurusan', sekToken, { wilayah_id: 'DPW_JABO', periode_tahun: '2026-2031' });
   assert.ok(skGen.ok, `[S-03] Sekretaris SK Generator must succeed: ${skGen.error}`);
-  assert.strictEqual(skGen.status, 'AJUKAN', '[S-03] Generated SK must start at AJUKAN awaiting Ketua');
+  assert.strictEqual(skGen.data && skGen.data.surat && skGen.data.surat.status, 'AJUKAN', '[S-03] Generated SK must start at AJUKAN awaiting Ketua');
 
   const prokerSave = post('saveDivisiProgram', dakwahToken, {
     nama_program: 'Kajian Apologetika', rab_nominal: 2000000, kantong_syariah: 'INFAQ_DAKWAH'
   });
-  assert.ok(prokerSave.ok && prokerSave.programId, `[S-03] saveDivisiProgram must succeed: ${prokerSave.error}`);
-  assert.ok(post('approveDivisiProgram', ketumToken, { program_id: prokerSave.programId, is_approved: true }).ok, '[S-03] Ketua approves proker');
+  const prokerId = prokerSave.data && prokerSave.data.program && prokerSave.data.program.id;
+  assert.ok(prokerSave.ok && prokerId, `[S-03] saveDivisiProgram must succeed: ${prokerSave.error}`);
+  assert.ok(post('approveDivisiProgram', ketumToken, { program_id: prokerId, is_approved: true }).ok, '[S-03] Ketua approves proker');
 
   const lpjRes = post('submitDivisiLPJ', dakwahToken, {
-    program_id: prokerSave.programId, realisasi_dana: 1400000, lpj_drive_url: 'https://drive.google.com/lpj'
+    program_id: prokerId, realisasi_dana: 1400000, lpj_drive_url: 'https://drive.google.com/lpj'
   });
   assert.ok(lpjRes.ok, `[S-03] submitDivisiLPJ must succeed without SoD block: ${lpjRes.error}`);
-  assert.strictEqual(lpjRes.sisaAnggaran, 600000, '[S-03] LPJ leftover budget calculation must equal 600000');
-  assert.ok(lpjRes.refundVoucher, '[S-03] LPJ auto-refund must generate BKM refundVoucher');
+  assert.strictEqual(lpjRes.data && lpjRes.data.sisa_anggaran, 600000, '[S-03] LPJ leftover budget calculation must equal 600000');
+  assert.ok(lpjRes.data && lpjRes.data.refund_voucher, '[S-03] LPJ auto-refund must generate BKM refund_voucher');
 
   // [S-04] Inactive (is_active: false) & Password Reset revoke sessions + [S-06] No plaintext tempPassword in AuditLogs
   assert.ok(post('getDivisiPrograms', dakwahToken, {}).ok, '[S-04] Active token works before deactivation');
@@ -1409,16 +1497,19 @@ console.log('\n--- TEST 19: GAS Backend VM Execution — Security & Concurrency 
   // [#27 GAS Fixes] Unique UUID user_id on rapid saveUser + rejectSurat endpoint
   const fastU1 = post('saveUser', adminToken, { username: 'rapid_u1', fullname: 'Rapid User 1', role: 'anggota_divisi', wilayah_id: 'DPW_JABO' });
   const fastU2 = post('saveUser', adminToken, { username: 'rapid_u2', fullname: 'Rapid User 2', role: 'anggota_divisi', wilayah_id: 'DPW_JABO' });
-  assert.ok(fastU1.ok && fastU2.ok && fastU1.userId !== fastU2.userId, `Rapid saveUser without user_id must yield unique IDs (${fastU1.userId} vs ${fastU2.userId})`);
-  assert.ok(/^USR-\d+-[A-F0-9]{6}$/.test(fastU1.userId), `Auto user_id must include 6-hex suffix, got ${fastU1.userId}`);
+  const fastU1Id = fastU1.data && fastU1.data.user && fastU1.data.user.user_id;
+  const fastU2Id = fastU2.data && fastU2.data.user && fastU2.data.user.user_id;
+  assert.ok(fastU1.ok && fastU2.ok && fastU1Id !== fastU2Id, `Rapid saveUser without user_id must yield unique IDs (${fastU1Id} vs ${fastU2Id})`);
+  assert.ok(/^USR-\d+-[A-F0-9]{6}$/.test(fastU1Id), `Auto user_id must include 6-hex suffix, got ${fastU1Id}`);
 
   const rejDraft = post('saveSurat', sekToken, {
     wilayah_id: 'DPP_PUSAT', tipe: 'Surat Tugas', perihal: 'Surat Uji Tolak', tujuan: 'Internal', status: 'AJUKAN'
   });
-  assert.ok(rejDraft.ok && rejDraft.suratId, 'Create surat before rejectSurat test');
-  const rejRes = post('rejectSurat', ketumToken, { id: rejDraft.suratId, catatanRevisi: 'Perbaiki konsideran hukum' });
+  const rejDraftId = rejDraft.data && rejDraft.data.surat && rejDraft.data.surat.id;
+  assert.ok(rejDraft.ok && rejDraftId, 'Create surat before rejectSurat test');
+  const rejRes = post('rejectSurat', ketumToken, { id: rejDraftId, catatanRevisi: 'Perbaiki konsideran hukum' });
   assert.ok(rejRes.ok, `rejectSurat must succeed: ${rejRes.error}`);
-  const rejRow = sandbox.dbFindOne('Sheet_Surat', { id: rejDraft.suratId });
+  const rejRow = sandbox.dbFindOne('Sheet_Surat', { id: rejDraftId });
   assert.strictEqual(rejRow[sandbox.COL_SURAT_KELUAR.STATUS], 'REJECTED', 'rejectSurat must store REJECTED status');
   assert.strictEqual(rejRow[sandbox.COL_SURAT_KELUAR.CATATAN_REVISI], 'Perbaiki konsideran hukum', 'rejectSurat must persist catatanRevisi');
   console.log('[PASS] Test 19: GAS VM verified [S-01..S-06, C-01/C-02] + rapid saveUser & rejectSurat');
@@ -1522,6 +1613,7 @@ function createMockDom(initialLocation = {}) {
 
   const winObj = {
     localStorage: storageObj,
+    sessionStorage: storageObj,
     location: loc,
     document: docObj,
     navigator: { clipboard: { writeText: async () => { } } },
@@ -1532,6 +1624,7 @@ function createMockDom(initialLocation = {}) {
       if (!winListeners.has(ev)) winListeners.set(ev, []);
       winListeners.get(ev).push(fn);
     },
+    URL,
     URLSearchParams,
     Intl,
     TextEncoder,
@@ -1548,8 +1641,10 @@ function createMockDom(initialLocation = {}) {
   winObj.window = winObj;
   winObj.self = winObj;
 
-  function fireDomReady() {
-    (docListeners.get('DOMContentLoaded') || []).forEach(fn => fn());
+  async function fireDomReady() {
+    for (const fn of (docListeners.get('DOMContentLoaded') || [])) {
+      await fn();
+    }
   }
 
   function fireHashChange(newHash) {
@@ -1561,9 +1656,9 @@ function createMockDom(initialLocation = {}) {
 }
 
 const suiteFailures = [];
-function runCheck(label, fn) {
+async function runCheck(label, fn) {
   try {
-    fn();
+    await fn();
     console.log(`[PASS] ${label}`);
   } catch (err) {
     console.error(`[FAIL] ${label}: ${err.message}`);
@@ -1572,26 +1667,34 @@ function runCheck(label, fn) {
 }
 
 console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Controllers ---');
-// 20A: Portal Real VM Execution (isolated clean localStorage)
+// 20A: Portal Real VM Execution (isolated clean localStorage, ?demo=1 / siapii.sigitadi.id demo host)
 {
   resetState();
   const dom = createMockDom({
-    hostname: 'apologetislamindonesia.or.id',
-    href: 'https://apologetislamindonesia.or.id/portal/',
+    hostname: 'siapii.sigitadi.id',
+    href: 'https://siapii.sigitadi.id/portal/',
     hash: '#dashboard'
   });
   vm.createContext(dom.winObj);
-  vm.runInContext(fs.readFileSync('portal/config.js', 'utf8') + '\n;window.CONFIG=CONFIG;window.ApiClient=ApiClient;', dom.winObj);
+  vm.runInContext(fs.readFileSync('portal/config.js', 'utf8') + '\n;window.CONFIG=CONFIG;window.Config=Config;window.ApiClient=ApiClient;', dom.winObj);
   vm.runInContext(fs.readFileSync('portal/state.js', 'utf8') + '\n;window.State=State;', dom.winObj);
+  vm.runInContext(fs.readFileSync('portal/repo.js', 'utf8') + '\n;window.Repo=Repo;', dom.winObj);
+  vm.runInContext(fs.readFileSync('portal/adapters.js', 'utf8') + '\n;window.Adapters=Adapters;', dom.winObj);
+  vm.runInContext(fs.readFileSync('portal/demo/core.js', 'utf8') + '\n;window.DemoBackend=DemoBackend;', dom.winObj);
+  vm.runInContext(fs.readFileSync('portal/demo/accounts.js', 'utf8') + '\n;window.DemoAccounts=DemoAccounts;', dom.winObj);
+  vm.runInContext(fs.readFileSync('portal/lib/a4.js', 'utf8') + '\n;window.A4Lib=A4Lib;', dom.winObj);
   vm.runInContext(fs.readFileSync('portal/auth.js', 'utf8') + '\n;window.Auth=Auth;', dom.winObj);
+  for (const wsFile of PORTAL_WORKSPACE_FILES) {
+    vm.runInContext(fs.readFileSync(wsFile, 'utf8'), dom.winObj);
+  }
   vm.runInContext(fs.readFileSync('portal/app.js', 'utf8') + '\n;window.App=App;', dom.winObj);
 
-  dom.fireDomReady();
+  await dom.fireDomReady();
   const PState = dom.winObj.State;
   const PAuth = dom.winObj.Auth;
   const PApp = dom.winObj.App;
 
-  runCheck('Test 20A.1: Auto-Hijri & FIPS 180-4 SHA-256 parity', () => {
+  await runCheck('Test 20A.1: Auto-Hijri & FIPS 180-4 SHA-256 parity', () => {
     const h1 = PState.getHijriDate(new Date('2026-11-14T00:00:00Z'));
     const h2 = PState.getHijriDate(new Date('2025-03-05T00:00:00Z'));
     assert.ok(h1 && h2 && h1 !== h2, `Auto-Hijri must compute distinct real dates (${h1} vs ${h2})`);
@@ -1600,7 +1703,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.strictEqual(PState.computeSha256('SIAP-APII-V31'), nodeSha, 'State.computeSha256 must match exact Node SHA-256');
   });
 
-  runCheck('Test 20A.2: ShariaGuard & Deadlock Queue (TRX-003 VERIFIKASI_BENDAHARA)', () => {
+  await runCheck('Test 20A.2: ShariaGuard & Deadlock Queue (TRX-003 VERIFIKASI_BENDAHARA)', () => {
     assert.strictEqual(PState.validateShariaExpense('ZAKAT', 'Konsumsi snack seminar').valid, false, 'ShariaGuard ZAKAT non-ashnaf blocked');
     assert.strictEqual(PState.validateShariaExpense('ZAKAT', 'Santunan muallaf baru').valid, true, 'ShariaGuard ZAKAT muallaf allowed');
     assert.strictEqual(PState.validateShariaExpense('WAKAF', 'Bensin transport rapat').valid, false, 'ShariaGuard WAKAF konsumtif blocked');
@@ -1611,7 +1714,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.ok(dlQueue.some(item => item.id === 'TRX-003' && item.type === 'kas'), 'Deadlock queue must include TRX-003 (VERIFIKASI_BENDAHARA)');
   });
 
-  runCheck('Test 20A.3: approveKtaKetua assigns canonical NIA & WA targets Sekretaris [F-02]', () => {
+  await runCheck('Test 20A.3: approveKtaKetua assigns canonical NIA & WA targets Sekretaris [F-02]', async () => {
     const pDb = PState.getDb();
     const targetKta = {
       id: 'ANG-QA-01',
@@ -1626,7 +1729,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     pDb.anggota.unshift(targetKta);
     PState.saveDatabase();
 
-    const ketLogin = PAuth.login('ketua', 'Demo123');
+    const ketLogin = await PAuth.login('ketua', 'Demo123');
     assert.ok(ketLogin.ok, 'Portal login as ketua must succeed');
     PApp.approveKtaKetua('ANG-QA-01');
     const updatedKta = PState.getDb().anggota.find(a => a.id === 'ANG-QA-01');
@@ -1637,8 +1740,8 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.ok(/^APII-JABO-\d{4}-\d{5}$/.test(updatedKta.nia), `approveKtaKetua must assign canonical NIA APII-JABO-..., got ${updatedKta.nia}`);
   });
 
-  runCheck('Test 20A.4: submitSkGenerator creates AJUKAN (2-step Ketua authorization)', () => {
-    const sekLogin = PAuth.login('sekretaris', 'Demo123');
+  await runCheck('Test 20A.4: submitSkGenerator creates AJUKAN (2-step Ketua authorization)', async () => {
+    const sekLogin = await PAuth.login('sekretaris', 'Demo123');
     assert.ok(sekLogin.ok, 'Portal login as sekretaris must succeed');
     dom.getEl('sk-form-wilayah').value = 'DPW_JABO';
     dom.getEl('sk-form-judul').value = 'SK Susunan Pengurus QA';
@@ -1651,7 +1754,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.strictEqual(createdSk.statusSignature, 'PENDING_KETUA', 'Generated SK statusSignature must be PENDING_KETUA');
   });
 
-  runCheck('Test 20A.5: Multi-division Disposisi (laporanPerDivisi partial -> SELESAI)', () => {
+  await runCheck('Test 20A.5: Multi-division Disposisi (laporanPerDivisi partial -> SELESAI)', async () => {
     const smMulti = {
       id: 'SM-QA-MULTI',
       tenantId: 'DPP_PUSAT',
@@ -1667,7 +1770,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
 
     const dakUser = PAuth.getAllAccounts().find(a => a.role === 'ketua_divisi' && a.divisi === 'dakwah' && a.tenantId === 'DPP_PUSAT');
     assert.ok(dakUser, 'DPP kadiv_dakwah demo account must exist');
-    PAuth.loginAsUser(dakUser.username);
+    await PAuth.loginAsUser(dakUser.username);
     dom.getEl('laporan-disp-SM-QA-MULTI').value = 'Siap hadir dari divisi dakwah';
     PApp.submitLaporanDisposisi('SM-QA-MULTI');
     let smStored = PState.getDb().suratMasuk.find(s => s.id === 'SM-QA-MULTI');
@@ -1676,7 +1779,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
 
     const hukUser = PAuth.getAllAccounts().find(a => a.role === 'ketua_divisi' && a.divisi === 'hukum' && a.tenantId === 'DPP_PUSAT');
     assert.ok(hukUser, 'DPP kadiv_hukum demo account must exist');
-    PAuth.loginAsUser(hukUser.username);
+    await PAuth.loginAsUser(hukUser.username);
     dom.getEl('laporan-disp-SM-QA-MULTI').value = 'Siap mendampingi kajian hukum';
     PApp.submitLaporanDisposisi('SM-QA-MULTI');
     smStored = PState.getDb().suratMasuk.find(s => s.id === 'SM-QA-MULTI');
@@ -1684,7 +1787,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.strictEqual(smStored.statusDisposisi, 'SELESAI', 'All designated divisions reporting must complete disposisi as SELESAI');
   });
 
-  runCheck('Test 20A.6: Login Page Gate, Uniform Demo123 Password, Logout & Zero-Delay Account Switch', () => {
+  await runCheck('Test 20A.6: Login Page Gate, Uniform Demo123 Password, Logout & Zero-Delay Account Switch', async () => {
     const portalHtml = fs.readFileSync('portal/index.html', 'utf8');
     const portalAppSrc = fs.readFileSync('portal/app.js', 'utf8');
     const portalAuthSrc = fs.readFileSync('portal/auth.js', 'utf8');
@@ -1698,7 +1801,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.ok(portalAppSrc.includes('window.App = App'), 'portal/app.js must expose window.App in real browsers');
 
     // Verify no silent auto-login bypass when logged out
-    PAuth.logout();
+    await PAuth.logout();
     assert.strictEqual(PAuth.isAuthenticated(), false, 'PAuth.logout() must clear session without auto-login');
     assert.strictEqual(PAuth.getCurrentUser(), null, 'PAuth.getCurrentUser() must return null when unauthenticated');
     assert.strictEqual(dom.getEl('portal-login-screen').classList.contains('hidden'), false, '#portal-login-screen must be visible when logged out');
@@ -1712,7 +1815,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     for (const acc of pengurusAccs) {
       assert.strictEqual(acc.password, 'Demo123', `Account ${acc.username} must use Demo123`);
     }
-    const aliasLogin = PAuth.login('superadmin', 'Demo123');
+    const aliasLogin = await PAuth.login('superadmin', 'Demo123');
     assert.ok(aliasLogin.ok && aliasLogin.session.username === 'admin', 'Alias superadmin must authenticate with Demo123');
     assert.strictEqual(dom.getEl('portal-login-screen').classList.contains('hidden'), true, 'Login must immediately hide #portal-login-screen');
     assert.strictEqual(dom.getEl('portal-login-screen').style.display, 'none', 'Login must set #portal-login-screen display none');
@@ -1721,20 +1824,20 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
 
     // Open confirm dialog then switch login directly to another role (Pembina Read-Only) -> instant state sync & banner update
     dom.getEl('modal-confirm-dialog').classList.remove('hidden');
-    const swPembina = PAuth.login('pembina', 'Demo123');
+    const swPembina = await PAuth.login('pembina', 'Demo123');
     assert.ok(swPembina.ok, 'Login as pembina with Demo123 must succeed');
     assert.strictEqual(dom.getEl('modal-confirm-dialog').classList.contains('hidden'), true, 'Switching login must close stale modals immediately');
     assert.strictEqual(dom.getEl('readonly-role-banner').classList.contains('hidden'), false, 'Pembina login must immediately show read-only banner');
     assert.strictEqual(dom.getEl('header-user-name').textContent, swPembina.session.user.fullName, 'Header user name must sync instantaneously');
 
     // Switch to Bendahara -> read-only banner must hide immediately
-    const swBend = PAuth.login('bendahara_umum', 'Demo123');
+    const swBend = await PAuth.login('bendahara_umum', 'Demo123');
     assert.ok(swBend.ok && swBend.session.username === 'bendahara', 'Alias bendahara_umum must log into bendahara');
     assert.strictEqual(dom.getEl('readonly-role-banner').classList.contains('hidden'), true, 'Bendahara login must immediately hide read-only banner');
     assert.strictEqual(dom.getEl('header-user-name').textContent, swBend.session.user.fullName, 'Header user name must match Bendahara immediately');
 
     // Switch to Ketua -> simplified executive workspace (surat hides composer panel, hero button reads Pengesahan Surat)
-    const swKetua = PAuth.login('ketua', 'Demo123');
+    const swKetua = await PAuth.login('ketua', 'Demo123');
     assert.ok(swKetua.ok && swKetua.session.username === 'ketua', 'Login as ketua must succeed with Demo123');
     PApp.switchWorkspace('surat');
     assert.strictEqual(dom.getEl('surat-composer-panel').classList.contains('hidden'), true, 'Ketua must NOT see Sekretaris composer form in Persuratan');
@@ -1742,6 +1845,22 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.strictEqual(PAuth.canAccessWorkspace('advokasi'), false, 'Ketua must not see Divisi Hukum Advokasi');
     assert.strictEqual(PAuth.canAccessWorkspace('muallaf'), false, 'Ketua must not see Divisi Dakwah Muallaf');
     assert.strictEqual(PAuth.canAccessWorkspace('maktabah'), false, 'Ketua must not see Maktabah/Konsultasi/Risalah');
+  });
+
+  await runCheck('Test 20A.7: Every App.<name> referenced in portal/index.html & portal/workspaces/*.js exists on window.App', () => {
+    const htmlSrc = fs.readFileSync('portal/index.html', 'utf8');
+    const htmlRefs = [...htmlSrc.matchAll(/\bApp\.([a-zA-Z0-9_]+)/g)].map(m => m[1]);
+    const wsRefs = [];
+    for (const wsFile of PORTAL_WORKSPACE_FILES) {
+      const wsSrc = fs.readFileSync(wsFile, 'utf8');
+      for (const m of wsSrc.matchAll(/\bApp\.([a-zA-Z0-9_]+)/g)) {
+        wsRefs.push(m[1]);
+      }
+    }
+    const allRefs = [...new Set([...htmlRefs, ...wsRefs])];
+    assert.ok(allRefs.length > 0, 'Expected App.<name> references in portal/index.html and portal/workspaces/*.js');
+    const missing = allRefs.filter(name => PApp[name] === undefined);
+    assert.strictEqual(missing.length, 0, `Missing window.App exports: ${missing.join(', ')}`);
   });
 }
 
@@ -1760,17 +1879,17 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
   const storageKey = dom.winObj.CONFIG.SHARED_STORAGE_KEY || 'siap_apii_shared_db_v3';
   assert.strictEqual(dom.storageObj.getItem(storageKey), null, 'Public VM localStorage must start empty');
 
-  dom.fireDomReady();
+  await dom.fireDomReady();
   const PPub = dom.winObj.PublicApp;
 
-  runCheck('Test 20B.1: /public auto-seeds sharedDb on fresh empty localStorage', () => {
+  await runCheck('Test 20B.1: /public auto-seeds sharedDb on fresh empty localStorage', () => {
     const seededRaw = dom.storageObj.getItem(storageKey);
     assert.ok(seededRaw, '/public must auto-seed sharedDb on fresh empty localStorage');
     const shared = PPub.getSharedDb();
     assert.ok(shared.surat.length > 0 && shared.anggota.length > 0 && shared.kas.transactions.length > 0 && shared.causes.length > 0, 'Seeded sharedDb must contain core datasets');
   });
 
-  runCheck('Test 20B.2: ?token= deep-link & strict Verification Hub + Tamper Alert', () => {
+  await runCheck('Test 20B.2: ?token= deep-link & strict Verification Hub + Tamper Alert', () => {
     const shared = PPub.getSharedDb();
     const validSurat = shared.surat.find(s => s.status === 'APPROVED');
     assert.ok(validSurat, 'Seed sharedDb must contain an APPROVED surat');
@@ -1802,7 +1921,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.ok(dom.getEl('verif-surat-result').innerHTML.includes('BELUM DISAHKAN'), 'Unapproved AJUKAN document must be rejected by Verification Hub');
   });
 
-  runCheck('Test 20B.3: QRIS Donation syncs sharedDb.kas.balances & sharedDb.causes', () => {
+  await runCheck('Test 20B.3: QRIS Donation syncs sharedDb.kas.balances & sharedDb.causes', () => {
     const beforeBal = Number(PPub.getSharedDb().kas.balances.DPP_PUSAT.INFAQ_DAKWAH || 0);
     const beforeCause = Number(PPub.getSharedDb().causes[0].current || 0);
     dom.getEl('infaq-custom-input').value = '200000';
@@ -1821,7 +1940,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.strictEqual(afterDb.causes[0].current, beforeCause + addedTrx.nominal, 'sharedDb.causes[0].current must live-sync with QRIS donation');
   });
 
-  runCheck('Test 20B.4: Public site clean of Portal Pengurus links & uses Google Maps Geospatial Hub', () => {
+  await runCheck('Test 20B.4: Public site clean of Portal Pengurus links & uses Google Maps Geospatial Hub', () => {
     const publicHtml = fs.readFileSync('public/index.html', 'utf8');
     const publicAppSrc = fs.readFileSync('public/app.js', 'utf8');
     const devServerSrc = fs.readFileSync('scripts/dev-server.mjs', 'utf8');
@@ -1854,11 +1973,17 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
 // TEST 21: Automated Antislop & Zero-Alert Gate
 // =========================================================================
 console.log('\n--- TEST 21: Automated Antislop & Zero-Alert Gate ---');
-runCheck('Test 21: Zero alert/prompt/confirm, Unsplash/dummyimage URL, ping/pulse, viewport lock, LaTeX, em-dash & emojis across 11 files', () => {
+await runCheck('Test 21: Zero alert/prompt/confirm, Unsplash/dummyimage URL, ping/pulse, viewport lock, LaTeX, em-dash & emojis across all runtime files', () => {
   const runtimeFiles = [
     'portal/index.html',
     'portal/app.js',
+    'portal/lib/a4.js',
+    ...PORTAL_WORKSPACE_FILES,
     'portal/state.js',
+    'portal/repo.js',
+    'portal/adapters.js',
+    'portal/demo/core.js',
+    'portal/demo/accounts.js',
     'portal/auth.js',
     'portal/config.js',
     'portal/sw.js',
@@ -1893,19 +2018,21 @@ runCheck('Test 21: Zero alert/prompt/confirm, Unsplash/dummyimage URL, ping/puls
 // TEST 22: Frontend-to-GAS Backend Route Parity (Code.gs vs portal & public)
 // =========================================================================
 console.log('\n--- TEST 22: Frontend-to-GAS Backend API Route Parity ---');
-runCheck('Test 22: 100% parity across all syncApiSafe & ApiClient.request calls in portal/app.js & public/app.js against apps-script/Code.gs', () => {
+await runCheck('Test 22: 100% parity across all syncApiSafe & ApiClient.request calls in split portal & public files against apps-script/Code.gs', () => {
   const codeGsSrc = fs.readFileSync('apps-script/Code.gs', 'utf8');
   const gasRoutes = new Set([
     ...[...codeGsSrc.matchAll(/case\s+'([^']+)'\s*:/g)].map(m => m[1]),
     ...[...codeGsSrc.matchAll(/action\s*===\s*'([^']+)'/g)].map(m => m[1])
   ]);
-  for (const f of ['portal/app.js', 'public/app.js']) {
+  for (const f of [...PORTAL_SPLIT_FILES, 'public/app.js']) {
     const src = fs.readFileSync(f, 'utf8');
     const calls = [
       ...[...src.matchAll(/syncApiSafe\(\s*'([^']+)'/g)].map(m => m[1]),
       ...[...src.matchAll(/ApiClient\.(?:request|get|post)\(\s*'([^']+)'/g)].map(m => m[1])
     ];
-    assert.ok(calls.length > 0, `Expected API calls in ${f}`);
+    if (f === 'public/app.js') {
+      assert.ok(calls.length > 0, `Expected API calls in ${f}`);
+    }
     const unmapped = [...new Set(calls)].filter(a => !gasRoutes.has(a));
     assert.strictEqual(unmapped.length, 0, `Unmapped GAS actions in ${f}: ${unmapped.join(', ')}`);
   }
