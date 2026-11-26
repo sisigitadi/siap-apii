@@ -83,7 +83,7 @@ function handleSaveSuratMasuk_(session, payload) {
 
   var wilayahId = resolveAuthorizedWilayah_(session, payload && payload.wilayah_id);
 
-  var pdfFileUrl = (payload && payload.pdf_file_url) || '';
+  var pdfFileUrl = (payload && (payload.pdf_file_url || payload.pdf_file_id || payload.file_id)) || '';
   var base64Upload = payload && (payload.pdf_base64 || payload.file_base64 || payload.base64_data);
   if (base64Upload) {
     var fileName = (payload && (payload.file_name || payload.fileName)) || ('surat-masuk-' + new Date().getTime() + '.pdf');

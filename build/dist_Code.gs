@@ -2,7 +2,7 @@
  * SIAP APII v3.0.0 Enterprise - dist_Code.gs (Bundled Distribution)
  * Single-File Distribution untuk Google Apps Script Web App
  * 
- * Tanggal Kompilasi: 2026-11-26T15:46:21.009Z
+ * Tanggal Kompilasi: 2026-11-26T16:03:06.831Z
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
  */
@@ -1316,16 +1316,30 @@ function handleGenerateSKKepengurusan_(session, payload) {
   var namaWilayah = wilayahRow ? wilayahRow[COL_WILAYAH.NAMA] : 'Wilayah';
   var konsideran = getKonsideranSKStruktur(namaWilayah, payload && payload.periode_tahun);
 
+  if (payload && payload.menimbang) {
+    konsideran.menimbang = Array.isArray(payload.menimbang) ? payload.menimbang : [String(payload.menimbang)];
+  }
+  if (payload && payload.memutuskan) {
+    konsideran.memutuskan = Array.isArray(payload.memutuskan) ? payload.memutuskan : [String(payload.memutuskan)];
+  }
+
+  var perihal = (payload && (payload.perihal || payload.judul)) || ('Pengesahan Susunan Personalia Pengurus ' + namaWilayah);
+  var tujuan = (payload && payload.tujuan) || ('Jajaran Pengurus & Anggota ' + namaWilayah);
   var kontenJson = {
+    kode_perihal: 'SK',
+    is_dual_signature: true,
     konsideran: konsideran,
     personalia: (payload && payload.personalia_list) || []
   };
+  if (payload && payload.isi) {
+    kontenJson.isi = payload.isi;
+  }
 
   return handleSaveSurat_(session, {
     wilayah_id: wilayahId,
     tipe: 'Surat Keputusan (SK)',
-    perihal: 'Pengesahan Susunan Personalia Pengurus ' + namaWilayah,
-    tujuan: 'Jajaran Pengurus & Anggota ' + namaWilayah,
+    perihal: perihal,
+    tujuan: tujuan,
     konten_json: kontenJson,
     status: 'AJUKAN'
   });
@@ -1421,7 +1435,7 @@ function handleSaveSuratMasuk_(session, payload) {
 
   var wilayahId = resolveAuthorizedWilayah_(session, payload && payload.wilayah_id);
 
-  var pdfFileUrl = (payload && payload.pdf_file_url) || '';
+  var pdfFileUrl = (payload && (payload.pdf_file_url || payload.pdf_file_id || payload.file_id)) || '';
   var base64Upload = payload && (payload.pdf_base64 || payload.file_base64 || payload.base64_data);
   if (base64Upload) {
     var fileName = (payload && (payload.file_name || payload.fileName)) || ('surat-masuk-' + new Date().getTime() + '.pdf');
@@ -2028,7 +2042,7 @@ function handleSaveKasMasuk_(session, payload) {
   var bufferGuard = validateCashBufferRule_(payload && payload.metode, numNominal);
   if (!bufferGuard.ok) return bufferGuard;
 
-  var buktiUrl = (payload && payload.bukti_url) || '';
+  var buktiUrl = (payload && (payload.bukti_url || payload.bukti_file_id || payload.file_id)) || '';
   if (payload && payload.bukti_base64) {
     var valUpload = validateAndDecodeUpload_(payload.bukti_base64, payload.mime_type, payload.file_name || 'bukti-kas.webp', { category: '03_BUKTI_KAS' });
     if (!valUpload.ok) return valUpload;
@@ -2073,7 +2087,7 @@ function handleAjukanKasKeluar_(session, payload) {
     return apiErr_('SHARIA_GUARD', shariaCheck.error);
   }
 
-  var buktiUrl = (payload && payload.bukti_url) || '';
+  var buktiUrl = (payload && (payload.bukti_url || payload.bukti_file_id || payload.file_id)) || '';
   if (payload && payload.bukti_base64) {
     var valUpload = validateAndDecodeUpload_(payload.bukti_base64, payload.mime_type, payload.file_name || 'nota-bkk.webp', { category: '03_BUKTI_KAS' });
     if (!valUpload.ok) return valUpload;
@@ -2474,7 +2488,7 @@ function handleSubmitDivisiLPJ_(session, payload) {
   var preRow = dbFindOne('Sheet_Divisi', { id: programId });
   if (!preRow) return apiErr_('NOT_FOUND', 'Program kerja tidak ditemukan.');
 
-  var lpjDriveUrl = (payload && payload.lpj_drive_url) || '';
+  var lpjDriveUrl = (payload && (payload.lpj_drive_url || payload.lpj_file_id || payload.file_id)) || '';
   var lpjBase64 = payload && (payload.lpj_base64 || payload.file_base64 || payload.base64_data);
   if (lpjBase64) {
     var fileName = (payload && (payload.file_name || payload.fileName)) || ('LPJ-' + programId + '.pdf');

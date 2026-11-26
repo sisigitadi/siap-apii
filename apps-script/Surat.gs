@@ -195,16 +195,30 @@ function handleGenerateSKKepengurusan_(session, payload) {
   var namaWilayah = wilayahRow ? wilayahRow[COL_WILAYAH.NAMA] : 'Wilayah';
   var konsideran = getKonsideranSKStruktur(namaWilayah, payload && payload.periode_tahun);
 
+  if (payload && payload.menimbang) {
+    konsideran.menimbang = Array.isArray(payload.menimbang) ? payload.menimbang : [String(payload.menimbang)];
+  }
+  if (payload && payload.memutuskan) {
+    konsideran.memutuskan = Array.isArray(payload.memutuskan) ? payload.memutuskan : [String(payload.memutuskan)];
+  }
+
+  var perihal = (payload && (payload.perihal || payload.judul)) || ('Pengesahan Susunan Personalia Pengurus ' + namaWilayah);
+  var tujuan = (payload && payload.tujuan) || ('Jajaran Pengurus & Anggota ' + namaWilayah);
   var kontenJson = {
+    kode_perihal: 'SK',
+    is_dual_signature: true,
     konsideran: konsideran,
     personalia: (payload && payload.personalia_list) || []
   };
+  if (payload && payload.isi) {
+    kontenJson.isi = payload.isi;
+  }
 
   return handleSaveSurat_(session, {
     wilayah_id: wilayahId,
     tipe: 'Surat Keputusan (SK)',
-    perihal: 'Pengesahan Susunan Personalia Pengurus ' + namaWilayah,
-    tujuan: 'Jajaran Pengurus & Anggota ' + namaWilayah,
+    perihal: perihal,
+    tujuan: tujuan,
     konten_json: kontenJson,
     status: 'AJUKAN'
   });

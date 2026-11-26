@@ -713,23 +713,196 @@ const PublicApp = (() => {
   let activeTenant = null;
   let watermarkedKtpBlob = null;
   let watermarkedKtpDataUrl = null;
+  let watermarkedKtpMime = 'image/webp';
+  let watermarkedKtpFileName = 'ktp-watermark.webp';
+  let compressedPasfotoBlob = null;
+  let compressedPasfotoDataUrl = null;
+  let compressedPasfotoMime = 'image/webp';
+  let compressedPasfotoFileName = 'pasfoto.webp';
   let currentQrisDraft = null;
   let currentModalWarta = [];
+  let visitorRecorded = false;
+
+  const serverState = {
+    wilayahStatus: 'idle',
+    wilayahError: '',
+    wilayah: [],
+    contentStatus: 'idle',
+    contentError: '',
+    warta: [],
+    wartaIsFallback: false,
+    agendaStatus: 'idle',
+    agendaError: '',
+    agenda: [],
+    agendaIsFallback: false,
+    causesStatus: 'idle',
+    causesError: '',
+    causes: [],
+    kasStatus: 'idle',
+    kasError: '',
+    kasBalances: { total: 0, zakat: 0, infaq_dakwah: 0, wakaf: 0, amil_operasional: 0 },
+    kasByWilayah: {}
+  };
+
+  function isDemoMode() {
+    if (typeof Config !== 'undefined' && typeof Config.isDemoMode === 'function') {
+      return Config.isDemoMode();
+    }
+    if (typeof CONFIG !== 'undefined' && typeof CONFIG.isDemoMode === 'function') {
+      return CONFIG.isDemoMode();
+    }
+    return false;
+  }
+
+  function renderDemoModeBanner() {
+    const banner = document.getElementById('public-demo-mode-banner');
+    if (!banner) return;
+    if (!isDemoMode()) {
+      banner.classList.add('hidden');
+      if (banner.style) banner.style.display = 'none';
+      return;
+    }
+
+    banner.classList.remove('hidden');
+    if (banner.style) banner.style.display = 'flex';
+
+    const exitBtn = document.getElementById('btn-public-exit-demo');
+    if (exitBtn) {
+      const host = (typeof window !== 'undefined' && window.location && window.location.hostname)
+        ? String(window.location.hostname).toLowerCase()
+        : '';
+      const isDedicatedDemoHost = /^(www\.)?siapii\.sigitadi\.id$/i.test(host);
+      exitBtn.classList.toggle('hidden', isDedicatedDemoHost);
+      if (!exitBtn.dataset.bound) {
+        exitBtn.dataset.bound = '1';
+        exitBtn.addEventListener('click', () => {
+          try {
+            if (typeof window !== 'undefined' && window.sessionStorage) {
+              window.sessionStorage.removeItem(CONFIG.RUNTIME_SESSION_KEY || 'siap_apii_runtime_mode');
+            }
+            if (typeof window !== 'undefined' && window.location) {
+              const url = new URL(window.location.href);
+              url.searchParams.set('demo', '0');
+              window.location.href = url.toString();
+            }
+          } catch (e) {}
+        });
+      }
+    }
+  }
+
+  function setButtonBusy(btn, isBusy, busyLabel) {
+    if (!btn) return;
+    if (isBusy) {
+      if (!btn.dataset.origHtml) {
+        btn.dataset.origHtml = btn.innerHTML;
+      }
+      btn.disabled = true;
+      btn.setAttribute('aria-busy', 'true');
+      btn.classList.add('opacity-70', 'cursor-wait');
+      if (busyLabel) {
+        btn.innerHTML = `<span class="inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" aria-hidden="true"></span><span>${escapeHtml(busyLabel)}</span>`;
+      }
+    } else {
+      btn.disabled = false;
+      btn.removeAttribute('aria-busy');
+      btn.classList.remove('opacity-70', 'cursor-wait');
+      if (btn.dataset.origHtml) {
+        btn.innerHTML = btn.dataset.origHtml;
+      }
+    }
+  }
+
+  function setFormError(elId, message) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    if (!message) {
+      el.textContent = '';
+      el.classList.add('hidden');
+      return;
+    }
+    el.textContent = message;
+    el.classList.remove('hidden');
+  }
+
+  function renderLoadingStateHtml(message) {
+    return `
+      <div class="col-span-full p-6 rounded-xl bg-surface-container-lowest border border-surface-container-high flex items-center justify-center gap-3 text-xs text-on-surface-variant" role="status" aria-live="polite">
+        <span class="inline-block w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin shrink-0" aria-hidden="true"></span>
+        <span class="font-medium">${escapeHtml(message)}</span>
+      </div>
+    `;
+  }
+
+  function renderEmptyStateHtml(message, sectionKey) {
+    return `
+      <div class="col-span-full p-6 rounded-xl bg-surface-container-lowest border border-surface-container-high flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-on-surface-variant">
+        <span>${escapeHtml(message)}</span>
+        <button type="button" onclick="PublicApp.retrySection('${escapeHtml(sectionKey)}')" class="min-h-[44px] px-4 py-2 rounded-lg border border-surface-container-highest bg-surface-container-low hover:bg-surface-container text-primary font-bold text-xs shrink-0 transition-colors">
+          Muat Ulang
+        </button>
+      </div>
+    `;
+  }
+
+  function renderErrorStateHtml(message, sectionKey) {
+    return `
+      <div class="col-span-full p-5 rounded-xl bg-red-50 border border-red-300 text-red-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs" role="alert">
+        <div class="flex items-start gap-2">
+          <span class="material-symbols-outlined text-[18px] text-red-800 shrink-0" aria-hidden="true">error</span>
+          <div>
+            <strong class="block text-red-900">Gagal Memuat Data Server</strong>
+            <span>${escapeHtml(message || 'Terjadi gangguan koneksi ke server API.')}</span>
+          </div>
+        </div>
+        <button type="button" onclick="PublicApp.retrySection('${escapeHtml(sectionKey)}')" class="min-h-[44px] px-4 py-2 rounded-lg bg-red-800 hover:bg-red-900 text-white font-bold text-xs shrink-0 transition-colors">
+          Coba Lagi
+        </button>
+      </div>
+    `;
+  }
 
   function init() {
-    ensureSharedDb();
+    renderDemoModeBanner();
+    if (isDemoMode()) {
+      ensureSharedDb();
+    }
     detectCurrentTenant();
     setupTenantSelectorDropdown();
     setupMobileNavDrawer();
     setupModalKeyboardHandlers();
     setupHashRouter();
     setupKtpWatermarker();
+    setupPasfotoCompressor();
     setupInfaqCalculator();
     setupVerificationHub();
     renderActiveTenantView();
+
+    if (!isDemoMode()) {
+      loadServerWilayahAndData();
+    }
   }
 
   function getSharedDb() {
+    if (!isDemoMode()) {
+      return {
+        wilayah: serverState.wilayah.slice(),
+        cms: serverState.warta.slice(),
+        agenda: serverState.agenda.slice(),
+        causes: serverState.causes.slice(),
+        kas: {
+          balances: Object.assign({}, serverState.kasByWilayah),
+          transactions: []
+        },
+        surat: [],
+        suratMasuk: [],
+        anggota: [],
+        muallaf: [],
+        consultations: [],
+        advokasi: []
+      };
+    }
+
     const key = CONFIG.SHARED_STORAGE_KEY || 'siap_apii_shared_db_v3';
     try {
       const raw = localStorage.getItem(key);
@@ -748,6 +921,7 @@ const PublicApp = (() => {
   }
 
   function ensureDbCollections(db) {
+    if (!isDemoMode()) return db;
     const seed = buildInitialSharedDb();
     let changed = false;
 
@@ -783,10 +957,12 @@ const PublicApp = (() => {
   }
 
   function ensureSharedDb() {
+    if (!isDemoMode()) return null;
     return getSharedDb();
   }
 
   function saveSharedDb(db) {
+    if (!isDemoMode()) return;
     try {
       localStorage.setItem(CONFIG.SHARED_STORAGE_KEY || 'siap_apii_shared_db_v3', JSON.stringify(db));
     } catch (e) {
@@ -798,19 +974,41 @@ const PublicApp = (() => {
   // 3. TENANT RESOLUTION, WILDCARD HOSTNAME SNIFFER & DROPDOWN SYNC
   // =========================================================================
   function getAllActiveTenants() {
-    const db = getSharedDb();
     const configMap = {};
     (CONFIG.TENANTS || []).forEach(t => {
       configMap[t.code] = t;
     });
 
     const pusatBase = configMap.DPP_PUSAT || CONFIG.TENANTS[0];
-    const wilayahList = (db.wilayah || []).filter(w => w.isActive !== false);
+    let wilayahList = [];
+    let settingsTenants = null;
+
+    if (isDemoMode()) {
+      const db = getSharedDb();
+      wilayahList = (db.wilayah || []).filter(w => w.isActive !== false);
+      settingsTenants = db.settings && db.settings.tenants ? db.settings.tenants : null;
+    } else if (serverState.wilayah.length > 0) {
+      wilayahList = serverState.wilayah.filter(w => w.isActive !== false);
+    } else {
+      wilayahList = (CONFIG.TENANTS || []).map(t => ({
+        code: t.code,
+        name: t.name,
+        slug: t.slug,
+        level: t.level,
+        phone: t.phone,
+        city: t.city,
+        address: t.address,
+        lat: t.lat,
+        lng: t.lng,
+        zoom: t.zoom,
+        isActive: true
+      }));
+    }
 
     return wilayahList.map(w => {
       const cfg = configMap[w.code] || {};
       const shortSlug = w.slug || w.code.toLowerCase().replace(/^dp[pw]_/, '');
-      const settingsTenant = db.settings && db.settings.tenants ? db.settings.tenants[w.code] : null;
+      const settingsTenant = settingsTenants ? settingsTenants[w.code] : null;
 
       return {
         code: w.code,
@@ -856,12 +1054,13 @@ const PublicApp = (() => {
     ) || null;
   }
 
-  function detectCurrentTenant() {
+  function detectCurrentTenant(options = {}) {
     const tenants = getAllActiveTenants();
-    const db = getSharedDb();
+    const db = isDemoMode() ? getSharedDb() : null;
     const host = window.location.hostname.toLowerCase();
     const urlParams = new URLSearchParams(window.location.search);
     const queryDpw = urlParams.get('dpw');
+    const deferNotFoundModal = Boolean(options.deferNotFoundModal);
 
     // Prioritas 1: Query param ?dpw=...
     if (queryDpw) {
@@ -870,13 +1069,15 @@ const PublicApp = (() => {
         activeTenant = match;
         return activeTenant;
       }
-      // Check if slug belongs to inactive wilayah or unknown
-      setTimeout(() => {
-        showDpwNotFoundModal(queryDpw);
-      }, 250);
-      const newUrl = new URL(window.location.href);
-      newUrl.searchParams.delete('dpw');
-      window.history.replaceState({}, '', newUrl.toString());
+      // Wait for server wilayah list before declaring DPW not found in server mode
+      if (!deferNotFoundModal && (isDemoMode() || serverState.wilayahStatus === 'ready')) {
+        setTimeout(() => {
+          showDpwNotFoundModal(queryDpw);
+        }, 250);
+        const newUrl = new URL(window.location.href);
+        newUrl.searchParams.delete('dpw');
+        window.history.replaceState({}, '', newUrl.toString());
+      }
     }
 
     // Prioritas 2: Wildcard Subdomain ({slug}.apologetislamindonesia.or.id atau {slug}.localhost)
@@ -889,13 +1090,14 @@ const PublicApp = (() => {
           activeTenant = subMatch;
           return activeTenant;
         }
-        // Inactive or unknown subdomain
-        const inactiveMatch = (db.wilayah || []).find(w =>
-          w.slug === sub || w.code.toLowerCase() === sub || w.code.toLowerCase().replace(/^dp[pw]_/, '') === sub
-        );
-        setTimeout(() => {
-          showDpwNotFoundModal(inactiveMatch ? inactiveMatch.name : sub);
-        }, 350);
+        if (!deferNotFoundModal && (isDemoMode() || serverState.wilayahStatus === 'ready')) {
+          const inactiveMatch = db ? (db.wilayah || []).find(w =>
+            w.slug === sub || w.code.toLowerCase() === sub || w.code.toLowerCase().replace(/^dp[pw]_/, '') === sub
+          ) : null;
+          setTimeout(() => {
+            showDpwNotFoundModal(inactiveMatch ? inactiveMatch.name : sub);
+          }, 350);
+        }
       }
     }
 
@@ -912,6 +1114,11 @@ const PublicApp = (() => {
     const match = matchTenantSlug(tenants, slugOrCode);
     if (match) {
       activeTenant = match;
+      if (!isDemoMode()) {
+        serverState.contentStatus = 'loading';
+        serverState.agendaStatus = 'loading';
+        serverState.kasStatus = 'loading';
+      }
       renderActiveTenantView();
 
       const newUrl = new URL(window.location.href);
@@ -922,6 +1129,10 @@ const PublicApp = (() => {
       }
       window.history.pushState({}, '', newUrl.toString());
       showToast(`Wilayah beralih ke: ${match.name}`);
+
+      if (!isDemoMode()) {
+        loadTenantServerSections(match);
+      }
     } else {
       showDpwNotFoundModal(slugOrCode);
     }
@@ -1087,19 +1298,306 @@ const PublicApp = (() => {
   function renderNationalTicker() {
     const track = document.getElementById('national-ticker-track');
     if (!track) return;
-    const db = getSharedDb();
-    const nationalCms = (db.cms || []).filter(c => c.tenantId === 'DPP_PUSAT' && (c.status || 'PUBLISHED') === 'PUBLISHED');
+    const cmsSource = isDemoMode()
+      ? (getSharedDb().cms || []).filter(c => c.tenantId === 'DPP_PUSAT' && (c.status || 'PUBLISHED') === 'PUBLISHED')
+      : serverState.warta;
 
     const segments = [
       `SK Kemenkumham RI: <strong class="tabular-nums">${escapeHtml(CONFIG.LEGAL_SK || 'AHU-0014970.AH.01.04.Tahun 2023')}</strong>`
     ];
-    nationalCms.slice(0, 3).forEach(item => {
+    cmsSource.slice(0, 3).forEach(item => {
       segments.push(`<strong>${escapeHtml((item.kategori || 'MAKLUMAT').toUpperCase())}:</strong> ${escapeHtml(item.judul)}`);
     });
     segments.push('Pendaftaran KTA APII 100% Gratis');
     segments.push('Transparansi 4 Kantong Kas Syar\'i');
 
     track.innerHTML = `<span>${segments.join(' &nbsp;|&nbsp; ')}</span>`;
+  }
+
+  function makeSummaryText(konten) {
+    const clean = String(konten || '').trim();
+    if (clean.length <= 160) return clean;
+    return clean.substring(0, 157).trim() + '...';
+  }
+
+  function formatDateOnly(str) {
+    const s = String(str || '').trim();
+    if (!s) return '';
+    return s.split(' ')[0];
+  }
+
+  function parseAgendaServerItem(item) {
+    const raw = String(item.konten || '').trim();
+    const parts = raw.split('|').map(p => p.trim()).filter(Boolean);
+    const monthsShort = ['JAN', 'FEB', 'MAR', 'APR', 'MEI', 'JUN', 'JUL', 'AGU', 'SEP', 'OKT', 'NOV', 'DES'];
+    const monthNamesId = {
+      januari: 'JAN', februari: 'FEB', maret: 'MAR', april: 'APR', mei: 'MEI', juni: 'JUN',
+      juli: 'JUL', agustus: 'AGU', september: 'SEP', oktober: 'OKT', november: 'NOV', desember: 'DES'
+    };
+
+    let location = parts[0] || raw || 'Sekretariat APII';
+    let speaker = item.author || 'Tim Asatidz APII';
+    let day = '';
+    let month = '';
+
+    parts.forEach(part => {
+      if (/^(pemateri|narasumber)\s*:/i.test(part)) {
+        speaker = part.replace(/^(pemateri|narasumber)\s*:/i, '').trim() || speaker;
+      } else {
+        const textDateMatch = part.match(/\b(\d{1,2})\s+(januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)\b/i);
+        if (textDateMatch) {
+          day = String(textDateMatch[1]).padStart(2, '0');
+          month = monthNamesId[textDateMatch[2].toLowerCase()] || '';
+        }
+      }
+    });
+
+    if (!day || !month) {
+      const d = parseDate(formatDateOnly(item.updated_at));
+      if (!isNaN(d.getTime())) {
+        day = String(d.getDate()).padStart(2, '0');
+        month = monthsShort[d.getMonth()] || 'NOV';
+      } else {
+        day = '--';
+        month = 'AGD';
+      }
+    }
+
+    return {
+      id: item.id,
+      tenantId: item.wilayah_id,
+      day,
+      month,
+      category: item.kategori || 'AGENDA',
+      title: item.judul || 'Agenda Kajian APII',
+      speaker,
+      location
+    };
+  }
+
+  function renderServerErrorBanner() {
+    const banner = document.getElementById('public-server-error-banner');
+    const textEl = document.getElementById('public-server-error-text');
+    if (!banner) return;
+    if (isDemoMode() || serverState.wilayahStatus !== 'error') {
+      banner.classList.add('hidden');
+      return;
+    }
+    if (textEl) {
+      textEl.textContent = serverState.wilayahError || 'Gagal memuat daftar wilayah dari server.';
+    }
+    banner.classList.remove('hidden');
+  }
+
+  async function loadWilayahFromServer() {
+    serverState.wilayahStatus = 'loading';
+    serverState.wilayahError = '';
+    renderServerErrorBanner();
+
+    const res = await ApiClient.request('getWilayahList');
+    if (!res.ok || !res.data || !Array.isArray(res.data.list)) {
+      serverState.wilayahStatus = 'error';
+      serverState.wilayahError = res.error || 'Gagal memuat daftar wilayah aktif dari server.';
+      renderServerErrorBanner();
+      return false;
+    }
+
+    const configMap = {};
+    (CONFIG.TENANTS || []).forEach(t => { configMap[t.code] = t; });
+
+    serverState.wilayah = res.data.list.map(w => {
+      const cfg = configMap[w.id] || {};
+      const shortSlug = w.slug || String(w.id || '').toLowerCase().replace(/^dp[pw]_/, '');
+      return {
+        code: w.id,
+        name: w.nama || cfg.name || w.id,
+        slug: shortSlug,
+        kode: w.kode || '',
+        level: cfg.level || (w.id === 'DPP_PUSAT' ? 'DPP' : 'DPW'),
+        phone: cfg.phone || CONFIG.TENANTS[0].phone,
+        city: cfg.city || '',
+        address: w.alamat || cfg.address || '',
+        lat: cfg.lat,
+        lng: cfg.lng,
+        zoom: cfg.zoom,
+        isActive: w.is_active !== false && String(w.is_active).toUpperCase() !== 'FALSE'
+      };
+    });
+    serverState.wilayahStatus = 'ready';
+    renderServerErrorBanner();
+    detectCurrentTenant();
+    return true;
+  }
+
+  async function loadPublicContentFromServer(tenant) {
+    const target = tenant || getActiveTenant();
+    serverState.contentStatus = 'loading';
+    serverState.contentError = '';
+    renderRegionalWartaAndAgenda();
+
+    const res = await ApiClient.request('getPublicContent', { wilayah: target.slug });
+    if (!res.ok || !res.data) {
+      serverState.contentStatus = 'error';
+      serverState.contentError = res.error || 'Gagal memuat warta dan maklumat dari server.';
+      serverState.warta = [];
+      renderRegionalWartaAndAgenda();
+      return;
+    }
+
+    const rawItems = Array.isArray(res.data.warta_maklumat) ? res.data.warta_maklumat : [];
+    let wartaOnly = rawItems.filter(item => String(item.kategori || '').toUpperCase() !== 'AGENDA');
+    let isFallback = wartaOnly.some(item => item.wilayah_id === 'DPP_PUSAT') && target.code !== 'DPP_PUSAT';
+
+    if (wartaOnly.length === 0 && target.code !== 'DPP_PUSAT') {
+      const pusatRes = await ApiClient.request('getPublicContent', { wilayah: 'pusat' });
+      if (pusatRes.ok && pusatRes.data && Array.isArray(pusatRes.data.warta_maklumat)) {
+        wartaOnly = pusatRes.data.warta_maklumat.filter(item => String(item.kategori || '').toUpperCase() !== 'AGENDA');
+        isFallback = wartaOnly.length > 0;
+      }
+    }
+
+    serverState.warta = wartaOnly.map(item => ({
+      id: item.id,
+      tenantId: item.wilayah_id,
+      kategori: item.kategori || 'WARTA',
+      judul: item.judul || '',
+      konten: item.konten || '',
+      ringkasan: makeSummaryText(item.konten || ''),
+      penulis: item.author || 'Sekretariat APII',
+      tanggal: formatDateOnly(item.updated_at || '')
+    }));
+    serverState.wartaIsFallback = isFallback;
+    serverState.contentStatus = 'ready';
+    renderNationalTicker();
+    renderRegionalWartaAndAgenda();
+  }
+
+  async function loadPublicAgendaFromServer(tenant) {
+    const target = tenant || getActiveTenant();
+    serverState.agendaStatus = 'loading';
+    serverState.agendaError = '';
+    renderRegionalWartaAndAgenda();
+
+    const res = await ApiClient.request('getPublicAgenda', { wilayah: target.slug });
+    if (!res.ok || !res.data) {
+      serverState.agendaStatus = 'error';
+      serverState.agendaError = res.error || 'Gagal memuat agenda kajian dari server.';
+      serverState.agenda = [];
+      renderGeoDakwah();
+      renderRegionalWartaAndAgenda();
+      return;
+    }
+
+    const list = Array.isArray(res.data.list) ? res.data.list : [];
+    serverState.agenda = list.map(parseAgendaServerItem);
+    serverState.agendaIsFallback = target.code !== 'DPP_PUSAT' && list.some(item => item.wilayah_id === 'DPP_PUSAT');
+    serverState.agendaStatus = 'ready';
+    renderGeoDakwah();
+    renderRegionalWartaAndAgenda();
+  }
+
+  async function loadPublicCausesFromServer() {
+    serverState.causesStatus = 'loading';
+    serverState.causesError = '';
+    renderCrowdfunding();
+
+    const res = await ApiClient.request('getPublicCauses');
+    if (!res.ok || !res.data) {
+      serverState.causesStatus = 'error';
+      serverState.causesError = res.error || 'Gagal memuat program crowdfunding dari server.';
+      serverState.causes = [];
+      renderCrowdfunding();
+      return;
+    }
+
+    const list = Array.isArray(res.data.list) ? res.data.list : [];
+    serverState.causes = list.map(c => ({
+      id: c.id,
+      tenantId: c.wilayah_id,
+      title: c.judul_program || 'Program Dakwah APII',
+      target: Number(c.target_nominal) || 0,
+      current: Number(c.terkumpul_nominal) || 0,
+      donorsCount: c.donors_count !== undefined ? Number(c.donors_count) : null,
+      kantongSyariah: c.divisi_kode || 'INFAQ_DAKWAH',
+      deskripsi: c.deskripsi || ''
+    }));
+    serverState.causesStatus = 'ready';
+    renderCrowdfunding();
+  }
+
+  async function loadKasTransparencyFromServer(tenant) {
+    const target = tenant || getActiveTenant();
+    serverState.kasStatus = 'loading';
+    serverState.kasError = '';
+    renderInfaqView();
+
+    const res = await ApiClient.request('getKasTransparency', { wilayah: target.code });
+    if (!res.ok || !res.data) {
+      serverState.kasStatus = 'error';
+      serverState.kasError = res.error || 'Gagal memuat saldo transparansi kas dari server.';
+      renderInfaqView();
+      return;
+    }
+
+    serverState.kasBalances = res.data.balances || { total: 0, zakat: 0, infaq_dakwah: 0, wakaf: 0, amil_operasional: 0 };
+    serverState.kasByWilayah = res.data.by_wilayah || {};
+    serverState.kasStatus = 'ready';
+    renderInfaqView();
+  }
+
+  async function loadTenantServerSections(tenant) {
+    const target = tenant || getActiveTenant();
+    await Promise.all([
+      loadPublicContentFromServer(target),
+      loadPublicAgendaFromServer(target),
+      loadPublicCausesFromServer(),
+      loadKasTransparencyFromServer(target)
+    ]);
+  }
+
+  async function loadServerWilayahAndData() {
+    if (isDemoMode()) return;
+    serverState.contentStatus = 'loading';
+    serverState.agendaStatus = 'loading';
+    serverState.causesStatus = 'loading';
+    serverState.kasStatus = 'loading';
+    renderActiveTenantView();
+
+    await loadWilayahFromServer();
+    const current = getActiveTenant();
+    renderActiveTenantView();
+    await loadTenantServerSections(current);
+
+    if (!visitorRecorded && typeof ApiClient !== 'undefined') {
+      visitorRecorded = true;
+      ApiClient.request('recordVisitor', {
+        wilayah_id: current.code,
+        page_viewed: (typeof window !== 'undefined' && window.location) ? (window.location.hash || '#/') : '#/',
+        user_agent: (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : ''
+      }).catch(() => {});
+    }
+  }
+
+  async function reloadServerData() {
+    if (isDemoMode()) {
+      renderActiveTenantView();
+      showToast('Tampilan Mode Demo diperbarui.');
+      return;
+    }
+    await loadServerWilayahAndData();
+  }
+
+  function retrySection(sectionKey) {
+    if (isDemoMode()) {
+      renderActiveTenantView();
+      return;
+    }
+    const target = getActiveTenant();
+    if (sectionKey === 'warta') loadPublicContentFromServer(target);
+    else if (sectionKey === 'agenda') loadPublicAgendaFromServer(target);
+    else if (sectionKey === 'causes') loadPublicCausesFromServer();
+    else if (sectionKey === 'kas') loadKasTransparencyFromServer(target);
+    else loadServerWilayahAndData();
   }
 
   let geoActiveLayerKey = 'roadmap';
@@ -1127,7 +1625,7 @@ const PublicApp = (() => {
     if (tenant && Number.isFinite(Number(tenant.lat)) && Number.isFinite(Number(tenant.lng))) {
       return { lat: Number(tenant.lat), lng: Number(tenant.lng), zoom: Number(tenant.zoom) || 14 };
     }
-    const cityKey = String(tenant?.city || tenant?.name || '').toLowerCase();
+    const cityKey = String([tenant?.city, tenant?.address, tenant?.name].filter(Boolean).join(' ')).toLowerCase();
     for (const key of Object.keys(CITY_GEO_FALLBACKS)) {
       if (cityKey.includes(key)) return CITY_GEO_FALLBACKS[key];
     }
@@ -1358,7 +1856,6 @@ const PublicApp = (() => {
   }
 
   function renderGeoDakwah() {
-    const db = getSharedDb();
     const tenants = getAllActiveTenants();
     const active = getActiveTenant();
     const activeCoords = resolveTenantCoordinates(active);
@@ -1388,25 +1885,35 @@ const PublicApp = (() => {
         const btnClass = isCurrent
           ? 'bg-amber-700 text-white border border-amber-400'
           : 'bg-emerald-800 hover:bg-emerald-700 text-white border border-emerald-700';
-        return `<button type="button" onclick="PublicApp.switchTenantManually('${escapeHtml(t.slug)}')" class="min-h-[36px] px-3 py-1 rounded-lg text-xs font-bold transition-colors ${btnClass}">${escapeHtml(t.name)}</button>`;
+        return `<button type="button" onclick="PublicApp.switchTenantManually('${escapeHtml(t.slug)}')" class="min-h-[44px] px-3 py-1 rounded-lg text-xs font-bold transition-colors ${btnClass}">${escapeHtml(t.name)}</button>`;
       }).join('');
     }
-
-    // Real counts from sharedDb (R-17 compliant)
-    const wilayahCount = tenants.length;
-    const anggotaCount = (db.anggota || []).length;
-    const muallafCount = (db.muallaf || []).length;
-    const agendaCount = (db.agenda || []).length;
 
     const elW = document.getElementById('geo-stat-wilayah');
     const elA = document.getElementById('geo-stat-anggota');
     const elM = document.getElementById('geo-stat-muallaf');
     const elG = document.getElementById('geo-stat-agenda');
 
-    if (elW) elW.textContent = `${wilayahCount} Wilayah Aktif`;
-    if (elA) elA.textContent = `${anggotaCount} Anggota Tercatat`;
-    if (elM) elM.textContent = `${muallafCount} Muallaf Binaan`;
-    if (elG) elG.textContent = `${agendaCount} Agenda Aktif`;
+    if (isDemoMode()) {
+      const db = getSharedDb();
+      if (elW) elW.textContent = `${tenants.length} Wilayah Aktif`;
+      if (elA) elA.textContent = `${(db.anggota || []).length} Anggota Tercatat`;
+      if (elM) elM.textContent = `${(db.muallaf || []).length} Muallaf Binaan`;
+      if (elG) elG.textContent = `${(db.agenda || []).length} Agenda Aktif`;
+    } else {
+      if (elW) {
+        elW.textContent = serverState.wilayahStatus === 'error'
+          ? 'Gagal memuat'
+          : (serverState.wilayahStatus === 'ready' ? `${tenants.length} Wilayah Aktif` : 'Memuat...');
+      }
+      if (elA) elA.textContent = 'Terproteksi UU PDP';
+      if (elM) elM.textContent = 'Data Internal Divisi';
+      if (elG) {
+        elG.textContent = serverState.agendaStatus === 'error'
+          ? 'Gagal memuat'
+          : (serverState.agendaStatus === 'ready' ? `${serverState.agenda.length} Agenda Aktif` : 'Memuat...');
+      }
+    }
 
     const offlineCoords = document.getElementById('geo-offline-coords');
     const offlineGmapsLink = document.getElementById('geo-offline-gmaps-link');
@@ -1422,25 +1929,67 @@ const PublicApp = (() => {
   }
 
   function resolveCrowdfundingCause() {
-    const db = getSharedDb();
     const t = getActiveTenant();
-    const causes = db.causes || [];
+    if (isDemoMode()) {
+      const db = getSharedDb();
+      const causes = db.causes || [];
+      let cause = causes.find(c => c.tenantId === t.code);
+      let isFallback = false;
+      if (!cause && t.code !== 'DPP_PUSAT') {
+        cause = causes.find(c => c.tenantId === 'DPP_PUSAT');
+        isFallback = Boolean(cause);
+      }
+      if (!cause) {
+        cause = t.crowdfunding || CONFIG.TENANTS[0].crowdfunding;
+      }
+      return { cause, isFallback };
+    }
 
-    let cause = causes.find(c => c.tenantId === t.code);
+    const causes = serverState.causes || [];
+    let cause = causes.find(c => c.tenantId === t.code) || null;
     let isFallback = false;
     if (!cause && t.code !== 'DPP_PUSAT') {
-      cause = causes.find(c => c.tenantId === 'DPP_PUSAT');
+      cause = causes.find(c => c.tenantId === 'DPP_PUSAT') || null;
       isFallback = Boolean(cause);
-    }
-    if (!cause) {
-      cause = t.crowdfunding || CONFIG.TENANTS[0].crowdfunding;
     }
     return { cause, isFallback };
   }
 
   function renderCrowdfunding() {
+    const stateBox = document.getElementById('crowdfund-state-box');
+    const contentBox = document.getElementById('crowdfund-content');
+
+    if (!isDemoMode()) {
+      if (serverState.causesStatus === 'loading' || serverState.causesStatus === 'idle') {
+        if (contentBox) contentBox.classList.add('hidden');
+        if (stateBox) {
+          stateBox.classList.remove('hidden');
+          stateBox.innerHTML = renderLoadingStateHtml('Memuat program amal jariyah wilayah dari server...');
+        }
+        return;
+      }
+      if (serverState.causesStatus === 'error') {
+        if (contentBox) contentBox.classList.add('hidden');
+        if (stateBox) {
+          stateBox.classList.remove('hidden');
+          stateBox.innerHTML = renderErrorStateHtml(serverState.causesError, 'causes');
+        }
+        return;
+      }
+    }
+
     const { cause, isFallback } = resolveCrowdfundingCause();
-    if (!cause) return;
+    if (!cause) {
+      if (contentBox) contentBox.classList.add('hidden');
+      if (stateBox) {
+        stateBox.classList.remove('hidden');
+        stateBox.innerHTML = renderEmptyStateHtml('Belum ada program crowdfunding amal jariyah aktif untuk wilayah ini.', 'causes');
+      }
+      return;
+    }
+
+    if (stateBox) stateBox.classList.add('hidden');
+    if (contentBox) contentBox.classList.remove('hidden');
 
     const elTitle = document.getElementById('crowdfund-title');
     const elCurr = document.getElementById('crowdfund-current');
@@ -1448,6 +1997,7 @@ const PublicApp = (() => {
     const elBar = document.getElementById('crowdfund-progress-bar');
     const elPct = document.getElementById('crowdfund-pct');
     const elDonors = document.getElementById('crowdfund-donors');
+    const elDonorsWrap = document.getElementById('crowdfund-donors-wrap');
     const elFallback = document.getElementById('crowdfund-fallback-badge');
 
     const current = Number(cause.current) || 0;
@@ -1457,7 +2007,13 @@ const PublicApp = (() => {
     if (elTitle) elTitle.textContent = cause.title;
     if (elCurr) elCurr.textContent = 'Rp ' + current.toLocaleString('id-ID');
     if (elTgt) elTgt.textContent = 'Rp ' + target.toLocaleString('id-ID');
-    if (elDonors) elDonors.textContent = (Number(cause.donorsCount) || 0).toLocaleString('id-ID');
+    if (elDonorsWrap) {
+      const hasDonors = cause.donorsCount !== null && cause.donorsCount !== undefined && Number.isFinite(Number(cause.donorsCount));
+      elDonorsWrap.classList.toggle('hidden', !hasDonors);
+      if (hasDonors && elDonors) {
+        elDonors.textContent = Number(cause.donorsCount).toLocaleString('id-ID');
+      }
+    }
     if (elBar) elBar.style.width = pct + '%';
     if (elPct) elPct.textContent = pct + '%';
     if (elFallback) elFallback.classList.toggle('hidden', !isFallback);
@@ -1476,7 +2032,6 @@ const PublicApp = (() => {
   }
 
   function renderInfaqView() {
-    const db = getSharedDb();
     const t = getActiveTenant();
     const { bank, isFallback } = resolveBankInfo();
 
@@ -1497,23 +2052,42 @@ const PublicApp = (() => {
 
     // Live 4-Kantong Balance Summary
     const summaryEl = document.getElementById('infaq-kas-summary');
-    if (summaryEl && db.kas && db.kas.balances) {
-      const bal = db.kas.balances[t.code] || db.kas.balances.DPP_PUSAT || {
-        INFAQ_DAKWAH: 0, ZAKAT: 0, WAKAF: 0, AMIL_OPERASIONAL: 0
-      };
-      const wallets = [
-        { key: 'INFAQ_DAKWAH', label: 'Infaq Dakwah', note: 'Kajian & Safari' },
-        { key: 'ZAKAT', label: 'Zakat 8 Ashnaf', note: 'Muallaf & Mustahik' },
-        { key: 'WAKAF', label: 'Wakaf Produktif', note: 'Aset & Studio' },
-        { key: 'AMIL_OPERASIONAL', label: 'Amil Operasional', note: 'Sekretariat' }
-      ];
-      summaryEl.innerHTML = wallets.map(w => `
-        <div class="p-3.5 rounded-xl bg-surface-container-lowest border border-surface-container-high flex flex-col gap-1">
-          <span class="text-[11px] font-bold uppercase text-secondary">${escapeHtml(w.label)}</span>
-          <span class="font-headline font-extrabold text-base sm:text-lg text-primary tabular-nums">Rp ${(Number(bal[w.key]) || 0).toLocaleString('id-ID')}</span>
-          <span class="text-[11px] text-on-surface-variant">${escapeHtml(w.note)}</span>
-        </div>
-      `).join('');
+    if (summaryEl) {
+      if (!isDemoMode() && (serverState.kasStatus === 'loading' || serverState.kasStatus === 'idle')) {
+        summaryEl.innerHTML = renderLoadingStateHtml('Memuat transparansi saldo 4 kantong kas syar\'i dari server...');
+      } else if (!isDemoMode() && serverState.kasStatus === 'error') {
+        summaryEl.innerHTML = renderErrorStateHtml(serverState.kasError, 'kas');
+      } else {
+        let bal;
+        if (isDemoMode()) {
+          const db = getSharedDb();
+          bal = (db.kas && db.kas.balances)
+            ? (db.kas.balances[t.code] || db.kas.balances.DPP_PUSAT || { INFAQ_DAKWAH: 0, ZAKAT: 0, WAKAF: 0, AMIL_OPERASIONAL: 0 })
+            : { INFAQ_DAKWAH: 0, ZAKAT: 0, WAKAF: 0, AMIL_OPERASIONAL: 0 };
+        } else {
+          const srvWilBal = (serverState.kasByWilayah && serverState.kasByWilayah[t.code]) || serverState.kasBalances || {};
+          bal = {
+            INFAQ_DAKWAH: Number(srvWilBal.infaq_dakwah) || 0,
+            ZAKAT: Number(srvWilBal.zakat) || 0,
+            WAKAF: Number(srvWilBal.wakaf) || 0,
+            AMIL_OPERASIONAL: Number(srvWilBal.amil_operasional) || 0
+          };
+        }
+
+        const wallets = [
+          { key: 'INFAQ_DAKWAH', label: 'Infaq Dakwah', note: 'Kajian & Safari' },
+          { key: 'ZAKAT', label: 'Zakat 8 Ashnaf', note: 'Muallaf & Mustahik' },
+          { key: 'WAKAF', label: 'Wakaf Produktif', note: 'Aset & Studio' },
+          { key: 'AMIL_OPERASIONAL', label: 'Amil Operasional', note: 'Sekretariat' }
+        ];
+        summaryEl.innerHTML = wallets.map(w => `
+          <div class="p-3.5 rounded-xl bg-surface-container-lowest border border-surface-container-high flex flex-col gap-1">
+            <span class="text-[11px] font-bold uppercase text-secondary">${escapeHtml(w.label)}</span>
+            <span class="font-headline font-extrabold text-base sm:text-lg text-primary tabular-nums">Rp ${(Number(bal[w.key]) || 0).toLocaleString('id-ID')}</span>
+            <span class="text-[11px] text-on-surface-variant">${escapeHtml(w.note)}</span>
+          </div>
+        `).join('');
+      }
     }
 
     // Update SVG QRIS preview
@@ -1526,6 +2100,9 @@ const PublicApp = (() => {
   }
 
   function resolveWartaForTenant() {
+    if (!isDemoMode()) {
+      return { list: serverState.warta, isFallback: serverState.wartaIsFallback };
+    }
     const db = getSharedDb();
     const t = getActiveTenant();
     const allCms = (db.cms || []).filter(c => (c.status || 'PUBLISHED') === 'PUBLISHED');
@@ -1540,6 +2117,9 @@ const PublicApp = (() => {
   }
 
   function resolveAgendaForTenant() {
+    if (!isDemoMode()) {
+      return { list: serverState.agenda, isFallback: serverState.agendaIsFallback };
+    }
     const db = getSharedDb();
     const t = getActiveTenant();
     const allAgenda = db.agenda || [];
@@ -1563,7 +2143,7 @@ const PublicApp = (() => {
         </div>
         <div class="pt-3 border-t border-surface-container flex items-center justify-between gap-2 text-xs text-on-surface-variant">
           <span class="tabular-nums">${escapeHtml(w.tanggal)} | ${escapeHtml(w.penulis || 'Sekretariat APII')}</span>
-          <button type="button" onclick="PublicApp.openWartaModal(${idx})" class="min-h-[36px] px-3 py-1 rounded-lg bg-surface-container hover:bg-primary-fixed text-primary font-bold text-xs transition-colors shrink-0">
+          <button type="button" onclick="PublicApp.openWartaModal(${idx})" class="min-h-[44px] px-3 py-1 rounded-lg bg-surface-container hover:bg-primary-fixed text-primary font-bold text-xs transition-colors shrink-0">
             Baca Selengkapnya
           </button>
         </div>
@@ -1576,11 +2156,11 @@ const PublicApp = (() => {
       <div class="p-4 sm:p-5 rounded-xl bg-surface-container-lowest border border-surface-container-high shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
         <div class="flex items-start gap-3.5">
           <div class="w-12 h-12 rounded-lg bg-primary-fixed text-primary flex flex-col items-center justify-center font-bold shrink-0 tabular-nums">
-            <span class="text-[10px] leading-tight uppercase">${escapeHtml(ag.month)}</span>
+            <span class="text-[11px] leading-tight uppercase">${escapeHtml(ag.month)}</span>
             <span class="text-lg leading-tight">${escapeHtml(ag.day)}</span>
           </div>
           <div>
-            <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 uppercase">${escapeHtml(ag.category)}</span>
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 uppercase">${escapeHtml(ag.category)}</span>
             <h3 class="font-headline font-bold text-sm sm:text-base text-primary mt-1">${escapeHtml(ag.title)}</h3>
             <p class="text-on-surface-variant mt-0.5">Narasumber: ${escapeHtml(ag.speaker)} | Lokasi: ${escapeHtml(ag.location)}</p>
           </div>
@@ -1601,21 +2181,27 @@ const PublicApp = (() => {
     if (wartaFallbackBadge) wartaFallbackBadge.classList.toggle('hidden', !wartaRes.isFallback);
     if (wartaViewFallback) wartaViewFallback.classList.toggle('hidden', !wartaRes.isFallback);
 
-    const wartaEmptyHtml = '<div class="col-span-full p-6 rounded-xl bg-surface-container-lowest border border-surface-container-high text-center text-xs text-on-surface-variant">Belum ada warta yang diterbitkan.</div>';
+    let wartaHomeHtml;
+    let wartaFullHtml;
+    if (!isDemoMode() && (serverState.contentStatus === 'loading' || serverState.contentStatus === 'idle')) {
+      wartaHomeHtml = renderLoadingStateHtml('Memuat warta dan maklumat wilayah dari server...');
+      wartaFullHtml = wartaHomeHtml;
+    } else if (!isDemoMode() && serverState.contentStatus === 'error') {
+      wartaHomeHtml = renderErrorStateHtml(serverState.contentError, 'warta');
+      wartaFullHtml = wartaHomeHtml;
+    } else if (wartaRes.list.length === 0) {
+      wartaHomeHtml = renderEmptyStateHtml('Belum ada warta yang diterbitkan untuk wilayah ini.', 'warta');
+      wartaFullHtml = wartaHomeHtml;
+    } else {
+      wartaHomeHtml = wartaRes.list.slice(0, 4).map((w, idx) => renderWartaCardHtml(w, idx)).join('');
+      wartaFullHtml = wartaRes.list.map((w, idx) => renderWartaCardHtml(w, idx)).join('');
+    }
 
     const wartaHome = document.getElementById('warta-cards-container');
-    if (wartaHome) {
-      wartaHome.innerHTML = wartaRes.list.length > 0
-        ? wartaRes.list.slice(0, 4).map((w, idx) => renderWartaCardHtml(w, idx)).join('')
-        : wartaEmptyHtml;
-    }
+    if (wartaHome) wartaHome.innerHTML = wartaHomeHtml;
 
     const wartaFull = document.getElementById('warta-full-list');
-    if (wartaFull) {
-      wartaFull.innerHTML = wartaRes.list.length > 0
-        ? wartaRes.list.map((w, idx) => renderWartaCardHtml(w, idx)).join('')
-        : wartaEmptyHtml;
-    }
+    if (wartaFull) wartaFull.innerHTML = wartaFullHtml;
 
     const agendaRes = resolveAgendaForTenant();
     const agendaFallbackBadge = document.getElementById('agenda-fallback-badge');
@@ -1623,21 +2209,27 @@ const PublicApp = (() => {
     if (agendaFallbackBadge) agendaFallbackBadge.classList.toggle('hidden', !agendaRes.isFallback);
     if (agendaViewFallback) agendaViewFallback.classList.toggle('hidden', !agendaRes.isFallback);
 
-    const agendaEmptyHtml = '<div class="p-6 rounded-xl bg-surface-container-lowest border border-surface-container-high text-center text-xs text-on-surface-variant">Belum ada agenda kajian terjadwal.</div>';
+    let agendaHomeHtml;
+    let agendaFullHtml;
+    if (!isDemoMode() && (serverState.agendaStatus === 'loading' || serverState.agendaStatus === 'idle')) {
+      agendaHomeHtml = renderLoadingStateHtml('Memuat agenda kajian wilayah dari server...');
+      agendaFullHtml = agendaHomeHtml;
+    } else if (!isDemoMode() && serverState.agendaStatus === 'error') {
+      agendaHomeHtml = renderErrorStateHtml(serverState.agendaError, 'agenda');
+      agendaFullHtml = agendaHomeHtml;
+    } else if (agendaRes.list.length === 0) {
+      agendaHomeHtml = renderEmptyStateHtml('Belum ada agenda kajian terjadwal untuk wilayah ini.', 'agenda');
+      agendaFullHtml = agendaHomeHtml;
+    } else {
+      agendaHomeHtml = agendaRes.list.slice(0, 3).map(renderAgendaCardHtml).join('');
+      agendaFullHtml = agendaRes.list.map(renderAgendaCardHtml).join('');
+    }
 
     const agendaHome = document.getElementById('agenda-cards-container');
-    if (agendaHome) {
-      agendaHome.innerHTML = agendaRes.list.length > 0
-        ? agendaRes.list.slice(0, 3).map(renderAgendaCardHtml).join('')
-        : agendaEmptyHtml;
-    }
+    if (agendaHome) agendaHome.innerHTML = agendaHomeHtml;
 
     const agendaFull = document.getElementById('agenda-full-list');
-    if (agendaFull) {
-      agendaFull.innerHTML = agendaRes.list.length > 0
-        ? agendaRes.list.map(renderAgendaCardHtml).join('')
-        : agendaEmptyHtml;
-    }
+    if (agendaFull) agendaFull.innerHTML = agendaFullHtml;
   }
 
   function openWartaModal(index) {
@@ -1724,26 +2316,38 @@ const PublicApp = (() => {
   }
 
   // =========================================================================
-  // 7. UU PDP KTP WATERMARKING & <= 250 KB ITERATIVE WEBP COMPRESSOR
+  // 7. UU PDP KTP WATERMARKING & WEBP COMPRESSOR (<200KB KTP / <500KB FOTO)
   // =========================================================================
-  function setupKtpWatermarker() {
-    const fileInput = document.getElementById('ktp-file-input');
+  function bindImageFileInput(inputId, onImageLoaded) {
+    const fileInput = document.getElementById(inputId);
     if (!fileInput) return;
 
     fileInput.addEventListener('change', (e) => {
-      const file = e.target.files[0];
+      const file = e.target.files && e.target.files[0];
       if (!file) return;
+      if (file.type && !/^image\//i.test(file.type)) {
+        showToast('Harap pilih berkas gambar yang valid (JPG, PNG, atau WebP).', 'error');
+        fileInput.value = '';
+        return;
+      }
 
       const reader = new FileReader();
       reader.onload = (event) => {
         const img = new Image();
-        img.onload = () => {
-          applyWatermarkToKtp(img);
-        };
+        img.onload = () => onImageLoaded(img, file);
+        img.onerror = () => showToast('Gagal membaca berkas gambar.', 'error');
         img.src = event.target.result;
       };
       reader.readAsDataURL(file);
     });
+  }
+
+  function setupKtpWatermarker() {
+    bindImageFileInput('ktp-file-input', (img) => applyWatermarkToKtp(img));
+  }
+
+  function setupPasfotoCompressor() {
+    bindImageFileInput('pasfoto-file-input', (img) => compressPasfotoImage(img));
   }
 
   function canvasToBlobAsync(canvas, mime, quality) {
@@ -1756,17 +2360,57 @@ const PublicApp = (() => {
     });
   }
 
-  async function applyWatermarkToKtp(img) {
-    const MAX_BYTES = 250 * 1024; // PRD 3.2.1: <= 250 KB
-    let width = img.width;
-    let height = img.height;
-    const MAX_WIDTH = 1200;
+  function extractMimeFromDataUrl(dataUrl) {
+    const match = String(dataUrl || '').match(/^data:([^;]+);base64,/i);
+    return match ? match[1].toLowerCase() : 'image/webp';
+  }
 
-    if (width > MAX_WIDTH) {
-      height = Math.round((height * MAX_WIDTH) / width);
-      width = MAX_WIDTH;
+  function estimateBase64Bytes(dataUrl) {
+    const clean = String(dataUrl || '').replace(/^data:[^;]+;base64,/i, '');
+    if (!clean) return 0;
+    const padding = clean.endsWith('==') ? 2 : (clean.endsWith('=') ? 1 : 0);
+    return Math.floor((clean.length * 3) / 4) - padding;
+  }
+
+  async function compressCanvasToWebp(drawFn, srcWidth, srcHeight, maxWidth, maxBytes) {
+    let width = srcWidth;
+    let height = srcHeight;
+    if (width > maxWidth) {
+      height = Math.round((height * maxWidth) / width);
+      width = maxWidth;
     }
 
+    let finalBlob = null;
+    let finalDataUrl = null;
+    let finalBytes = 0;
+    const qualities = [0.82, 0.70, 0.58, 0.45, 0.34, 0.24];
+
+    for (let scalePass = 0; scalePass < 5; scalePass++) {
+      const c = drawFn(width, height);
+      for (const q of qualities) {
+        const dataUrl = c.toDataURL('image/webp', q);
+        const blob = await canvasToBlobAsync(c, 'image/webp', q);
+        const byteSize = blob ? blob.size : estimateBase64Bytes(dataUrl);
+        finalBlob = blob;
+        finalDataUrl = dataUrl;
+        finalBytes = byteSize;
+        if (byteSize > 0 && byteSize < maxBytes) break;
+      }
+      if (finalBytes > 0 && finalBytes < maxBytes) break;
+      width = Math.max(240, Math.round(width * 0.72));
+      height = Math.max(160, Math.round(height * 0.72));
+    }
+
+    return {
+      blob: finalBlob,
+      dataUrl: finalDataUrl,
+      mime: extractMimeFromDataUrl(finalDataUrl),
+      bytes: finalBytes
+    };
+  }
+
+  async function applyWatermarkToKtp(img) {
+    const MAX_BYTES = 195 * 1024; // Ketat < 200 KB sesuai DriveVault.gs & API_CONTRACT.md
     const today = formatTanggal();
     const watermarkText = `VERIFIKASI KTA YAYASAN APII - DILARANG MENYALAHGUNAKAN - TANGGAL: ${today}`;
 
@@ -1801,36 +2445,20 @@ const PublicApp = (() => {
       return c;
     }
 
-    let finalBlob = null;
-    let finalDataUrl = null;
-    const qualities = [0.82, 0.70, 0.58, 0.45, 0.34, 0.24];
-
-    for (let scalePass = 0; scalePass < 4; scalePass++) {
-      const c = drawWatermarkedCanvas(width, height);
-      for (const q of qualities) {
-        const blob = await canvasToBlobAsync(c, 'image/webp', q);
-        if (blob) {
-          finalBlob = blob;
-          finalDataUrl = c.toDataURL('image/webp', q);
-          if (blob.size <= MAX_BYTES) break;
-        }
-      }
-      if (finalBlob && finalBlob.size <= MAX_BYTES) break;
-      width = Math.max(320, Math.round(width * 0.75));
-      height = Math.max(200, Math.round(height * 0.75));
-    }
-
-    watermarkedKtpBlob = finalBlob;
-    watermarkedKtpDataUrl = finalDataUrl;
+    const res = await compressCanvasToWebp(drawWatermarkedCanvas, img.width, img.height, 1200, MAX_BYTES);
+    watermarkedKtpBlob = res.blob;
+    watermarkedKtpDataUrl = res.dataUrl;
+    watermarkedKtpMime = res.mime;
+    watermarkedKtpFileName = res.mime === 'image/png' ? 'ktp-watermark.png' : 'ktp-watermark.webp';
 
     const previewContainer = document.getElementById('ktp-watermark-container');
     const previewImg = document.getElementById('ktp-watermark-preview');
     const sizeSpan = document.getElementById('ktp-watermark-size');
 
-    if (previewContainer && previewImg && finalDataUrl) {
-      previewImg.src = finalDataUrl;
-      if (sizeSpan && finalBlob) {
-        sizeSpan.textContent = `Ukuran Terkompresi: ${(finalBlob.size / 1024).toFixed(1)} KB (WebP <= 250 KB)`;
+    if (previewContainer && previewImg && res.dataUrl) {
+      previewImg.src = res.dataUrl;
+      if (sizeSpan) {
+        sizeSpan.textContent = `Ukuran Terkompresi: ${(res.bytes / 1024).toFixed(1)} KB (${res.mime.replace('image/', '').toUpperCase()} < 200 KB)`;
       }
       previewContainer.classList.remove('hidden');
     }
@@ -1838,8 +2466,42 @@ const PublicApp = (() => {
     showToast('KTP berhasil diproteksi watermark UU PDP!');
   }
 
-  function submitRegistration(event) {
+  async function compressPasfotoImage(img) {
+    const MAX_BYTES = 480 * 1024; // Ketat < 500 KB sesuai DriveVault.gs & API_CONTRACT.md
+    function drawPasfotoCanvas(w, h) {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      return c;
+    }
+
+    const res = await compressCanvasToWebp(drawPasfotoCanvas, img.width, img.height, 800, MAX_BYTES);
+    compressedPasfotoBlob = res.blob;
+    compressedPasfotoDataUrl = res.dataUrl;
+    compressedPasfotoMime = res.mime;
+    compressedPasfotoFileName = res.mime === 'image/png' ? 'pasfoto.png' : 'pasfoto.webp';
+
+    const previewContainer = document.getElementById('pasfoto-preview-container');
+    const previewImg = document.getElementById('pasfoto-preview');
+    const sizeSpan = document.getElementById('pasfoto-size');
+
+    if (previewContainer && previewImg && res.dataUrl) {
+      previewImg.src = res.dataUrl;
+      if (sizeSpan) {
+        sizeSpan.textContent = `Ukuran: ${(res.bytes / 1024).toFixed(1)} KB (${res.mime.replace('image/', '').toUpperCase()} < 500 KB)`;
+      }
+      previewContainer.classList.remove('hidden');
+    }
+
+    showToast('Pasfoto berhasil dikompresi.');
+  }
+
+  async function submitRegistration(event) {
     event.preventDefault();
+    setFormError('reg-form-error', '');
+
     const nama = document.getElementById('reg-nama')?.value.trim();
     const nik = document.getElementById('reg-nik')?.value.trim();
     const phone = document.getElementById('reg-phone')?.value.trim();
@@ -1849,15 +2511,85 @@ const PublicApp = (() => {
     const minat = document.getElementById('reg-divisi-minat')?.value || 'dakwah';
 
     if (!nama || !nik || !phone || !kota) {
-      showToast('Harap lengkapi nama, NIK, nomor WhatsApp, dan kota domisili.', 'error');
+      const msg = 'Harap lengkapi nama, NIK, nomor WhatsApp, dan kota domisili.';
+      setFormError('reg-form-error', msg);
+      showToast(msg, 'error');
       return;
     }
 
     if (!/^\d{16}$/.test(nik)) {
-      showToast('NIK harus berupa 16 digit angka sesuai KTP.', 'error');
+      const msg = 'NIK harus berupa 16 digit angka sesuai KTP.';
+      setFormError('reg-form-error', msg);
+      showToast(msg, 'error');
       return;
     }
 
+    const tenants = getAllActiveTenants();
+    const matchedWil = tenants.find(t => t.code === wilayah);
+    const wilayahLabel = matchedWil ? matchedWil.name : wilayah;
+    const submitBtn = document.getElementById('btn-submit-registration');
+
+    if (!isDemoMode()) {
+      setButtonBusy(submitBtn, true, 'Mengirim Pendaftaran ke Server...');
+      try {
+        const payload = {
+          wilayah_id: wilayah,
+          nama: nama,
+          nik: nik,
+          no_wa: phone,
+          email: email,
+          alamat: kota,
+          divisi_minat: minat
+        };
+        if (watermarkedKtpDataUrl) {
+          payload.ktp_base64 = watermarkedKtpDataUrl;
+          payload.ktp_mime_type = watermarkedKtpMime || 'image/webp';
+          payload.ktp_file_name = watermarkedKtpFileName || 'ktp-watermark.webp';
+        }
+        if (compressedPasfotoDataUrl) {
+          payload.pasfoto_base64 = compressedPasfotoDataUrl;
+          payload.pasfoto_mime_type = compressedPasfotoMime || 'image/webp';
+          payload.pasfoto_file_name = compressedPasfotoFileName || 'pasfoto.webp';
+        }
+
+        const res = await ApiClient.request('registerMember', payload, { timeoutMs: 30000 });
+        if (!res.ok) {
+          const errMsg = res.error || 'Gagal mengirim permohonan pendaftaran ke server.';
+          setFormError('reg-form-error', errMsg);
+          showToast(errMsg, 'error');
+          return;
+        }
+
+        const pendaftar = (res.data && res.data.pendaftar) || {};
+        const elNama = document.getElementById('success-reg-nama');
+        const elKota = document.getElementById('success-reg-kota');
+        const elWil = document.getElementById('success-reg-wilayah');
+        const elRegId = document.getElementById('success-reg-id');
+        const modal = document.getElementById('modal-reg-success');
+
+        if (elNama) elNama.textContent = pendaftar.nama || nama;
+        if (elKota) elKota.textContent = kota;
+        if (elWil) elWil.textContent = wilayahLabel;
+        if (elRegId) elRegId.textContent = pendaftar.id || '-';
+        if (modal) modal.classList.remove('hidden');
+
+        if (event.target && typeof event.target.reset === 'function') {
+          event.target.reset();
+        }
+        document.getElementById('ktp-watermark-container')?.classList.add('hidden');
+        document.getElementById('pasfoto-preview-container')?.classList.add('hidden');
+        watermarkedKtpBlob = null;
+        watermarkedKtpDataUrl = null;
+        compressedPasfotoBlob = null;
+        compressedPasfotoDataUrl = null;
+        showToast((res.data && res.data.message) || 'Pendaftaran berhasil dikirim ke server.');
+      } finally {
+        setButtonBusy(submitBtn, false);
+      }
+      return;
+    }
+
+    // Demo Mode: local sharedDb storage
     const now = new Date();
     const expiryDate = new Date(now.getFullYear() + 5, now.getMonth(), now.getDate());
     const tglTerbit = formatTanggal(now);
@@ -1866,8 +2598,6 @@ const PublicApp = (() => {
     const sharedDb = getSharedDb();
     const newId = 'REG-' + Date.now().toString(36).toUpperCase();
     const maskedNik = maskNik(nik);
-    const wilayahObj = (sharedDb.wilayah || []).find(w => w.code === wilayah);
-    const wilayahLabel = wilayahObj ? wilayahObj.name : wilayah;
 
     const newPendaftar = {
       id: 'MBR-' + Math.random().toString(36).substring(2, 7).toUpperCase(),
@@ -1885,7 +2615,7 @@ const PublicApp = (() => {
       tglTerbit: tglTerbit,
       tglKedaluwarsa: tglKedaluwarsa,
       telepon: phone,
-      fotoUrl: createMonogramAvatar(nama, minat),
+      fotoUrl: compressedPasfotoDataUrl || createMonogramAvatar(nama, minat),
       ktpWatermarkUrl: watermarkedKtpDataUrl || '#',
       verifiedSekretarisAt: null,
       approvedKetuaAt: null,
@@ -1895,18 +2625,6 @@ const PublicApp = (() => {
     sharedDb.anggota.unshift(newPendaftar);
     saveSharedDb(sharedDb);
     renderGeoDakwah();
-
-    if (window.ApiClient && typeof window.ApiClient.request === 'function' && window.CONFIG && CONFIG.API_URL) {
-      window.ApiClient.request('registerMember', {
-        wilayah_id: wilayah,
-        nama_lengkap: nama,
-        nik: maskedNik,
-        kota: kota,
-        telepon: phone,
-        email: email,
-        divisi_minat: minat
-      }).catch(() => {});
-    }
 
     const elNama = document.getElementById('success-reg-nama');
     const elKota = document.getElementById('success-reg-kota');
@@ -1920,10 +2638,15 @@ const PublicApp = (() => {
     if (elRegId) elRegId.textContent = newId;
     if (modal) modal.classList.remove('hidden');
 
-    event.target.reset();
+    if (event.target && typeof event.target.reset === 'function') {
+      event.target.reset();
+    }
     document.getElementById('ktp-watermark-container')?.classList.add('hidden');
+    document.getElementById('pasfoto-preview-container')?.classList.add('hidden');
     watermarkedKtpBlob = null;
     watermarkedKtpDataUrl = null;
+    compressedPasfotoBlob = null;
+    compressedPasfotoDataUrl = null;
   }
 
   // =========================================================================
@@ -2072,6 +2795,39 @@ const PublicApp = (() => {
 
   function confirmQrisDonation() {
     if (!currentQrisDraft) return;
+    const resBox = document.getElementById('qris-confirm-result');
+    const payBtn = document.getElementById('btn-confirm-qris-paid');
+
+    if (!isDemoMode()) {
+      const t = getActiveTenant();
+      const kantongLabel = (KANTONG_META[currentQrisDraft.kantong] || KANTONG_META.INFAQ_DAKWAH).label;
+      const waMsg = encodeURIComponent(
+        `Assalamualaikum Bendahara ${t.name}, saya telah menyalurkan donasi ${kantongLabel} sebesar Rp ${currentQrisDraft.totalNominal.toLocaleString('id-ID')} (Tagihan: ${currentQrisDraft.invId}) a.n. ${currentQrisDraft.donorName}. Mohon verifikasi dan penerbitan kwitansi resmi.`
+      );
+      const waUrl = `https://wa.me/${String(t.phone || '6281358575678').replace(/\D/g, '')}?text=${waMsg}`;
+
+      if (payBtn) payBtn.classList.add('hidden');
+      if (resBox) {
+        resBox.classList.remove('hidden');
+        resBox.innerHTML = `
+          <div class="flex flex-col gap-2">
+            <span class="font-bold text-emerald-900 flex items-center gap-1">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">task_alt</span>
+              <span>Instruksi Konfirmasi Pembayaran Tercatat</span>
+            </span>
+            <p>ID Tagihan: <strong class="font-mono text-primary tabular-nums">${escapeHtml(currentQrisDraft.invId)}</strong> | Nominal: <strong class="tabular-nums">Rp ${currentQrisDraft.totalNominal.toLocaleString('id-ID')}</strong></p>
+            <p class="leading-relaxed">Untuk pengesahan masuk ke Buku Kas Umum dan penerbitan kwitansi BKM resmi (verifikasi Bendahara &amp; Ketua), kirimkan bukti transfer ke WhatsApp Bendahara wilayah.</p>
+            <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="min-h-[44px] px-4 py-2 rounded-lg bg-primary text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 hover:bg-primary-container transition-colors">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">chat</span>
+              <span>Kirim Bukti Transfer via WhatsApp Bendahara</span>
+            </a>
+          </div>
+        `;
+      }
+      showToast(`Tagihan ${currentQrisDraft.invId} siap dikonfirmasi ke Bendahara ${t.name}.`);
+      return;
+    }
+
     const db = getSharedDb();
     const now = new Date();
     const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -2118,8 +2874,6 @@ const PublicApp = (() => {
     renderCrowdfunding();
     renderInfaqView();
 
-    const resBox = document.getElementById('qris-confirm-result');
-    const payBtn = document.getElementById('btn-confirm-qris-paid');
     if (payBtn) payBtn.classList.add('hidden');
     if (resBox) {
       resBox.classList.remove('hidden');
@@ -2153,10 +2907,168 @@ const PublicApp = (() => {
       (surat.hashSha256 === seed.legacyHash || surat.hashSha256 === sha256Hex(seed.nomorSurat + seed.perihal + seed.isiSurat));
   }
 
+  function renderServerVerifyDataHtml(d) {
+    if (!d) return '';
+    if (d.tipe === 'SURAT_DINAS') {
+      return `
+        <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 flex flex-col gap-1 text-xs">
+          <span class="font-bold text-emerald-900 flex items-center gap-1">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified</span>
+            <span>DOKUMEN RESMI 100% ASLI &amp; TERVERIFIKASI</span>
+          </span>
+          <p class="font-bold text-sm text-primary mt-1 tabular-nums">${escapeHtml(d.nomor_surat)}</p>
+          <p><strong>Jenis Surat:</strong> ${escapeHtml(d.jenis_surat || '-')}</p>
+          <p><strong>Perihal:</strong> ${escapeHtml(d.perihal)}</p>
+          <p><strong>Penerbit:</strong> ${escapeHtml(d.penerbit || 'Yayasan APII')}</p>
+          <p><strong>Tanggal:</strong> ${escapeHtml(d.tanggal || '-')}</p>
+          <p><strong>Penandatangan:</strong> ${escapeHtml(d.penandatangan || 'Pimpinan APII')}</p>
+          <p class="font-mono text-[11px] text-on-surface-variant break-all mt-1 tabular-nums">Hash SHA-256: ${escapeHtml(d.hash_sha256 || '-')}</p>
+        </div>
+      `;
+    }
+    if (d.tipe === 'KTA_ANGGOTA') {
+      return `
+        <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 flex flex-col gap-1 text-xs">
+          <span class="font-bold text-emerald-900 flex items-center gap-1">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified</span>
+            <span>KTA RESMI TERDAFTAR (${escapeHtml(d.status_keaktifan || 'AKTIF')})</span>
+          </span>
+          <p class="font-bold text-sm text-primary mt-1">${escapeHtml(d.nama)}</p>
+          <p><strong>NIA:</strong> <span class="tabular-nums">${escapeHtml(d.nia)}</span></p>
+          <p><strong>Wilayah:</strong> ${escapeHtml(d.wilayah || 'APII')}</p>
+          <p><strong>Lisensi Da'i:</strong> ${escapeHtml(d.tingkat_lisensi || '-')}</p>
+          <p><strong>Masa Berlaku:</strong> <span class="tabular-nums">${escapeHtml(d.tgl_terbit || '-')} s/d ${escapeHtml(d.tgl_kedaluwarsa || '-')}</span></p>
+          ${d.kode_etik ? `<p><strong>Kode Etik:</strong> ${escapeHtml(d.kode_etik)}</p>` : ''}
+        </div>
+      `;
+    }
+    if (d.tipe === 'KWITANSI_KAS') {
+      return `
+        <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 flex flex-col gap-1 text-xs">
+          <span class="font-bold text-emerald-900 flex items-center gap-1">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified</span>
+            <span>BUKTI KAS RESMI TERVERIFIKASI</span>
+          </span>
+          <p class="font-bold text-sm text-primary mt-1 tabular-nums">${escapeHtml(d.no_kwitansi || d.no_voucher)}</p>
+          <p><strong>Voucher:</strong> <span class="tabular-nums">${escapeHtml(d.no_voucher || '-')}</span></p>
+          <p><strong>Nominal:</strong> <span class="tabular-nums">Rp ${Number(d.nominal || 0).toLocaleString('id-ID')}</span></p>
+          <p><strong>Tanggal:</strong> <span class="tabular-nums">${escapeHtml(d.tanggal || '-')}</span></p>
+          <p><strong>Uraian:</strong> ${escapeHtml(d.keterangan || '-')}</p>
+          <p><strong>Kantong Kas:</strong> ${escapeHtml(d.kantong_syariah || '-')}</p>
+          <p><strong>Status:</strong> ${escapeHtml(d.status || 'APPROVED')}</p>
+        </div>
+      `;
+    }
+    if (d.tipe === 'PIAGAM_SYAHADAT') {
+      return `
+        <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-950 flex flex-col gap-1 text-xs">
+          <span class="font-bold text-emerald-900 flex items-center gap-1">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified</span>
+            <span>PIAGAM IKRAR SYAHADAT RESMI TERCATAT</span>
+          </span>
+          <p class="font-bold text-sm text-primary mt-1 tabular-nums">${escapeHtml(d.reg_no)}</p>
+          <p><strong>Nama Hijrah:</strong> ${escapeHtml(d.nama_hijrah || d.nama_asli || '-')}</p>
+          <p><strong>Tanggal Ikrar:</strong> <span class="tabular-nums">${escapeHtml(d.tgl_syahadat || '-')}</span></p>
+          <p><strong>Pembimbing:</strong> ${escapeHtml(d.pembimbing || '-')}</p>
+          <p><strong>Keabsahan:</strong> ${escapeHtml(d.keabsahan || 'SAH TERCATAT')}</p>
+        </div>
+      `;
+    }
+    return '';
+  }
+
+  function renderServerVerifyErrorHtml(res, retryFnName, val) {
+    const errText = (res && res.error) || 'Verifikasi gagal diproses.';
+    const code = (res && res.code) || '';
+    if (errText.includes('DIMANIPULASI') || errText.includes('TIDAK VALID')) {
+      return `
+        <div class="p-4 rounded-xl bg-red-50 border-2 border-red-400 text-red-950 flex flex-col gap-1.5 text-xs">
+          <span class="font-extrabold text-sm text-red-900 flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">gpp_bad</span>
+            <span>${escapeHtml(errText)}</span>
+          </span>
+        </div>
+      `;
+    }
+    if (code === 'NETWORK') {
+      return `
+        <div class="p-4 rounded-xl bg-red-50 border border-red-300 text-red-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs" role="alert">
+          <span>${escapeHtml(errText)}</span>
+          <button type="button" onclick="PublicApp.${retryFnName}('${escapeHtml(val)}')" class="min-h-[44px] px-4 py-2 rounded-lg bg-red-800 hover:bg-red-900 text-white font-bold text-xs shrink-0">
+            Coba Lagi
+          </button>
+        </div>
+      `;
+    }
+    if (errText.toLowerCase().includes('belum') || errText.toLowerCase().includes('approved') || errText.toLowerCase().includes('kedaluwarsa') || errText.toLowerCase().includes('dicabut')) {
+      return `
+        <div class="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex flex-col gap-1">
+          <strong class="text-sm text-amber-900">VERIFIKASI DITOLAK / BELUM DISAHKAN</strong>
+          <p>${escapeHtml(errText)}</p>
+        </div>
+      `;
+    }
+    return `
+      <div class="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs">
+        <strong>TIDAK DITEMUKAN:</strong> ${escapeHtml(errText)}
+      </div>
+    `;
+  }
+
+  async function verifyPublicOnServer({ val, suppliedHash, resultId, btnId, retryFnName }) {
+    const cleanVal = String(val || '').trim();
+    const resEl = document.getElementById(resultId);
+    if (!resEl) return null;
+    if (!cleanVal) {
+      showToast('Masukkan nomor atau kode dokumen terlebih dahulu.', 'error');
+      return null;
+    }
+
+    let searchToken = cleanVal;
+    let hashParam = suppliedHash ? String(suppliedHash).trim() : '';
+    if (cleanVal.includes('|')) {
+      const parts = cleanVal.split('|');
+      searchToken = parts[0].trim();
+      hashParam = (parts[1] || '').trim();
+    }
+
+    const btn = document.getElementById(btnId);
+    setButtonBusy(btn, true, 'Memeriksa...');
+    resEl.classList.remove('hidden');
+    resEl.innerHTML = renderLoadingStateHtml('Memverifikasi dokumen ke server resmi APII...');
+
+    try {
+      const res = await ApiClient.request('verifyPublic', {
+        token: searchToken,
+        hash: hashParam
+      });
+      if (res.ok && res.data) {
+        resEl.innerHTML = renderServerVerifyDataHtml(res.data);
+      } else {
+        resEl.innerHTML = renderServerVerifyErrorHtml(res, retryFnName, cleanVal);
+      }
+      return res;
+    } finally {
+      setButtonBusy(btn, false);
+    }
+  }
+
   function verifySuratByInput(rawVal, suppliedHashParam = null) {
     const val = String(rawVal || '').trim();
     const res = document.getElementById('verif-surat-result');
-    if (!val || !res) return;
+    if (!val || !res) {
+      if (!val) showToast('Masukkan nomor surat atau hash SHA-256.', 'error');
+      return;
+    }
+    if (!isDemoMode()) {
+      return verifyPublicOnServer({
+        val,
+        suppliedHash: suppliedHashParam,
+        resultId: 'verif-surat-result',
+        btnId: 'btn-cek-surat',
+        retryFnName: 'verifySuratByInput'
+      });
+    }
 
     let searchToken = val;
     let suppliedHash = suppliedHashParam ? String(suppliedHashParam).trim() : null;
@@ -2246,7 +3158,18 @@ const PublicApp = (() => {
   function verifyKtaByInput(rawVal) {
     const val = String(rawVal || '').trim();
     const res = document.getElementById('verif-kta-result');
-    if (!val || !res) return;
+    if (!val || !res) {
+      if (!val) showToast('Masukkan Nomor Induk Anggota (NIA).', 'error');
+      return;
+    }
+    if (!isDemoMode()) {
+      return verifyPublicOnServer({
+        val,
+        resultId: 'verif-kta-result',
+        btnId: 'btn-cek-kta',
+        retryFnName: 'verifyKtaByInput'
+      });
+    }
 
     const db = getSharedDb();
     const match = (db.anggota || []).find(a => a.nia && a.nia.toLowerCase() === val.toLowerCase());
@@ -2305,7 +3228,18 @@ const PublicApp = (() => {
   function verifyKwitansiByInput(rawVal) {
     const val = String(rawVal || '').trim();
     const res = document.getElementById('verif-kwitansi-result');
-    if (!val || !res) return;
+    if (!val || !res) {
+      if (!val) showToast('Masukkan nomor kwitansi atau voucher kas.', 'error');
+      return;
+    }
+    if (!isDemoMode()) {
+      return verifyPublicOnServer({
+        val,
+        resultId: 'verif-kwitansi-result',
+        btnId: 'btn-cek-kwitansi',
+        retryFnName: 'verifyKwitansiByInput'
+      });
+    }
 
     const db = getSharedDb();
     let match = null;
@@ -2355,7 +3289,18 @@ const PublicApp = (() => {
   function verifySyahadatByInput(rawVal) {
     const val = String(rawVal || '').trim();
     const res = document.getElementById('verif-syahadat-result');
-    if (!val || !res) return;
+    if (!val || !res) {
+      if (!val) showToast('Masukkan nomor registrasi piagam syahadat.', 'error');
+      return;
+    }
+    if (!isDemoMode()) {
+      return verifyPublicOnServer({
+        val,
+        resultId: 'verif-syahadat-result',
+        btnId: 'btn-cek-syahadat',
+        retryFnName: 'verifySyahadatByInput'
+      });
+    }
 
     const db = getSharedDb();
     const match = (db.muallaf || []).find(m => m.regNo && m.regNo.toLowerCase() === val.toLowerCase());
@@ -2401,16 +3346,15 @@ const PublicApp = (() => {
       targetInputId = 'input-verif-kta';
       targetCardId = 'verif-card-kta';
       verifyFn = verifyKtaByInput;
-    } else if (upper.startsWith('KWT-') || upper.startsWith('BKM-') || upper.startsWith('BKK-') || upper.startsWith('DRAFT-KEU-')) {
+    } else if (upper.startsWith('KWT-') || upper.startsWith('KW-') || upper.startsWith('BKM-') || upper.startsWith('BKK-') || upper.startsWith('DRAFT-KEU-') || upper.startsWith('DRAFT-BKK-')) {
       targetInputId = 'input-verif-kwitansi';
       targetCardId = 'verif-card-kwitansi';
       verifyFn = verifyKwitansiByInput;
-    } else if (/\/(SM|SK|UND|SE|ST|SR)-/i.test(t) || /^[a-f0-9]{64}$/i.test(t) || t.includes('|')) {
+    } else if (/\/(SM|SK|UND|SE|ST|SR|REK|MAK)-/i.test(t) || /^[a-f0-9]{64}$/i.test(t) || t.includes('|')) {
       targetInputId = 'input-verif-surat';
       targetCardId = 'verif-card-surat';
       verifyFn = (v) => verifySuratByInput(v, suppliedHash);
-    } else {
-      // Check sharedDb datasets for unknown prefixes
+    } else if (isDemoMode()) {
       const db = getSharedDb();
       if ((db.anggota || []).some(a => a.nia && a.nia.toLowerCase() === t.toLowerCase())) {
         targetInputId = 'input-verif-kta';
@@ -2434,7 +3378,11 @@ const PublicApp = (() => {
 
     if (cardEl) {
       cardEl.classList.add('ring-2', 'ring-primary');
-      setTimeout(() => cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100);
+      setTimeout(() => {
+        if (typeof cardEl.scrollIntoView === 'function') {
+          cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 100);
     }
   }
 
@@ -2501,12 +3449,51 @@ const PublicApp = (() => {
     document.getElementById('btn-copy-ticket')?.focus();
   }
 
-  function submitConsultation() {
+  async function submitConsultation() {
+    setFormError('konsul-form-error', '');
     const topik = document.getElementById('konsul-topik')?.value;
     const pertanyaan = document.getElementById('konsul-pertanyaan')?.value.trim();
 
     if (!pertanyaan || pertanyaan.length < 10) {
-      showToast('Harap tuliskan pertanyaan konsultasi minimal 10 karakter.', 'error');
+      const msg = 'Harap tuliskan pertanyaan konsultasi minimal 10 karakter.';
+      setFormError('konsul-form-error', msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    const btn = document.getElementById('btn-submit-consultation');
+    if (!isDemoMode()) {
+      setButtonBusy(btn, true, 'Mengirim Pertanyaan...');
+      try {
+        const res = await ApiClient.request('submitConsultation', { topik, pertanyaan });
+        if (!res.ok || !res.data || !res.data.consultation) {
+          const errMsg = (res && res.error) || 'Gagal mengirim pertanyaan konsultasi ke server.';
+          setFormError('konsul-form-error', errMsg);
+          showToast(errMsg, 'error');
+          return;
+        }
+        const ticketNo = res.data.consultation.tiket_no;
+        const token = res.data.secret_token;
+
+        document.getElementById('konsul-pertanyaan').value = '';
+        const checkNo = document.getElementById('check-ticket-no');
+        const checkTok = document.getElementById('check-ticket-token');
+        if (checkNo) checkNo.value = ticketNo;
+        if (checkTok) checkTok.value = token;
+
+        showTicketReceiptModal({
+          badge: 'KONSULTASI RAHASIA DITERBITKAN',
+          title: 'Tiket Konsultasi Aqidah Tersimpan',
+          subtitle: 'Simpan Nomor Tiket dan Token Rahasia berikut. Token disimpan dalam bentuk hash SHA-256 di server sehingga hanya Anda yang dapat membuka jawaban Dewan Pakar.',
+          ticketNo: ticketNo,
+          token: token,
+          extraInfo: 'Gunakan kotak "Cek Status & Jawaban Tiket Rahasia" di halaman ini untuk membaca jawaban.',
+          isEmergency: false
+        });
+        showToast(res.data.message || `Tiket ${ticketNo} diterbitkan.`);
+      } finally {
+        setButtonBusy(btn, false);
+      }
       return;
     }
 
@@ -2531,10 +3518,6 @@ const PublicApp = (() => {
     });
     saveSharedDb(sharedDb);
 
-    if (window.ApiClient && typeof window.ApiClient.request === 'function' && window.CONFIG && CONFIG.API_URL) {
-      window.ApiClient.request('submitConsultation', { topik, pertanyaan }).catch(() => {});
-    }
-
     document.getElementById('konsul-pertanyaan').value = '';
     const checkNo = document.getElementById('check-ticket-no');
     const checkTok = document.getElementById('check-ticket-token');
@@ -2554,12 +3537,54 @@ const PublicApp = (() => {
     showToast(`Tiket ${ticketNo} diterbitkan.`);
   }
 
-  function checkConsultationAnswer() {
+  function renderConsultationAnswerHtml(match) {
+    const topik = match.topik || 'Konsultasi Aqidah';
+    const tiketNo = match.tiket_no || match.tiketNo || '-';
+    const pertanyaan = match.pertanyaan || '';
+    const jawaban = match.jawaban || '';
+    return `
+      <div class="flex flex-col gap-2">
+        <span class="font-bold text-primary block tabular-nums">${escapeHtml(tiketNo)} | ${escapeHtml(topik)}</span>
+        <p class="text-on-surface bg-white p-2.5 rounded-lg border border-surface-container">"${escapeHtml(pertanyaan)}"</p>
+        <div class="p-3 rounded-lg ${jawaban ? 'bg-emerald-50 border border-emerald-300 text-emerald-950' : 'bg-amber-50 border border-amber-300 text-amber-950'}">
+          <span class="font-bold block">${jawaban ? 'Jawaban Dewan Pakar / Divisi Litbang APII:' : 'Status: Pertanyaan Sedang Ditelaah'}</span>
+          <p class="mt-1 leading-relaxed">${escapeHtml(jawaban || 'Asatidz kami sedang menyusun rujukan dalil Al-Quran dan hadits shahih untuk menjawab pertanyaan Anda.')}</p>
+        </div>
+      </div>
+    `;
+  }
+
+  async function checkConsultationAnswer() {
     const ticketNo = document.getElementById('check-ticket-no')?.value.trim();
     const token = document.getElementById('check-ticket-token')?.value.trim();
-    const res = document.getElementById('check-ticket-result');
-    if (!ticketNo || !token || !res) {
+    const resEl = document.getElementById('check-ticket-result');
+    if (!ticketNo || !token || !resEl) {
       showToast('Harap masukkan nomor tiket dan token rahasia.', 'error');
+      return;
+    }
+
+    if (!isDemoMode()) {
+      const btn = document.getElementById('btn-check-consultation');
+      setButtonBusy(btn, true, 'Memeriksa Tiket...');
+      resEl.classList.remove('hidden');
+      resEl.innerHTML = renderLoadingStateHtml('Membuka jawaban konsultasi dari server...');
+      try {
+        const res = await ApiClient.request('checkConsultation', { ticket: ticketNo, token });
+        if (res.ok && res.data) {
+          resEl.innerHTML = renderConsultationAnswerHtml(res.data);
+        } else if (res.code === 'NETWORK') {
+          resEl.innerHTML = `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-red-900">
+              <span class="font-bold">${escapeHtml(res.error || 'Gagal menghubungi server.')}</span>
+              <button type="button" onclick="PublicApp.checkConsultationAnswer()" class="min-h-[44px] px-3 py-1.5 rounded-lg bg-red-800 text-white font-bold text-xs shrink-0">Coba Lagi</button>
+            </div>
+          `;
+        } else {
+          resEl.innerHTML = `<span class="text-red-800 font-bold">${escapeHtml((res && res.error) || 'Tiket atau token rahasia tidak cocok. Silakan periksa kembali catatan Anda.')}</span>`;
+        }
+      } finally {
+        setButtonBusy(btn, false);
+      }
       return;
     }
 
@@ -2571,24 +3596,16 @@ const PublicApp = (() => {
       (c.tokenHash === inputHash || c.tokenHash === token)
     );
 
-    res.classList.remove('hidden');
+    resEl.classList.remove('hidden');
     if (match) {
-      res.innerHTML = `
-        <div class="flex flex-col gap-2">
-          <span class="font-bold text-primary block tabular-nums">${escapeHtml(match.tiketNo)} | ${escapeHtml(match.topik)}</span>
-          <p class="text-on-surface bg-white p-2.5 rounded-lg border border-surface-container">"${escapeHtml(match.pertanyaan)}"</p>
-          <div class="p-3 rounded-lg ${match.jawaban ? 'bg-emerald-50 border border-emerald-300 text-emerald-950' : 'bg-amber-50 border border-amber-300 text-amber-950'}">
-            <span class="font-bold block">${match.jawaban ? 'Jawaban Dewan Pakar / Divisi Litbang APII:' : 'Status: Pertanyaan Sedang Ditelaah'}</span>
-            <p class="mt-1 leading-relaxed">${escapeHtml(match.jawaban || 'Asatidz kami sedang menyusun rujukan dalil Al-Quran dan hadits shahih untuk menjawab pertanyaan Anda.')}</p>
-          </div>
-        </div>
-      `;
+      resEl.innerHTML = renderConsultationAnswerHtml(match);
     } else {
-      res.innerHTML = `<span class="text-red-800 font-bold">Tiket atau token rahasia tidak cocok. Silakan periksa kembali catatan Anda.</span>`;
+      resEl.innerHTML = `<span class="text-red-800 font-bold">Tiket atau token rahasia tidak cocok. Silakan periksa kembali catatan Anda.</span>`;
     }
   }
 
-  function submitAdvokasiCrisis() {
+  async function submitAdvokasiCrisis() {
+    setFormError('adv-form-error', '');
     const namaDai = document.getElementById('adv-nama-dai')?.value.trim();
     const kontak = document.getElementById('adv-kontak')?.value.trim();
     const lokasi = document.getElementById('adv-lokasi')?.value.trim();
@@ -2596,7 +3613,51 @@ const PublicApp = (() => {
     const kronologi = document.getElementById('adv-kronologi')?.value.trim();
 
     if (!namaDai || !kontak || !kronologi) {
-      showToast('Harap lengkapi nama, kontak WhatsApp, dan kronologi kejadian.', 'error');
+      const msg = 'Harap lengkapi nama, kontak WhatsApp, dan kronologi kejadian.';
+      setFormError('adv-form-error', msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    const btn = document.getElementById('btn-submit-advokasi');
+    if (!isDemoMode()) {
+      setButtonBusy(btn, true, 'Mengirim Laporan Darurat...');
+      try {
+        const res = await ApiClient.request('submitAdvokasiIntake', {
+          wilayah_id: getActiveTenant().code,
+          nama_dai: namaDai,
+          kontak: kontak,
+          lokasi: lokasi || 'Wilayah Dakwah APII',
+          urgensi: urgensi,
+          kronologi: kronologi
+        }, { timeoutMs: 30000 });
+
+        if (!res.ok || !res.data || !res.data.advokasi) {
+          const errMsg = (res && res.error) || 'Gagal mengirim laporan krisis ke server LBH APII.';
+          setFormError('adv-form-error', errMsg);
+          showToast(errMsg, 'error');
+          return;
+        }
+
+        const tiketNo = res.data.advokasi.tiket_no;
+        document.getElementById('adv-nama-dai').value = '';
+        document.getElementById('adv-kontak').value = '';
+        document.getElementById('adv-lokasi').value = '';
+        document.getElementById('adv-kronologi').value = '';
+
+        showTicketReceiptModal({
+          badge: `SIAGA LBH APII (${urgensi})`,
+          title: 'Laporan Krisis Hukum Diterima',
+          subtitle: `Laporan darurat atas nama ${namaDai} telah tercatat dan diteruskan ke Divisi Hukum & Advokasi LBH APII.`,
+          ticketNo: tiketNo,
+          token: null,
+          extraInfo: `Tim Advokat LBH APII segera menghubungi nomor WhatsApp ${kontak} untuk koordinasi pendampingan hukum.`,
+          isEmergency: true
+        });
+        showToast(res.data.message || `Tiket Darurat ${tiketNo} diterima LBH APII.`);
+      } finally {
+        setButtonBusy(btn, false);
+      }
       return;
     }
 
@@ -2619,17 +3680,6 @@ const PublicApp = (() => {
       updatedAt: formatWaktu()
     });
     saveSharedDb(sharedDb);
-
-    if (window.ApiClient && typeof window.ApiClient.request === 'function' && window.CONFIG && CONFIG.API_URL) {
-      window.ApiClient.request('submitAdvokasiIntake', {
-        wilayah_id: getActiveTenant().code,
-        nama_dai: namaDai,
-        kontak: kontak,
-        lokasi: lokasi,
-        urgensi: urgensi,
-        kronologi: kronologi
-      }).catch(() => {});
-    }
 
     document.getElementById('adv-nama-dai').value = '';
     document.getElementById('adv-kontak').value = '';
@@ -2732,7 +3782,10 @@ const PublicApp = (() => {
 
   return {
     init,
+    isDemoMode,
     getSharedDb,
+    reloadServerData,
+    retrySection,
     sha256Hex,
     hashConsultToken,
     maskNik,
@@ -2750,6 +3803,10 @@ const PublicApp = (() => {
     openQrisConfirmModal,
     switchQrisTab,
     confirmQrisDonation,
+    verifySuratByInput,
+    verifyKtaByInput,
+    verifyKwitansiByInput,
+    verifySyahadatByInput,
     submitConsultation,
     checkConsultationAnswer,
     submitAdvokasiCrisis,

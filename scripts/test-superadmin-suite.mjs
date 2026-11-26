@@ -30,6 +30,12 @@ const PORTAL_WORKSPACE_FILES = [
   'portal/workspaces/maktabah.js',
   'portal/workspaces/sistem.js'
 ];
+const PORTAL_MODULE_FILES = [
+  'portal/modules/surat.js',
+  'portal/modules/disposisi.js',
+  'portal/modules/kas.js',
+  'portal/modules/keanggotaan.js'
+];
 const PORTAL_SPLIT_FILES = [
   'portal/app.js',
   'portal/lib/a4.js',
@@ -1682,6 +1688,9 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
   vm.runInContext(fs.readFileSync('portal/adapters.js', 'utf8') + '\n;window.Adapters=Adapters;', dom.winObj);
   vm.runInContext(fs.readFileSync('portal/demo/core.js', 'utf8') + '\n;window.DemoBackend=DemoBackend;', dom.winObj);
   vm.runInContext(fs.readFileSync('portal/demo/accounts.js', 'utf8') + '\n;window.DemoAccounts=DemoAccounts;', dom.winObj);
+  for (const modFile of PORTAL_MODULE_FILES) {
+    vm.runInContext(fs.readFileSync(modFile, 'utf8'), dom.winObj);
+  }
   vm.runInContext(fs.readFileSync('portal/lib/a4.js', 'utf8') + '\n;window.A4Lib=A4Lib;', dom.winObj);
   vm.runInContext(fs.readFileSync('portal/auth.js', 'utf8') + '\n;window.Auth=Auth;', dom.winObj);
   for (const wsFile of PORTAL_WORKSPACE_FILES) {
@@ -1731,7 +1740,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
 
     const ketLogin = await PAuth.login('ketua', 'Demo123');
     assert.ok(ketLogin.ok, 'Portal login as ketua must succeed');
-    PApp.approveKtaKetua('ANG-QA-01');
+    await PApp.approveKtaKetua('ANG-QA-01');
     const updatedKta = PState.getDb().anggota.find(a => a.id === 'ANG-QA-01');
     assert.strictEqual(updatedKta.status, 'APPROVED', 'approveKtaKetua must transition status to APPROVED');
     const expectedSek = PAuth.resolveOfficerContact('sekretaris', 'DPW_JABO');
@@ -1747,7 +1756,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     dom.getEl('sk-form-judul').value = 'SK Susunan Pengurus QA';
     dom.getEl('sk-form-menimbang').value = 'Kebutuhan organisasi wilayah';
     dom.getEl('sk-form-memutuskan').value = 'Menetapkan personalia DPW';
-    PApp.submitSkGenerator();
+    await PApp.submitSkGenerator();
     const createdSk = PState.getDb().surat.find(s => s.perihal === 'SK Susunan Pengurus QA');
     assert.ok(createdSk, 'submitSkGenerator must create SK in db.surat');
     assert.strictEqual(createdSk.status, 'AJUKAN', 'Generated SK must start as AJUKAN for 2-step Ketua signature');
@@ -1772,7 +1781,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.ok(dakUser, 'DPP kadiv_dakwah demo account must exist');
     await PAuth.loginAsUser(dakUser.username);
     dom.getEl('laporan-disp-SM-QA-MULTI').value = 'Siap hadir dari divisi dakwah';
-    PApp.submitLaporanDisposisi('SM-QA-MULTI');
+    await PApp.submitLaporanDisposisi('SM-QA-MULTI');
     let smStored = PState.getDb().suratMasuk.find(s => s.id === 'SM-QA-MULTI');
     assert.ok(smStored.laporanPerDivisi.dakwah, 'laporanPerDivisi.dakwah must be recorded');
     assert.strictEqual(smStored.statusDisposisi, 'IN_PROGRESS', 'Partial division report must keep status IN_PROGRESS');
@@ -1781,7 +1790,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.ok(hukUser, 'DPP kadiv_hukum demo account must exist');
     await PAuth.loginAsUser(hukUser.username);
     dom.getEl('laporan-disp-SM-QA-MULTI').value = 'Siap mendampingi kajian hukum';
-    PApp.submitLaporanDisposisi('SM-QA-MULTI');
+    await PApp.submitLaporanDisposisi('SM-QA-MULTI');
     smStored = PState.getDb().suratMasuk.find(s => s.id === 'SM-QA-MULTI');
     assert.ok(smStored.laporanPerDivisi.hukum, 'laporanPerDivisi.hukum must be recorded');
     assert.strictEqual(smStored.statusDisposisi, 'SELESAI', 'All designated divisions reporting must complete disposisi as SELESAI');
@@ -1864,12 +1873,13 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
   });
 }
 
-// 20B: Public Real VM Execution (fresh empty localStorage!)
+// 20B: Public Real VM Execution (fresh empty localStorage, demo host / ?demo=1)
 {
   resetState();
   const dom = createMockDom({
-    hostname: 'apologetislamindonesia.or.id',
-    href: 'https://apologetislamindonesia.or.id/public/',
+    hostname: 'siapii.sigitadi.id',
+    href: 'https://siapii.sigitadi.id/public/?demo=1',
+    search: '?demo=1',
     hash: '#/'
   });
   vm.createContext(dom.winObj);
@@ -1978,6 +1988,7 @@ await runCheck('Test 21: Zero alert/prompt/confirm, Unsplash/dummyimage URL, pin
     'portal/index.html',
     'portal/app.js',
     'portal/lib/a4.js',
+    ...PORTAL_MODULE_FILES,
     ...PORTAL_WORKSPACE_FILES,
     'portal/state.js',
     'portal/repo.js',
@@ -2018,17 +2029,18 @@ await runCheck('Test 21: Zero alert/prompt/confirm, Unsplash/dummyimage URL, pin
 // TEST 22: Frontend-to-GAS Backend Route Parity (Code.gs vs portal & public)
 // =========================================================================
 console.log('\n--- TEST 22: Frontend-to-GAS Backend API Route Parity ---');
-await runCheck('Test 22: 100% parity across all syncApiSafe & ApiClient.request calls in split portal & public files against apps-script/Code.gs', () => {
+await runCheck('Test 22: 100% parity across all syncApiSafe, ApiClient.request & Repo.call actions in split portal & public files against apps-script/Code.gs', () => {
   const codeGsSrc = fs.readFileSync('apps-script/Code.gs', 'utf8');
   const gasRoutes = new Set([
     ...[...codeGsSrc.matchAll(/case\s+'([^']+)'\s*:/g)].map(m => m[1]),
     ...[...codeGsSrc.matchAll(/action\s*===\s*'([^']+)'/g)].map(m => m[1])
   ]);
-  for (const f of [...PORTAL_SPLIT_FILES, 'public/app.js']) {
+  for (const f of [...PORTAL_SPLIT_FILES, ...PORTAL_MODULE_FILES, 'portal/auth.js', 'public/app.js']) {
     const src = fs.readFileSync(f, 'utf8');
     const calls = [
       ...[...src.matchAll(/syncApiSafe\(\s*'([^']+)'/g)].map(m => m[1]),
-      ...[...src.matchAll(/ApiClient\.(?:request|get|post)\(\s*'([^']+)'/g)].map(m => m[1])
+      ...[...src.matchAll(/ApiClient\.(?:request|get|post)\(\s*'([^']+)'/g)].map(m => m[1]),
+      ...[...src.matchAll(/Repo\.call\(\s*'([^']+)'/g)].map(m => m[1])
     ];
     if (f === 'public/app.js') {
       assert.ok(calls.length > 0, `Expected API calls in ${f}`);

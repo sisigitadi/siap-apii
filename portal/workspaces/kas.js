@@ -1,15 +1,389 @@
 /**
- * SIAP APII Enterprise - Workspace 4: Kas Syar'i (4 Kantong, Dual-Approval, Cash Buffer Guard & Simulator)
- * Pure move extraction from portal/app.js (Phase A)
+ * SIAP APII Enterprise v3.2.0 - Workspace 4: Kas Syar'i (4 Kantong, Dual-Approval, Cash Buffer Guard & Simulator)
+ * Server-authoritative UI: reads from Repo-populated in-memory cache, writes via Repo.call(...).
  */
 window.AppWorkspaces = window.AppWorkspaces || {};
 
 window.AppWorkspaces.kas = (() => {
+  let isSubmittingForm = false;
+  let isSubmittingClosing = false;
+  const busyTrxIds = new Set();
+  let pendingUpload = null;
+  let boundEvents = false;
+
+  const ALLOWED_MIMES = ['image/webp', 'image/jpeg', 'image/png', 'application/pdf'];
+  const MAX_IMAGE_BYTES = 512000;
+  const MAX_PDF_BYTES = 5242880;
+
+  function escapeHtml(str) {
+    return String(str === undefined || str === null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function getKasHelper() {
+    return (typeof window !== 'undefined' && window.KasModule) ? window.KasModule : null;
+  }
+
+  function getBufferLimit() {
+    const mod = getKasHelper();
+    if (mod && typeof mod.getCashBufferLimit === 'function') {
+      return mod.getCashBufferLimit();
+    }
+    return (typeof CONFIG !== 'undefined' && Number(CONFIG.CASH_BUFFER_LIMIT) > 0)
+      ? Number(CONFIG.CASH_BUFFER_LIMIT)
+      : 2000000;
+  }
+
+  function normalizeKantong(val) {
+    const mod = getKasHelper();
+    if (mod && typeof mod.normalizeKantong === 'function') {
+      return mod.normalizeKantong(val);
+    }
+    const raw = String(val || '').toUpperCase().trim();
+    return raw === 'OPERASIONAL' ? 'AMIL_OPERASIONAL' : (raw || 'INFAQ_DAKWAH');
+  }
+
+  function getCachedBalances(tenantId) {
+    const db = (typeof State !== 'undefined' && typeof State.getDb === 'function') ? State.getDb() : {};
+    const balMap = (db && db.kas && db.kas.balances) ? db.kas.balances : {};
+    const raw = balMap[tenantId] || balMap.DPP_PUSAT || {};
+    const mod = getKasHelper();
+    if (mod && typeof mod.fromServerBalances === 'function') {
+      return mod.fromServerBalances(raw);
+    }
+    return {
+      AMIL_OPERASIONAL: Number(raw.AMIL_OPERASIONAL || raw.amil_operasional || 0),
+      ZAKAT: Number(raw.ZAKAT || raw.zakat || 0),
+      INFAQ_DAKWAH: Number(raw.INFAQ_DAKWAH || raw.infaq_dakwah || 0),
+      WAKAF: Number(raw.WAKAF || raw.wakaf || 0)
+    };
+  }
+
+  function getCachedTransactions() {
+    const db = (typeof State !== 'undefined' && typeof State.getDb === 'function') ? State.getDb() : {};
+    return (db && db.kas && Array.isArray(db.kas.transactions)) ? db.kas.transactions : [];
+  }
+
+  function getRepoStatus() {
+    if (typeof Repo !== 'undefined' && typeof Repo.status === 'function') {
+      return Repo.status('kas');
+    }
+    return { state: 'ready', error: null };
+  }
+
+  function renderRepoStatusBanner(repoStatus, visibleCount) {
+    const banner = document.getElementById('kas-repo-status');
+    if (!banner) return;
+
+    if (repoStatus.state === 'loading') {
+      banner.className = 'mb-3 p-3.5 rounded-lg border border-slate-300 bg-slate-50 text-slate-900 text-xs flex items-center gap-2.5';
+      banner.innerHTML = `
+        <span class="material-symbols-outlined text-[18px] text-slate-700 shrink-0" aria-hidden="true">sync</span>
+        <span>Memuat data Buku Kas Umum dan saldo 4 kantong syar'i dari server...</span>
+      `;
+      banner.classList.remove('hidden');
+      return;
+    }
+
+    if (repoStatus.state === 'error') {
+      const errMsg = escapeHtml(repoStatus.error || 'Gagal memuat data kas syar\'i dari server.');
+      banner.className = 'mb-3 p-3.5 rounded-lg border border-red-300 bg-[#FEF2F2] text-[#991B1B] text-xs flex flex-wrap items-center justify-between gap-3';
+      banner.setAttribute('role', 'alert');
+      banner.innerHTML = `
+        <div class="flex items-start gap-2 min-w-0">
+          <span class="material-symbols-outlined text-[18px] text-[#991B1B] shrink-0" aria-hidden="true">error</span>
+          <div>
+            <p class="font-bold">Gagal memuat data kas syar'i</p>
+            <p class="mt-0.5 leading-relaxed">${errMsg}</p>
+          </div>
+        </div>
+        <button type="button" onclick="App.switchWorkspace('kas')" class="min-h-[44px] px-4 py-2 rounded-lg bg-[#991B1B] hover:bg-red-900 text-white font-bold text-xs shrink-0 focus:outline-none focus:ring-2 focus:ring-[#991B1B] focus:ring-offset-2">
+          Coba Lagi
+        </button>
+      `;
+      banner.classList.remove('hidden');
+      return;
+    }
+
+    if (visibleCount === 0) {
+      banner.className = 'hidden mb-3';
+      banner.innerHTML = '';
+      return;
+    }
+
+    banner.className = 'hidden mb-3';
+    banner.innerHTML = '';
+  }
+
+  function showWorkspaceInlineError(msg) {
+    const banner = document.getElementById('kas-repo-status');
+    if (!banner || !msg) return;
+    banner.className = 'mb-3 p-3.5 rounded-lg border border-red-300 bg-[#FEF2F2] text-[#991B1B] text-xs flex flex-wrap items-center justify-between gap-3';
+    banner.setAttribute('role', 'alert');
+    banner.innerHTML = `
+      <div class="flex items-start gap-2 min-w-0">
+        <span class="material-symbols-outlined text-[18px] text-[#991B1B] shrink-0" aria-hidden="true">gpp_maybe</span>
+        <div>
+          <p class="font-bold">Tindakan Kas Ditolak</p>
+          <p class="mt-0.5 leading-relaxed">${escapeHtml(msg)}</p>
+        </div>
+      </div>
+      <button type="button" data-kas-dismiss-alert="1" class="min-h-[44px] px-3 py-2 rounded-lg border border-red-300 bg-white hover:bg-red-50 text-[#991B1B] font-bold text-xs shrink-0">
+        Tutup Pesan
+      </button>
+    `;
+    banner.classList.remove('hidden');
+  }
+
+  function setFormErrorAlert(msg) {
+    const errEl = document.getElementById('kas-form-error-alert');
+    if (!errEl) return;
+    if (msg) {
+      errEl.textContent = msg;
+      errEl.classList.remove('hidden');
+    } else {
+      errEl.textContent = '';
+      errEl.classList.add('hidden');
+    }
+  }
+
+  function setShariaAlert(msg) {
+    const shariaEl = document.getElementById('kas-form-sharia-alert');
+    if (!shariaEl) return;
+    if (msg) {
+      shariaEl.textContent = msg;
+      shariaEl.classList.remove('hidden');
+    } else {
+      shariaEl.textContent = '';
+      shariaEl.classList.add('hidden');
+    }
+  }
+
+  function setUploadInfo(text, isError = false) {
+    const infoEl = document.getElementById('kas-form-bukti-info');
+    if (!infoEl) return;
+    infoEl.textContent = text || '';
+    infoEl.className = isError
+      ? 'text-[11px] text-[#991B1B] font-semibold mt-1'
+      : 'text-[11px] text-slate-700 mt-1';
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      if (typeof FileReader === 'undefined') {
+        reject(new Error('FileReader tidak tersedia pada peramban ini.'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Gagal membaca berkas dari perangkat.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function loadImageElement(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Berkas gambar tidak dapat diproses.'));
+      img.src = src;
+    });
+  }
+
+  async function compressImageToWebp(file) {
+    const dataUrl = await readFileAsDataUrl(file);
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+      const rawB64 = dataUrl.split(',')[1] || '';
+      return { base64: rawB64, mimeType: file.type || 'image/webp', size: file.size || 0 };
+    }
+    const img = await loadImageElement(dataUrl);
+    const canvas = document.createElement('canvas');
+    const maxDim = 1400;
+    let width = img.naturalWidth || img.width || 800;
+    let height = img.naturalHeight || img.height || 600;
+    if (width > maxDim || height > maxDim) {
+      const ratio = Math.min(maxDim / width, maxDim / height);
+      width = Math.max(1, Math.round(width * ratio));
+      height = Math.max(1, Math.round(height * ratio));
+    }
+
+    let targetMime = 'image/webp';
+    let bestDataUrl = '';
+    const qualities = [0.85, 0.72, 0.58, 0.42, 0.3];
+
+    for (let scaleStep = 0; scaleStep < 2; scaleStep++) {
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+
+      for (const q of qualities) {
+        let candidate = canvas.toDataURL('image/webp', q);
+        if (!candidate.startsWith('data:image/webp')) {
+          targetMime = 'image/jpeg';
+          candidate = canvas.toDataURL('image/jpeg', q);
+        }
+        const b64 = candidate.split(',')[1] || '';
+        const bytes = Math.floor((b64.length * 3) / 4);
+        bestDataUrl = b64;
+        if (bytes < MAX_IMAGE_BYTES) {
+          return { base64: b64, mimeType: targetMime, size: bytes };
+        }
+      }
+      width = Math.max(320, Math.round(width * 0.7));
+      height = Math.max(240, Math.round(height * 0.7));
+    }
+
+    const finalBytes = Math.floor((bestDataUrl.length * 3) / 4);
+    if (finalBytes >= MAX_IMAGE_BYTES) {
+      throw new Error('Ukuran gambar bukti kas masih melebihi 500 KB setelah kompresi.');
+    }
+    return { base64: bestDataUrl, mimeType: targetMime, size: finalBytes };
+  }
+
+  async function handleBuktiFileChange(event) {
+    const input = event && event.target;
+    const file = input && input.files && input.files[0];
+    pendingUpload = null;
+    if (!file) {
+      setUploadInfo('');
+      return;
+    }
+
+    const mime = String(file.type || '').toLowerCase();
+    if (!ALLOWED_MIMES.includes(mime)) {
+      const msg = 'Format bukti kas harus WebP, JPEG, PNG, atau PDF.';
+      setUploadInfo(msg, true);
+      App.showToast(msg, 'error');
+      input.value = '';
+      return;
+    }
+
+    try {
+      if (mime === 'application/pdf') {
+        if (file.size > MAX_PDF_BYTES) {
+          const msg = 'Ukuran berkas PDF melebihi batas maksimal 5 MB.';
+          setUploadInfo(msg, true);
+          App.showToast(msg, 'error');
+          input.value = '';
+          return;
+        }
+        setUploadInfo('Memproses berkas PDF...');
+        const dataUrl = await readFileAsDataUrl(file);
+        const b64 = dataUrl.split(',')[1] || '';
+        pendingUpload = {
+          base64: b64,
+          mimeType: 'application/pdf',
+          fileName: file.name || 'bukti-kas.pdf'
+        };
+        setUploadInfo(`PDF siap diunggah: ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB)`);
+      } else {
+        setUploadInfo('Mengompres gambar bukti kas ke WebP (<500 KB)...');
+        const compressed = await compressImageToWebp(file);
+        const baseName = (file.name || 'bukti-kas').replace(/\.[^.]+$/, '');
+        pendingUpload = {
+          base64: compressed.base64,
+          mimeType: compressed.mimeType,
+          fileName: `${baseName}.${compressed.mimeType === 'image/jpeg' ? 'jpg' : 'webp'}`
+        };
+        setUploadInfo(`Gambar siap diunggah: ${pendingUpload.fileName} (${Math.max(1, Math.round(compressed.size / 1024))} KB)`);
+      }
+    } catch (err) {
+      pendingUpload = null;
+      const msg = (err && err.message) ? err.message : 'Gagal memproses berkas bukti kas.';
+      setUploadInfo(msg, true);
+      App.showToast(msg, 'error');
+      input.value = '';
+    }
+  }
+
+  function bindDomEventsOnce() {
+    if (boundEvents || typeof document === 'undefined') return;
+    boundEvents = true;
+
+    const fileInput = document.getElementById('kas-form-bukti-file');
+    if (fileInput) {
+      fileInput.addEventListener('change', handleBuktiFileChange);
+    }
+
+    const tbody = document.getElementById('kas-table-body');
+    if (tbody) {
+      tbody.addEventListener('click', (e) => {
+        const target = e.target && typeof e.target.closest === 'function'
+          ? e.target.closest('[data-kas-reject]')
+          : null;
+        if (!target) return;
+        const rejectStage = target.getAttribute('data-kas-reject');
+        const trxId = target.getAttribute('data-kas-id');
+        if (!trxId) return;
+        if (rejectStage === 'bendahara') {
+          App.openConfirmDialog(
+            'Tolak Pengajuan Kas (Bendahara)',
+            'Pengajuan kas keluar ini akan ditandai DITOLAK pada Tahap 1 Verifikasi Bendahara. Lanjutkan?',
+            () => submitRejectBendahara(trxId)
+          );
+        } else if (rejectStage === 'ketua') {
+          App.openConfirmDialog(
+            'Tolak Pencairan Kas (Ketua)',
+            'Pengajuan kas keluar ini akan ditandai DITOLAK pada Tahap 2 Otorisasi Ketua. Lanjutkan?',
+            () => submitRejectKetua(trxId)
+          );
+        }
+      });
+    }
+
+    const statusBanner = document.getElementById('kas-repo-status');
+    if (statusBanner) {
+      statusBanner.addEventListener('click', (e) => {
+        const btn = e.target && typeof e.target.closest === 'function'
+          ? e.target.closest('[data-kas-dismiss-alert]')
+          : null;
+        if (btn) {
+          statusBanner.classList.add('hidden');
+          statusBanner.innerHTML = '';
+        }
+      });
+    }
+  }
+
+  function init() {
+    bindDomEventsOnce();
+  }
+
+  function resetTransientState() {
+    isSubmittingForm = false;
+    isSubmittingClosing = false;
+    busyTrxIds.clear();
+    pendingUpload = null;
+    setFormErrorAlert('');
+    setShariaAlert('');
+    setUploadInfo('');
+    const fileInput = document.getElementById('kas-form-bukti-file');
+    if (fileInput) fileInput.value = '';
+    const submitBtn = document.getElementById('kas-form-submit-btn');
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Simpan Transaksi';
+    }
+    const closingBtn = document.getElementById('btn-kas-closing-submit');
+    if (closingBtn) {
+      closingBtn.disabled = false;
+      closingBtn.textContent = 'Segel Tutup Buku & Catat WORM';
+    }
+  }
+
   function renderKasWorkspace() {
-    const db = State.getDb();
+    bindDomEventsOnce();
     const user = Auth.getCurrentUser();
-    const tenantId = user.tenantId;
-    const balances = db.kas.balances[tenantId] || db.kas.balances['DPP_PUSAT'] || {};
+    if (!user) return;
+    const tenantId = user.tenantId || 'DPP_PUSAT';
+    const repoStatus = getRepoStatus();
+    const balances = getCachedBalances(tenantId);
 
     const elOps = document.getElementById('kas-balance-ops');
     const elZakat = document.getElementById('kas-balance-zakat');
@@ -17,26 +391,30 @@ window.AppWorkspaces.kas = (() => {
     const elWakaf = document.getElementById('kas-balance-wakaf');
 
     const opsBal = Number(balances.AMIL_OPERASIONAL || 0);
-    if (elOps) elOps.textContent = 'Rp ' + opsBal.toLocaleString('id-ID');
-    if (elZakat) elZakat.textContent = 'Rp ' + Number(balances.ZAKAT || 0).toLocaleString('id-ID');
-    if (elInfaq) elInfaq.textContent = 'Rp ' + Number(balances.INFAQ_DAKWAH || 0).toLocaleString('id-ID');
-    if (elWakaf) elWakaf.textContent = 'Rp ' + Number(balances.WAKAF || 0).toLocaleString('id-ID');
+    const isInitialLoad = repoStatus.state === 'loading' && getCachedTransactions().length === 0;
+    if (elOps) elOps.textContent = isInitialLoad ? 'Memuat...' : 'Rp ' + opsBal.toLocaleString('id-ID');
+    if (elZakat) elZakat.textContent = isInitialLoad ? 'Memuat...' : 'Rp ' + Number(balances.ZAKAT || 0).toLocaleString('id-ID');
+    if (elInfaq) elInfaq.textContent = isInitialLoad ? 'Memuat...' : 'Rp ' + Number(balances.INFAQ_DAKWAH || 0).toLocaleString('id-ID');
+    if (elWakaf) elWakaf.textContent = isInitialLoad ? 'Memuat...' : 'Rp ' + Number(balances.WAKAF || 0).toLocaleString('id-ID');
 
     // Cash Buffer Limit Banner (Rp 2.000.000)
     const bufferBanner = document.getElementById('kas-cash-buffer-banner');
     if (bufferBanner) {
-      const limit = CONFIG.CASH_BUFFER_LIMIT || 2000000;
+      const limit = getBufferLimit();
       bufferBanner.classList.remove('hidden');
-      if (opsBal < limit) {
-        bufferBanner.className = 'p-3.5 rounded-lg border border-red-300 bg-red-50 text-red-900 text-xs flex items-center gap-2.5';
-        bufferBanner.innerHTML = `<span class="material-symbols-outlined text-[18px] text-red-700 shrink-0">warning</span><span><strong>PERINGATAN CASH BUFFER:</strong> Saldo Kas Operasional (<span class="tabular-nums font-bold">Rp ${opsBal.toLocaleString('id-ID')}</span>) berada di bawah batas aman <span class="tabular-nums font-bold">Rp ${limit.toLocaleString('id-ID')}</span>. Pengeluaran operasional baru memerlukan persetujuan ekstra.</span>`;
+      if (repoStatus.state === 'loading' && getCachedTransactions().length === 0) {
+        bufferBanner.className = 'p-3.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-xs flex items-center gap-2.5';
+        bufferBanner.innerHTML = '<span class="material-symbols-outlined text-[18px] text-slate-600 shrink-0" aria-hidden="true">hourglass_top</span><span>Memeriksa status Cash Buffer dan penjagaan 4 Kantong Syar\'i...</span>';
+      } else if (opsBal < limit) {
+        bufferBanner.className = 'p-3.5 rounded-lg border border-red-300 bg-[#FEF2F2] text-[#991B1B] text-xs flex items-center gap-2.5';
+        bufferBanner.innerHTML = `<span class="material-symbols-outlined text-[18px] text-[#991B1B] shrink-0" aria-hidden="true">warning</span><span><strong>PERINGATAN CASH BUFFER:</strong> Saldo Kas Operasional (<span class="tabular-nums font-bold">Rp ${opsBal.toLocaleString('id-ID')}</span>) berada di bawah batas aman <span class="tabular-nums font-bold">Rp ${limit.toLocaleString('id-ID')}</span>. Pengeluaran tunai di atas plafon Rp ${limit.toLocaleString('id-ID')} wajib via Transfer Bank Syariah.</span>`;
       } else {
         bufferBanner.className = 'p-3.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-950 text-xs flex items-center gap-2.5';
-        bufferBanner.innerHTML = `<span class="material-symbols-outlined text-[18px] text-emerald-800 shrink-0">verified_user</span><span><strong>Cash Buffer Aman:</strong> Saldo Kas Operasional (<span class="tabular-nums font-bold">Rp ${opsBal.toLocaleString('id-ID')}</span>) memenuhi cadangan minimum <span class="tabular-nums font-bold">Rp ${limit.toLocaleString('id-ID')}</span>. Penjagaan 4 Kantong Syar'i aktif.</span>`;
+        bufferBanner.innerHTML = `<span class="material-symbols-outlined text-[18px] text-emerald-800 shrink-0" aria-hidden="true">verified_user</span><span><strong>Cash Buffer Aman:</strong> Saldo Kas Operasional (<span class="tabular-nums font-bold">Rp ${opsBal.toLocaleString('id-ID')}</span>) memenuhi cadangan minimum <span class="tabular-nums font-bold">Rp ${limit.toLocaleString('id-ID')}</span>. Transaksi tunai dibatasi maksimal Rp ${limit.toLocaleString('id-ID')}.</span>`;
       }
     }
 
-    // Gating Tombol Kas Berdasarkan Kewenangan Bendahara
+    // Role permission gating
     const canRecordBkm = Auth.hasPermission('kas:record_bkm');
     const canSubmitBkk = Auth.hasPermission('kas:submit_bkk');
     const canSimulate = Auth.hasPermission('simulator:run');
@@ -71,55 +449,109 @@ window.AppWorkspaces.kas = (() => {
     const tbody = document.getElementById('kas-table-body');
     if (!tbody) return;
 
+    const visibleTrx = getCachedTransactions().filter(t => App.util.isScopedRecordVisible(t.tenantId));
+    renderRepoStatusBanner(repoStatus, visibleTrx.length);
+
+    if (repoStatus.state === 'loading' && visibleTrx.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="7" class="p-6 text-center text-xs text-slate-700">
+            Memuat transaksi kas dari server...
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    if (repoStatus.state === 'error' && visibleTrx.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="7" class="p-6 text-center text-xs text-[#991B1B]">
+            Data kas gagal dimuat. Periksa pemberitahuan galat di atas lalu tekan Coba Lagi.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
     let rowsHtml = '';
-    const visibleTrx = db.kas.transactions.filter(t => App.util.isScopedRecordVisible(t.tenantId));
-    visibleTrx.forEach(t => {
+    visibleTrx.forEach((t) => {
+      const status = String(t.statusApproval || '').toUpperCase();
+      const isBusy = busyTrxIds.has(t.id);
+      const isAwaitingKetua = status === 'VERIFIKASI_KETUM' ||
+        status === 'VERIFIED_BENDAHARA' ||
+        (status === 'VERIFIKASI_BENDAHARA' && Boolean(t.verifiedBendaharaBy));
+      const isAwaitingBendahara = status === 'DRAFT' ||
+        (status === 'VERIFIKASI_BENDAHARA' && !t.verifiedBendaharaBy);
+
       let approvalBadge = '';
-      if (t.statusApproval === 'APPROVED') {
+      if (status === 'APPROVED') {
         approvalBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900">LUNAS / DISETUJUI</span>';
-      } else if (t.statusApproval === 'VERIFIKASI_BENDAHARA') {
+      } else if (status === 'REJECTED' || status === 'DITOLAK') {
+        approvalBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-[#991B1B]">DITOLAK</span>';
+      } else if (isAwaitingKetua) {
         approvalBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-900">TAHAP 1: BENDAHARA OK</span>';
+      } else if (isAwaitingBendahara) {
+        approvalBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FEF3C7] text-[#78350F]">TAHAP 1: MENUNGGU BENDAHARA</span>';
       } else {
-        approvalBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">DRAF PENGAJUAN</span>';
+        approvalBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">${escapeHtml(status || 'PROSES')}</span>`;
       }
 
       let actionsHtml = '';
-      if (t.statusApproval === 'APPROVED') {
+      if (status === 'APPROVED') {
         actionsHtml = `
-          <button type="button" onclick="App.openKwitansiModal('${t.id}')" class="px-2.5 py-1.5 rounded bg-slate-200 hover:bg-slate-300 text-xs font-semibold text-slate-900">
+          <button type="button" onclick="App.openKwitansiModal('${escapeHtml(t.id)}')" class="min-h-[44px] px-3 py-2 rounded bg-slate-200 hover:bg-slate-300 text-xs font-semibold text-slate-900">
             Cetak Kwitansi Dual-Slip
           </button>
         `;
-      } else if (t.statusApproval === 'VERIFIKASI_BENDAHARA') {
+      } else if (status === 'REJECTED' || status === 'DITOLAK') {
+        actionsHtml = '<span class="px-2 py-1 text-[11px] text-[#991B1B] font-semibold">Pengajuan Ditolak</span>';
+      } else if (isAwaitingKetua) {
         if (canApproveDual) {
           actionsHtml = `
-            <button type="button" onclick="App.approveKasKetua('${t.id}')" class="px-2.5 py-1.5 rounded bg-[#064E3B] text-white font-bold text-xs hover:bg-[#003527] shadow-sm">
-              Sahkan Kas (Ketua)
-            </button>
+            <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
+              <button type="button" ${isBusy ? 'disabled' : ''} data-kas-trx="${escapeHtml(t.id)}" onclick="App.approveKasKetua('${escapeHtml(t.id)}')" class="min-h-[44px] px-3 py-2 rounded bg-[#064E3B] text-white font-bold text-xs hover:bg-[#003527] shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+                ${isBusy ? 'Memproses...' : 'Sahkan Kas (Ketua)'}
+              </button>
+              <button type="button" ${isBusy ? 'disabled' : ''} data-kas-reject="ketua" data-kas-id="${escapeHtml(t.id)}" class="min-h-[44px] px-3 py-2 rounded border border-red-300 bg-white hover:bg-red-50 text-[#991B1B] font-bold text-xs disabled:opacity-50 disabled:cursor-not-allowed">
+                Tolak
+              </button>
+            </div>
           `;
         } else {
-          actionsHtml = `<span class="px-2 py-1 text-[11px] text-amber-800 font-semibold italic">Menunggu Otorisasi Ketua</span>`;
+          actionsHtml = '<span class="px-2 py-1 text-[11px] text-[#78350F] font-semibold">Menunggu Otorisasi Ketua</span>';
         }
-      } else if (t.statusApproval === 'DRAFT') {
+      } else if (isAwaitingBendahara) {
         if (canVerifyDual) {
           actionsHtml = `
-            <button type="button" onclick="App.verifyKasBendahara('${t.id}')" class="px-2.5 py-1.5 rounded bg-blue-800 text-white font-bold text-xs hover:bg-blue-900 shadow-sm">
-              Verifikasi Bendahara
-            </button>
+            <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
+              <button type="button" ${isBusy ? 'disabled' : ''} data-kas-trx="${escapeHtml(t.id)}" onclick="App.verifyKasBendahara('${escapeHtml(t.id)}')" class="min-h-[44px] px-3 py-2 rounded bg-blue-800 text-white font-bold text-xs hover:bg-blue-900 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+                ${isBusy ? 'Memproses...' : 'Verifikasi Bendahara'}
+              </button>
+              <button type="button" ${isBusy ? 'disabled' : ''} data-kas-reject="bendahara" data-kas-id="${escapeHtml(t.id)}" class="min-h-[44px] px-3 py-2 rounded border border-red-300 bg-white hover:bg-red-50 text-[#991B1B] font-bold text-xs disabled:opacity-50 disabled:cursor-not-allowed">
+                Tolak
+              </button>
+            </div>
           `;
         } else {
-          actionsHtml = `<span class="px-2 py-1 text-[11px] text-blue-800 font-semibold italic">Menunggu Verifikasi Bendahara</span>`;
+          actionsHtml = '<span class="px-2 py-1 text-[11px] text-blue-900 font-semibold">Menunggu Verifikasi Bendahara</span>';
         }
       }
 
+      const formattedDate = escapeHtml(App.util.formatTanggalDisplay(t.tanggal));
+      const voucher = escapeHtml(t.noVoucher || '-');
+      const ket = escapeHtml(t.keterangan || '-');
+      const kantong = escapeHtml(t.kantongSyariah || 'INFAQ_DAKWAH');
+      const isMasuk = String(t.tipe || '').toUpperCase() === 'MASUK';
+
       rowsHtml += `
         <tr class="border-b border-slate-200 hover:bg-slate-50 transition-colors">
-          <td class="tabular-nums px-4 py-3 text-xs text-slate-600">${App.util.formatTanggalDisplay(t.tanggal)}</td>
-          <td class="tabular-nums px-4 py-3 font-mono font-bold text-xs text-slate-900">${t.noVoucher}</td>
-          <td class="px-4 py-3 text-xs text-slate-900 font-medium max-w-xs truncate">${t.keterangan}</td>
-          <td class="px-4 py-3 text-xs font-semibold text-slate-800">${t.kantongSyariah}</td>
-          <td class="tabular-nums px-4 py-3 text-right font-mono font-bold text-xs ${t.tipe === 'MASUK' ? 'text-emerald-800' : 'text-red-700'}">
-            ${t.tipe === 'MASUK' ? '+' : '-'} Rp ${Number(t.nominal || 0).toLocaleString('id-ID')}
+          <td class="tabular-nums px-4 py-3 text-xs text-slate-700">${formattedDate}</td>
+          <td class="tabular-nums px-4 py-3 font-mono font-bold text-xs text-slate-900">${voucher}</td>
+          <td class="px-4 py-3 text-xs text-slate-900 font-medium max-w-xs truncate">${ket}</td>
+          <td class="px-4 py-3 text-xs font-semibold text-slate-800">${kantong}</td>
+          <td class="tabular-nums px-4 py-3 text-right font-mono font-bold text-xs ${isMasuk ? 'text-emerald-800' : 'text-[#991B1B]'}">
+            ${isMasuk ? '+' : '-'} Rp ${Number(t.nominal || 0).toLocaleString('id-ID')}
           </td>
           <td class="px-4 py-3 text-center">${approvalBadge}</td>
           <td class="px-4 py-3 text-right">${actionsHtml}</td>
@@ -127,34 +559,73 @@ window.AppWorkspaces.kas = (() => {
       `;
     });
 
-    tbody.innerHTML = rowsHtml || '<tr><td colspan="7" class="p-4 text-center text-xs text-slate-600">Belum ada transaksi kas pada wilayah ini.</td></tr>';
+    tbody.innerHTML = rowsHtml || `
+      <tr>
+        <td colspan="7" class="p-6 text-center text-xs text-slate-700">
+          Belum ada transaksi kas yang tercatat pada wilayah ini. Gunakan tombol Catat Kas Masuk (BKM) atau Ajukan Kas Keluar (BKK) di atas untuk memulai pembukuan.
+        </td>
+      </tr>
+    `;
   }
 
-  function openKasFormModal(mode) {
+  function openKasFormModal(mode, prefillData = null) {
+    bindDomEventsOnce();
     const modal = document.getElementById('modal-kas-form');
     if (!modal) return;
     const isOut = mode === 'OUT';
-    document.getElementById('kas-form-type').value = isOut ? 'OUT' : 'IN';
-    document.getElementById('kas-form-title').textContent = isOut
-      ? 'Ajukan Bukti Kas Keluar (BKK Dual-Approval)'
-      : 'Catat Bukti Kas Masuk (BKM)';
+    const typeEl = document.getElementById('kas-form-type');
+    const titleEl = document.getElementById('kas-form-title');
+    if (typeEl) typeEl.value = isOut ? 'OUT' : 'IN';
+    if (titleEl) {
+      titleEl.textContent = isOut
+        ? 'Ajukan Bukti Kas Keluar (BKK Dual-Approval)'
+        : 'Catat Bukti Kas Masuk (BKM)';
+    }
     const header = document.getElementById('kas-form-header');
     if (header) {
       header.className = isOut
         ? 'p-4 bg-red-800 text-white flex items-center justify-between'
         : 'p-4 bg-[#064E3B] text-white flex items-center justify-between';
     }
+
     const walletEl = document.getElementById('kas-form-wallet');
     const katEl = document.getElementById('kas-form-kategori');
     const nomEl = document.getElementById('kas-form-nominal');
     const ketEl = document.getElementById('kas-form-keterangan');
+    const metodeEl = document.getElementById('kas-form-metode');
     const chkEl = document.getElementById('kas-form-buffer-confirm');
-    if (walletEl) walletEl.value = isOut ? 'AMIL_OPERASIONAL' : 'INFAQ_DAKWAH';
-    if (katEl) katEl.value = isOut ? 'Operasional Dakwah' : 'Infaq Dakwah';
-    if (nomEl) nomEl.value = isOut ? '1500000' : '5000000';
-    if (ketEl) ketEl.value = '';
-    if (chkEl) chkEl.checked = false;
+    const fileInput = document.getElementById('kas-form-bukti-file');
 
+    const hasPrefill = prefillData && typeof prefillData === 'object';
+    const defaultNominal = hasPrefill && Number(prefillData.nominal) > 0
+      ? Number(prefillData.nominal)
+      : (isOut ? 1500000 : 5000000);
+    const limit = getBufferLimit();
+
+    if (walletEl) {
+      walletEl.value = hasPrefill && prefillData.kantongSyariah
+        ? normalizeKantong(prefillData.kantongSyariah)
+        : (isOut ? 'AMIL_OPERASIONAL' : 'INFAQ_DAKWAH');
+    }
+    if (katEl) {
+      katEl.value = (hasPrefill && prefillData.kategori)
+        ? prefillData.kategori
+        : (isOut ? 'Operasional Dakwah' : 'Infaq Dakwah');
+    }
+    if (nomEl) nomEl.value = String(defaultNominal);
+    if (ketEl) ketEl.value = (hasPrefill && prefillData.keterangan) ? String(prefillData.keterangan) : '';
+    if (metodeEl) {
+      metodeEl.value = (hasPrefill && prefillData.metode)
+        ? String(prefillData.metode).toUpperCase()
+        : (defaultNominal > limit ? 'TRANSFER_BANK' : 'TUNAI');
+    }
+    if (chkEl) chkEl.checked = false;
+    if (fileInput) fileInput.value = '';
+
+    pendingUpload = null;
+    setUploadInfo('');
+    setFormErrorAlert('');
+    setShariaAlert('');
     evaluateKasFormGuards();
     modal.classList.remove('hidden');
   }
@@ -172,286 +643,332 @@ window.AppWorkspaces.kas = (() => {
       App.showToast('Akses ditolak: Hanya Bendahara Umum / DPW yang berwenang mengajukan kas keluar (BKK).', 'error');
       return;
     }
-    openKasFormModal('OUT');
+    openKasFormModal('OUT', directData);
     if (directData && typeof directData === 'object' && directData.nominal > 0) {
       const user = Auth.getCurrentUser();
       const target = App.util.resolveOfficerSafe('bendahara', user.tenantId);
-      App.showWhatsAppRelayModal(target.name, target.roleLabel || target.role, target.phone, `Draf BKK Rp ${Number(directData.nominal).toLocaleString('id-ID')}: ${directData.keterangan || ''}`);
+      App.showWhatsAppRelayModal(
+        target.name,
+        target.roleLabel || target.role,
+        target.phone,
+        `Draf BKK Rp ${Number(directData.nominal).toLocaleString('id-ID')}: ${directData.keterangan || ''}`
+      );
     }
   }
 
   function evaluateKasFormGuards() {
     const mode = document.getElementById('kas-form-type')?.value || 'IN';
-    const wallet = document.getElementById('kas-form-wallet')?.value || 'AMIL_OPERASIONAL';
+    const wallet = normalizeKantong(document.getElementById('kas-form-wallet')?.value || 'AMIL_OPERASIONAL');
     const kategori = document.getElementById('kas-form-kategori')?.value || '';
     const keterangan = document.getElementById('kas-form-keterangan')?.value || '';
     const nominal = parseInt(document.getElementById('kas-form-nominal')?.value || '0', 10) || 0;
+    const metode = String(document.getElementById('kas-form-metode')?.value || (nominal > getBufferLimit() ? 'TRANSFER_BANK' : 'TUNAI')).toUpperCase().trim();
 
-    const shariaEl = document.getElementById('kas-form-sharia-alert');
     const bufferEl = document.getElementById('kas-form-buffer-alert');
     const bufferTextEl = document.getElementById('kas-form-buffer-text');
-    const submitBtn = document.getElementById('kas-form-submit-btn');
+    const confirmLabel = document.getElementById('kas-form-buffer-confirm')?.closest('label');
 
     let shariaBlocked = false;
-    if (mode === 'OUT' && typeof State.validateShariaExpense === 'function') {
+    if (mode === 'OUT' && typeof State !== 'undefined' && typeof State.validateShariaExpense === 'function') {
       const check = State.validateShariaExpense(wallet, kategori, keterangan);
       if (check && check.valid === false) {
         shariaBlocked = true;
-        if (shariaEl) {
-          shariaEl.classList.remove('hidden');
-          shariaEl.textContent = `GUARD SYARIAH: ${check.reason || 'Pengeluaran tidak sesuai peruntukan akad kantong syariah ini.'}`;
-        }
-      } else if (shariaEl) {
-        shariaEl.classList.add('hidden');
+        setShariaAlert(`GUARD SYARIAH: ${check.error || check.reason || 'Pengeluaran tidak sesuai peruntukan akad kantong syariah ini.'}`);
+      } else {
+        setShariaAlert('');
       }
-    } else if (shariaEl) {
-      shariaEl.classList.add('hidden');
+    } else {
+      setShariaAlert('');
     }
 
-    const db = State.getDb();
     const user = Auth.getCurrentUser();
-    const balances = db.kas.balances[user.tenantId] || db.kas.balances['DPP_PUSAT'] || {};
-    const limit = CONFIG.CASH_BUFFER_LIMIT || 2000000;
+    const tenantId = (user && user.tenantId) || 'DPP_PUSAT';
+    const balances = getCachedBalances(tenantId);
+    const limit = getBufferLimit();
     const opsAfter = Number(balances.AMIL_OPERASIONAL || 0) - nominal;
-    const needsBufferConfirm = mode === 'OUT' && ((wallet === 'AMIL_OPERASIONAL' && opsAfter < limit) || nominal > limit);
+    const cashCeilingViolation = (metode === 'TUNAI' || metode === 'CASH') && nominal > limit;
+    const opsBelowFloor = mode === 'OUT' && wallet === 'AMIL_OPERASIONAL' && opsAfter < limit;
+    const needsBufferConfirm = opsBelowFloor && !cashCeilingViolation;
+
+    if (cashCeilingViolation) {
+      setFormErrorAlert(`Aturan Cash Buffer: Transaksi tunai melebihi batas maksimal Rp ${limit.toLocaleString('id-ID')}. Ubah metode pembayaran ke Transfer Bank Syariah Resmi.`);
+    } else {
+      setFormErrorAlert('');
+    }
 
     if (bufferEl) {
-      if (needsBufferConfirm) {
+      if (opsBelowFloor) {
         bufferEl.classList.remove('hidden');
         if (bufferTextEl) {
-          bufferTextEl.textContent = opsAfter < limit && wallet === 'AMIL_OPERASIONAL'
-            ? `Peringatan Cash Buffer: Setelah pengeluaran Rp ${nominal.toLocaleString('id-ID')}, sisa Kas Operasional menjadi Rp ${Math.max(0, opsAfter).toLocaleString('id-ID')} (di bawah batas Rp ${limit.toLocaleString('id-ID')}).`
-            : `Peringatan Cash Buffer: Pengeluaran Rp ${nominal.toLocaleString('id-ID')} melebihi batas tunai kasir Rp ${limit.toLocaleString('id-ID')} dan wajib menggunakan Transfer Bank Syariah.`;
+          bufferTextEl.textContent = `Peringatan Cash Buffer: Setelah pengeluaran Rp ${nominal.toLocaleString('id-ID')}, sisa Kas Operasional menjadi Rp ${Math.max(0, opsAfter).toLocaleString('id-ID')} (di bawah batas aman Rp ${limit.toLocaleString('id-ID')}).`;
         }
+        if (confirmLabel) confirmLabel.classList.remove('hidden');
       } else {
         bufferEl.classList.add('hidden');
       }
     }
 
-    if (submitBtn) {
-      submitBtn.disabled = shariaBlocked;
-      submitBtn.classList.toggle('opacity-40', shariaBlocked);
-      submitBtn.classList.toggle('cursor-not-allowed', shariaBlocked);
-    }
-    return { shariaBlocked, needsBufferConfirm };
+    return {
+      shariaBlocked,
+      cashCeilingViolation,
+      needsBufferConfirm
+    };
   }
 
-  function submitKasForm() {
+  async function submitKasForm() {
+    if (isSubmittingForm) return;
     const mode = document.getElementById('kas-form-type')?.value || 'IN';
-    const wallet = document.getElementById('kas-form-wallet')?.value || 'INFAQ_DAKWAH';
+    const wallet = normalizeKantong(document.getElementById('kas-form-wallet')?.value || 'INFAQ_DAKWAH');
     const kategori = document.getElementById('kas-form-kategori')?.value?.trim() || 'Umum';
-    const keterangan = document.getElementById('kas-form-keterangan')?.value?.trim();
+    const keterangan = document.getElementById('kas-form-keterangan')?.value?.trim() || '';
     const nominal = parseInt(document.getElementById('kas-form-nominal')?.value || '0', 10) || 0;
+    const metode = String(document.getElementById('kas-form-metode')?.value || (nominal > getBufferLimit() ? 'TRANSFER_BANK' : 'TUNAI')).toUpperCase().trim();
 
     if (!nominal || nominal <= 0 || !keterangan) {
-      App.showToast('Nominal dan uraian transaksi wajib diisi dengan benar.', 'error');
+      const msg = 'Nominal dan uraian transaksi wajib diisi dengan benar.';
+      setFormErrorAlert(msg);
+      App.showToast(msg, 'error');
+      return;
+    }
+
+    if (mode === 'IN' && !Auth.hasPermission('kas:record_bkm')) {
+      App.showToast('Akses ditolak: Anda tidak berwenang mencatat kas masuk (BKM).', 'error');
+      return;
+    }
+    if (mode === 'OUT' && !Auth.hasPermission('kas:submit_bkk')) {
+      App.showToast('Akses ditolak: Anda tidak berwenang mengajukan kas keluar (BKK).', 'error');
       return;
     }
 
     const guards = evaluateKasFormGuards();
-    if (guards.shariaBlocked) {
-      App.showToast('Transaksi diblokir oleh Sharia Wallet Guard.', 'error');
-      return;
-    }
     if (guards.needsBufferConfirm && !document.getElementById('kas-form-buffer-confirm')?.checked) {
-      App.showToast('Centang konfirmasi peringatan Cash Buffer sebelum melanjutkan.', 'warning');
+      const msg = 'Centang konfirmasi peringatan Cash Buffer sebelum melanjutkan.';
+      setFormErrorAlert(msg);
+      App.showToast(msg, 'warning');
       return;
     }
 
-    const db = State.getDb();
     const user = Auth.getCurrentUser();
-    const balances = db.kas.balances[user.tenantId] || db.kas.balances['DPP_PUSAT'];
-    const limit = CONFIG.CASH_BUFFER_LIMIT || 2000000;
-
-    if (mode === 'IN') {
-      if (!Auth.hasPermission('kas:record_bkm')) return;
-      const newVoucher = 'BKM-202611-' + (db.kas.transactions.length + 1).toString().padStart(3, '0');
-      const ketum = App.util.resolveOfficerSafe('ketua', user.tenantId);
-      const newTrx = {
-        id: 'TRX-' + Math.random().toString(36).substring(2, 7).toUpperCase(),
-        tenantId: user.tenantId,
-        tanggal: App.util.formatTanggal(),
-        tipe: 'MASUK',
-        kantongSyariah: wallet,
-        kategori: kategori,
-        nominal: nominal,
-        noVoucher: newVoucher,
-        noKwitansi: 'KWT-' + newVoucher,
-        keterangan: keterangan,
-        pihakTerkait: 'Jamaah / Donatur',
-        metode: 'TRANSFER_BANK',
-        statusApproval: 'APPROVED',
-        verifiedBendaharaBy: user.fullName,
-        approvedKetuaBy: ketum.name,
-        buktiUrl: '#'
-      };
-      db.kas.transactions.unshift(newTrx);
-      balances[wallet] = (balances[wallet] || 0) + nominal;
-      State.saveDatabase();
-      State.logAudit('RECORD_BKM', 'Keuangan', newTrx.id, { voucher: newVoucher, wallet, nominal });
-      App.util.syncApiSafe('saveKasMasuk', newTrx);
-
-      App.closeModal('modal-kas-form');
-      App.showToast(`Kas masuk Rp ${nominal.toLocaleString('id-ID')} (${wallet}) berhasil dicatat!`);
-      renderKasWorkspace();
-      return;
-    }
-
-    // Mode OUT (BKK)
-    if (!Auth.hasPermission('kas:submit_bkk')) return;
-    if ((balances[wallet] || 0) < nominal) {
-      App.showToast(`Saldo kantong ${wallet} tidak mencukupi (tersedia Rp ${(balances[wallet] || 0).toLocaleString('id-ID')}).`, 'error');
-      return;
-    }
-
-    const newVoucher = 'DRAFT-KEU-' + (db.kas.transactions.length + 1).toString().padStart(3, '0');
-    const newTrx = {
-      id: 'TRX-' + Math.random().toString(36).substring(2, 7).toUpperCase(),
-      tenantId: user.tenantId,
+    const tenantId = (user && user.tenantId) || 'DPP_PUSAT';
+    const payload = {
+      wilayah_id: tenantId,
+      nominal,
+      kantong_syariah: wallet,
+      kategori,
+      keterangan,
       tanggal: App.util.formatTanggal(),
-      tipe: 'KELUAR',
-      kantongSyariah: wallet,
-      kategori: kategori,
-      nominal: nominal,
-      noVoucher: newVoucher,
-      noKwitansi: 'PENDING',
-      keterangan: keterangan,
-      pihakTerkait: 'Divisi Pelaksana',
-      metode: nominal > limit ? 'TRANSFER_BANK' : 'TUNAI',
-      statusApproval: 'DRAFT',
-      verifiedBendaharaBy: null,
-      approvedKetuaBy: null,
-      buktiUrl: '#'
+      metode
     };
+    if (pendingUpload && pendingUpload.base64) {
+      payload.bukti_base64 = pendingUpload.base64;
+      payload.mime_type = pendingUpload.mimeType;
+      payload.file_name = pendingUpload.fileName;
+    }
 
-    db.kas.transactions.unshift(newTrx);
-    State.saveDatabase();
-    State.logAudit('SUBMIT_BKK_DRAFT', 'Keuangan', newTrx.id, { voucher: newVoucher, wallet, nominal });
-    App.util.syncApiSafe('ajukanKasKeluar', newTrx);
+    const action = mode === 'IN' ? 'saveKasMasuk' : 'ajukanKasKeluar';
+    const submitBtn = document.getElementById('kas-form-submit-btn');
+    const origLabel = submitBtn ? submitBtn.textContent : 'Simpan Transaksi';
+    isSubmittingForm = true;
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Menyimpan ke Server...';
+    }
 
+    let res;
+    try {
+      res = await Repo.call(action, payload, {
+        timeoutMs: pendingUpload ? 30000 : 10000
+      });
+    } finally {
+      isSubmittingForm = false;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = origLabel;
+      }
+    }
+
+    if (!res || !res.ok) {
+      const errMsg = (res && res.error) ? res.error : 'Gagal menyimpan transaksi kas ke server.';
+      if (res && res.code === 'SHARIA_GUARD') {
+        setShariaAlert(errMsg);
+        setFormErrorAlert('');
+      } else {
+        setFormErrorAlert(errMsg);
+      }
+      App.showToast(errMsg, 'error');
+      return;
+    }
+
+    const mod = getKasHelper();
+    const serverTrx = res.data && res.data.transaction;
+    const adaptedTrx = serverTrx && mod ? mod.upsertTransactionInCache(serverTrx) : null;
+    if (res.data && res.data.balances && mod) {
+      mod.updateBalancesInCache((adaptedTrx && adaptedTrx.tenantId) || tenantId, res.data.balances);
+    }
+
+    pendingUpload = null;
     App.closeModal('modal-kas-form');
-    App.showToast(`Pengajuan kas keluar ${newVoucher} dicatat. Menunggu verifikasi Tahap 1 Bendahara.`);
     renderKasWorkspace();
 
-    const bendaharaPejabat = App.util.resolveOfficerSafe('bendahara', user.tenantId);
+    if (mode === 'IN') {
+      App.showToast(
+        (res.data && res.data.message) || `Kas masuk Rp ${nominal.toLocaleString('id-ID')} (${wallet}) berhasil dicatat!`
+      );
+      return;
+    }
+
+    const voucher = (adaptedTrx && adaptedTrx.noVoucher) || (serverTrx && serverTrx.no_voucher) || 'DRAFT-BKK';
+    App.showToast(
+      (res.data && res.data.message) || `Pengajuan kas keluar ${voucher} dicatat. Menunggu verifikasi Tahap 1 Bendahara.`
+    );
+
+    const bendaharaPejabat = App.util.resolveOfficerSafe('bendahara', tenantId);
     const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
       `*PERMOHONAN DUAL-APPROVAL KAS KELUAR TAHAP 1*\n\n` +
       `Kepada Yth: ${bendaharaPejabat.name} (${bendaharaPejabat.roleLabel})\n\n` +
       `Pengajuan kas keluar baru membutuhkan verifikasi Anda:\n` +
-      `• *Kode Draf:* ${newVoucher}\n` +
-      `• *Kantong Syariah:* ${wallet}\n` +
-      `• *Nominal:* Rp ${nominal.toLocaleString('id-ID')}\n` +
-      `• *Uraian:* ${newTrx.keterangan}\n` +
-      `• *Pemohon:* ${user.fullName}\n\n` +
+      `- *Kode Draf:* ${voucher}\n` +
+      `- *Kantong Syariah:* ${wallet}\n` +
+      `- *Nominal:* Rp ${nominal.toLocaleString('id-ID')}\n` +
+      `- *Uraian:* ${keterangan}\n` +
+      `- *Pemohon:* ${user.fullName}\n\n` +
       `Silakan verifikasi melalui Portal Pengurus SIAP APII:\n` +
       `https://apologetislamindonesia.or.id/portal/#kas`;
 
     App.showWhatsAppRelayModal(bendaharaPejabat.name, bendaharaPejabat.roleLabel, bendaharaPejabat.phone, msg);
   }
 
+  async function performKasWorkflowCall(trxId, action, payload, opts = {}) {
+    if (!trxId || busyTrxIds.has(trxId)) return null;
+    busyTrxIds.add(trxId);
+    renderKasWorkspace();
+
+    let res;
+    try {
+      res = await Repo.call(action, payload);
+    } finally {
+      busyTrxIds.delete(trxId);
+    }
+
+    if (!res || !res.ok) {
+      const errMsg = (res && res.error) ? res.error : (opts.fallbackError || 'Gagal memproses transaksi kas.');
+      showWorkspaceInlineError(errMsg);
+      App.showToast(errMsg, 'error');
+      renderKasWorkspace();
+      return null;
+    }
+
+    const mod = getKasHelper();
+    const serverTrx = res.data && res.data.transaction;
+    const trx = serverTrx && mod ? mod.upsertTransactionInCache(serverTrx) : getCachedTransactions().find(t => t.id === trxId);
+    if (res.data && res.data.balances && mod) {
+      const user = Auth.getCurrentUser();
+      const targetTenant = (trx && trx.tenantId) || (user && user.tenantId) || 'DPP_PUSAT';
+      mod.updateBalancesInCache(targetTenant, res.data.balances);
+    }
+    renderKasWorkspace();
+    return { res, trx };
+  }
+
   function verifyKasBendahara(trxId) {
     if (!Auth.hasPermission('kas:verify_dual')) {
       App.showToast('Akses ditolak: Hanya Bendahara yang berwenang melakukan Verifikasi Kas Tahap 1.', 'error');
-      return;
+      return Promise.resolve(null);
     }
+    return (async () => {
+      const out = await performKasWorkflowCall(trxId, 'verifyKasBendahara', {
+        keuangan_id: trxId,
+        is_verified: true
+      }, { fallbackError: 'Gagal memverifikasi voucher kas.' });
+      if (!out) return null;
 
-    const user = Auth.getCurrentUser();
-    const db = State.getDb();
-    const trx = db.kas.transactions.find(t => t.id === trxId);
-    if (!trx) return;
+      const { res, trx } = out;
+      App.showToast((res.data && res.data.message) || `Kas ${(trx && trx.noVoucher) || trxId} lolos verifikasi Bendahara!`);
+      if (trx) {
+        const ketumPejabat = App.util.resolveOfficerSafe('ketua', trx.tenantId || 'DPP_PUSAT');
+        const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
+          `*DUAL-APPROVAL KAS KELUAR TAHAP 2 (KETUA)*\n\n` +
+          `Yth. ${ketumPejabat.name} (${ketumPejabat.roleLabel})\n\n` +
+          `Bendahara telah memverifikasi pengeluaran kas:\n` +
+          `- *Kode Voucher:* ${trx.noVoucher}\n` +
+          `- *Kantong:* ${trx.kantongSyariah}\n` +
+          `- *Nominal:* Rp ${Number(trx.nominal || 0).toLocaleString('id-ID')}\n` +
+          `- *Uraian:* ${trx.keterangan}\n\n` +
+          `Mohon otorisasi akhir pencairan dana:\n` +
+          `https://apologetislamindonesia.or.id/portal/#kas`;
+        App.showWhatsAppRelayModal(ketumPejabat.name, ketumPejabat.roleLabel, ketumPejabat.phone, msg);
+      }
+      return out.res;
+    })();
+  }
 
-    trx.statusApproval = 'VERIFIKASI_BENDAHARA';
-    trx.verifiedBendaharaBy = user.fullName;
-    State.saveDatabase();
-    State.logAudit('VERIFY_KAS_BENDAHARA', 'Keuangan', trxId, { voucher: trx.noVoucher });
-    App.util.syncApiSafe('verifyKasBendahara', { id: trxId, verifiedBy: user.fullName });
-
-    App.showToast(`Kas ${trx.noVoucher} lolos verifikasi Bendahara! Menunggu otorisasi Ketua.`);
-    renderKasWorkspace();
-
-    const ketumPejabat = App.util.resolveOfficerSafe('ketua', trx.tenantId);
-    const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
-      `*DUAL-APPROVAL KAS KELUAR TAHAP 2 (KETUA)*\n\n` +
-      `Yth. ${ketumPejabat.name} (${ketumPejabat.roleLabel})\n\n` +
-      `Bendahara telah memverifikasi pengeluaran kas:\n` +
-      `• *Kode Voucher:* ${trx.noVoucher}\n` +
-      `• *Kantong:* ${trx.kantongSyariah}\n` +
-      `• *Nominal:* Rp ${trx.nominal.toLocaleString('id-ID')}\n` +
-      `• *Uraian:* ${trx.keterangan}\n\n` +
-      `Mohon otorisasi akhir pencairan dana:\n` +
-      `https://apologetislamindonesia.or.id/portal/#kas`;
-
-    App.showWhatsAppRelayModal(ketumPejabat.name, ketumPejabat.roleLabel, ketumPejabat.phone, msg);
+  async function submitRejectBendahara(trxId) {
+    if (!Auth.hasPermission('kas:verify_dual')) {
+      App.showToast('Akses ditolak: Hanya Bendahara yang berwenang menolak verifikasi kas.', 'error');
+      return null;
+    }
+    const out = await performKasWorkflowCall(trxId, 'verifyKasBendahara', {
+      keuangan_id: trxId,
+      is_verified: false
+    }, { fallbackError: 'Gagal menolak pengajuan kas.' });
+    if (!out) return null;
+    App.showToast((out.res.data && out.res.data.message) || 'Pengajuan kas keluar ditolak Bendahara.', 'warning');
+    return out.res;
   }
 
   function approveKasKetua(trxId) {
     if (!Auth.hasPermission('kas:approve_dual')) {
       App.showToast('Akses ditolak: Hanya Ketua yang berwenang melakukan Pengesahan Pencairan Kas Tahap 2.', 'error');
-      return;
+      return Promise.resolve(null);
     }
-
     const user = Auth.getCurrentUser();
-    const db = State.getDb();
-    const trx = db.kas.transactions.find(t => t.id === trxId);
-    if (!trx) return;
+    return (async () => {
+      const out = await performKasWorkflowCall(trxId, 'approveKasKetua', {
+        keuangan_id: trxId,
+        is_approved: true
+      }, { fallbackError: 'Gagal mengesahkan pencairan kas.' });
+      if (!out) return null;
 
-    if (typeof State.validateShariaExpense === 'function' && trx.tipe === 'KELUAR') {
-      const check = State.validateShariaExpense(trx.kantongSyariah, trx.kategori, trx.keterangan);
-      if (check && check.valid === false) {
-        App.showToast(`Diblokir Sharia Guard: ${check.reason}`, 'error');
-        return;
+      const { res, trx } = out;
+      App.showToast((res.data && res.data.message) || `Pengeluaran kas disahkan Ketua! Nomor ${(trx && trx.noVoucher) || ''} terbit.`);
+      if (trx) {
+        const targetBendahara = App.util.resolveOfficerSafe('bendahara', trx.tenantId || 'DPP_PUSAT');
+        const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
+          `*PENGESAHAN KAS KELUAR TAHAP 2 SELESAI (SIAP CAIR)*\n\n` +
+          `Assalamu'alaikum Warahmatullahi Wabarakatuh,\n` +
+          `Yth. ${targetBendahara.name} (${targetBendahara.roleLabel})\n\n` +
+          `Ketua telah mengesahkan pengeluaran kas dinas (Dual-Approval Selesai):\n` +
+          `- *Nomor Voucher BKK:* ${trx.noVoucher}\n` +
+          `- *Nomor Kwitansi:* ${trx.noKwitansi}\n` +
+          `- *Nominal:* Rp ${Number(trx.nominal || 0).toLocaleString('id-ID')}\n` +
+          `- *Kantong Syariah:* ${trx.kantongSyariah}\n` +
+          `- *Keperluan:* ${trx.keterangan || trx.kategori}\n` +
+          `- *Disahkan Oleh:* ${user ? user.fullName : 'Ketua APII'}\n\n` +
+          `Saldo pembukuan resmi telah dipotong. Silakan cetak kwitansi dual-slip:\n` +
+          `https://apologetislamindonesia.or.id/portal/#kas`;
+        App.showWhatsAppRelayModal(targetBendahara.name, targetBendahara.roleLabel, targetBendahara.phone, msg);
       }
+      return out.res;
+    })();
+  }
+
+  async function submitRejectKetua(trxId) {
+    if (!Auth.hasPermission('kas:approve_dual')) {
+      App.showToast('Akses ditolak: Hanya Ketua yang berwenang menolak pencairan kas.', 'error');
+      return null;
     }
-
-    trx.statusApproval = 'APPROVED';
-    trx.approvedKetuaBy = user.fullName;
-    trx.noVoucher = trx.noVoucher.replace('DRAFT-KEU', 'BKK-202611');
-    trx.noKwitansi = 'KWT-' + trx.noVoucher;
-
-    const balances = db.kas.balances[trx.tenantId] || db.kas.balances['DPP_PUSAT'];
-    balances[trx.kantongSyariah] = Math.max(0, (balances[trx.kantongSyariah] || 0) - trx.nominal);
-
-    // Increment realisasiDana program kerja ONLY when linked BKK is APPROVED
-    if (trx.prokerId && Array.isArray(db.proker)) {
-      const linkedProker = db.proker.find(p => p.id === trx.prokerId);
-      if (linkedProker) {
-        linkedProker.realisasiDana = (linkedProker.realisasiDana || 0) + trx.nominal;
-        if (linkedProker.status === 'PAGU_DISETUJUI' || linkedProker.status === 'PENCAIRAN_PROSES') {
-          linkedProker.status = 'BERJALAN';
-        }
-      }
-    }
-
-    State.saveDatabase();
-    State.logAudit('APPROVE_KAS_KETUA', 'Keuangan', trxId, { voucher: trx.noVoucher, nominal: trx.nominal, prokerId: trx.prokerId || null });
-    App.util.syncApiSafe('approveKasKetua', { id: trxId, approvedBy: user.fullName });
-
-    App.showToast(`Pengeluaran kas disahkan Ketua! Saldo dipotong dan nomor ${trx.noVoucher} terbit.`);
-    renderKasWorkspace();
-
-    const targetBendahara = App.util.resolveOfficerSafe('bendahara', trx.tenantId);
-    const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
-      `*PENGESAHAN KAS KELUAR TAHAP 2 SELESAI (SIAP CAIR)*\n\n` +
-      `Assalamu'alaikum Warahmatullahi Wabarakatuh,\n` +
-      `Yth. ${targetBendahara.name} (${targetBendahara.roleLabel})\n\n` +
-      `Ketua telah mengesahkan pengeluaran kas dinas (Dual-Approval Selesai):\n` +
-      `• *Nomor Voucher BKK:* ${trx.noVoucher}\n` +
-      `• *Nomor Kwitansi:* ${trx.noKwitansi}\n` +
-      `• *Nominal:* Rp ${trx.nominal.toLocaleString('id-ID')}\n` +
-      `• *Kantong Syariah:* ${trx.kantongSyariah}\n` +
-      `• *Keperluan:* ${trx.keterangan || trx.kategori}\n` +
-      `• *Disahkan Oleh:* ${user.fullName}\n\n` +
-      `Saldo pembukuan resmi telah dipotong. Silakan cetak kwitansi dual-slip:\n` +
-      `https://apologetislamindonesia.or.id/portal/#kas\n\n` +
-      `_Pesan otomatis SIAP APII Enterprise v3.1_`;
-
-    App.showWhatsAppRelayModal(targetBendahara.name, targetBendahara.roleLabel, targetBendahara.phone, msg);
+    const out = await performKasWorkflowCall(trxId, 'approveKasKetua', {
+      keuangan_id: trxId,
+      is_approved: false
+    }, { fallbackError: 'Gagal menolak pencairan kas.' });
+    if (!out) return null;
+    App.showToast((out.res.data && out.res.data.message) || 'Pencairan kas ditolak oleh Ketua.', 'warning');
+    return out.res;
   }
 
   function recalculateKasSimulator() {
-    const db = State.getDb();
     const user = Auth.getCurrentUser();
-    const balances = db.kas.balances[user.tenantId] || db.kas.balances['DPP_PUSAT'] || {};
+    const balances = getCachedBalances((user && user.tenantId) || 'DPP_PUSAT');
     const burnOps = parseInt(document.getElementById('sim-burn-ops')?.value || '5000000', 10) || 1;
     const inflowInfaq = parseInt(document.getElementById('sim-inflow-infaq')?.value || '8000000', 10) || 0;
     const opsNow = Number(balances.AMIL_OPERASIONAL || 0);
@@ -486,56 +1003,90 @@ window.AppWorkspaces.kas = (() => {
       App.showToast('Akses ditolak: Tutup buku PSAK 409 hanya dapat dijalankan oleh Bendahara.', 'error');
       return;
     }
-    const db = State.getDb();
     const user = Auth.getCurrentUser();
-    const balances = db.kas.balances[user.tenantId] || db.kas.balances['DPP_PUSAT'] || {};
-    const scopedTrx = db.kas.transactions.filter(t => App.util.isScopedRecordVisible(t.tenantId));
-    const pendingCount = scopedTrx.filter(t => t.statusApproval !== 'APPROVED').length;
-    const totalSaldo = Number(balances.AMIL_OPERASIONAL || 0) + Number(balances.ZAKAT || 0) + Number(balances.INFAQ_DAKWAH || 0) + Number(balances.WAKAF || 0);
-    const pengawas = App.util.resolveOfficerSafe('pengawas', user.tenantId);
+    const tenantId = (user && user.tenantId) || 'DPP_PUSAT';
+    const balances = getCachedBalances(tenantId);
+    const scopedTrx = getCachedTransactions().filter(t => App.util.isScopedRecordVisible(t.tenantId));
+    const pendingCount = scopedTrx.filter(t => {
+      const st = String(t.statusApproval || '').toUpperCase();
+      return st !== 'APPROVED' && st !== 'REJECTED' && st !== 'DITOLAK';
+    }).length;
+    const totalSaldo = Number(balances.AMIL_OPERASIONAL || 0) +
+      Number(balances.ZAKAT || 0) +
+      Number(balances.INFAQ_DAKWAH || 0) +
+      Number(balances.WAKAF || 0);
+    const pengawas = App.util.resolveOfficerSafe('pengawas', tenantId);
 
     const box = document.getElementById('closing-psak-summary');
     if (box) {
       box.innerHTML = `
         <div class="p-3 rounded bg-slate-50 border border-slate-200 space-y-1.5">
-          <div class="flex justify-between"><span>Wilayah Pembukuan:</span><strong>${user.tenantId}</strong></div>
+          <div class="flex justify-between"><span>Wilayah Pembukuan:</span><strong>${escapeHtml(tenantId)}</strong></div>
           <div class="flex justify-between"><span>Total Transaksi Tercatat:</span><strong class="tabular-nums">${scopedTrx.length} Voucher</strong></div>
           <div class="flex justify-between"><span>Total Saldo 4 Kantong Syar'i:</span><strong class="tabular-nums text-emerald-900">Rp ${totalSaldo.toLocaleString('id-ID')}</strong></div>
-          <div class="flex justify-between"><span>Antrean Pending Dual-Approval:</span><strong class="tabular-nums ${pendingCount > 0 ? 'text-amber-800' : 'text-emerald-800'}">${pendingCount} Berkas</strong></div>
-          <div class="flex justify-between"><span>Pemeriksa Dewan Pengawas:</span><strong>${pengawas.name}</strong></div>
-          <div class="flex justify-between"><span>Folder Arsip Drive Vault:</span><strong class="font-mono">04_BUKTI_KAS_KWITANSI</strong></div>
+          <div class="flex justify-between"><span>Antrean Pending Dual-Approval:</span><strong class="tabular-nums ${pendingCount > 0 ? 'text-[#78350F]' : 'text-emerald-800'}">${pendingCount} Berkas</strong></div>
+          <div class="flex justify-between"><span>Pemeriksa Dewan Pengawas:</span><strong>${escapeHtml(pengawas.name)}</strong></div>
+          <div class="flex justify-between"><span>Folder Arsip Drive Vault:</span><strong class="font-mono">03_BUKTI_KAS</strong></div>
         </div>
       `;
     }
     document.getElementById('modal-kas-closing')?.classList.remove('hidden');
   }
 
-  function executePsakClosing() {
-    if (!Auth.hasPermission('keuangan:closing')) return;
+  async function executePsakClosing() {
+    if (!Auth.hasPermission('keuangan:closing') || isSubmittingClosing) return;
     const user = Auth.getCurrentUser();
-    const db = State.getDb();
-    const balances = db.kas.balances[user.tenantId] || db.kas.balances['DPP_PUSAT'] || {};
-    const checksum = State.computeSha256(JSON.stringify(balances) + App.util.formatWaktu());
-    State.logAudit('CLOSING_PSAK_409', 'Keuangan', user.tenantId, {
-      closedBy: user.fullName,
-      checksum: checksum,
-      folder: '04_BUKTI_KAS_KWITANSI'
-    });
-    App.util.syncApiSafe('generateMonthlyClosing', { tenantId: user.tenantId, checksum });
+    const tenantId = (user && user.tenantId) || 'DPP_PUSAT';
+    const closingBtn = document.getElementById('btn-kas-closing-submit');
+    const origText = closingBtn ? closingBtn.textContent : 'Segel Tutup Buku & Catat WORM';
+
+    isSubmittingClosing = true;
+    if (closingBtn) {
+      closingBtn.disabled = true;
+      closingBtn.textContent = 'Menyegel Tutup Buku...';
+    }
+
+    let res;
+    try {
+      res = await Repo.call('generateMonthlyClosing', { wilayah_id: tenantId });
+    } finally {
+      isSubmittingClosing = false;
+      if (closingBtn) {
+        closingBtn.disabled = false;
+        closingBtn.textContent = origText;
+      }
+    }
+
+    if (!res || !res.ok) {
+      const errMsg = (res && res.error) ? res.error : 'Gagal melakukan tutup buku PSAK 409.';
+      App.showToast(errMsg, 'error');
+      return;
+    }
+
+    const report = (res.data && res.data.closing_report) || {};
+    const checksum = (typeof State !== 'undefined' && typeof State.computeSha256 === 'function')
+      ? State.computeSha256(JSON.stringify(report))
+      : '';
     App.closeModal('modal-kas-closing');
-    App.showToast(`Rekonsiliasi PSAK 409 disegel! Checksum SHA-256: ${checksum.substring(0, 14)}...`);
+    App.showToast(
+      `Rekonsiliasi PSAK 409 (${report.periode_bulan || 'Bulanan'}) disegel!${checksum ? ' SHA-256: ' + checksum.substring(0, 14) + '...' : ''}`
+    );
   }
 
   function openKwitansiModal(trxId) {
-    const db = State.getDb();
-    const trx = db.kas.transactions.find(t => t.id === trxId);
-    if (!trx) return;
+    const trx = getCachedTransactions().find(t => t.id === trxId);
+    if (!trx) {
+      App.showToast('Data kwitansi transaksi tidak ditemukan pada cache saat ini.', 'error');
+      return;
+    }
 
-    const bendahara = App.util.resolveOfficerSafe('bendahara', trx.tenantId);
+    const bendahara = App.util.resolveOfficerSafe('bendahara', trx.tenantId || 'DPP_PUSAT');
+    const ketua = App.util.resolveOfficerSafe('ketua', trx.tenantId || 'DPP_PUSAT');
     const nomFormatted = 'Rp ' + Number(trx.nominal || 0).toLocaleString('id-ID');
     const tglFormatted = App.util.formatTanggalDisplay(trx.tanggal);
-    const terbilangStr = (typeof State.formatTerbilang === 'function')
-      ? State.formatTerbilang(trx.nominal)
+    const mod = getKasHelper();
+    const terbilangStr = (mod && typeof mod.formatTerbilang === 'function')
+      ? mod.formatTerbilang(trx.nominal)
       : `${Number(trx.nominal || 0).toLocaleString('id-ID')} Rupiah`;
 
     const setTxt = (id, val) => {
@@ -543,29 +1094,35 @@ window.AppWorkspaces.kas = (() => {
       if (el) el.textContent = val;
     };
 
-    setTxt('kwitansi-arsip-no', trx.noKwitansi || trx.noVoucher);
-    setTxt('kwitansi-arsip-tgl', tglFormatted);
-    setTxt('kwitansi-arsip-wallet', trx.kantongSyariah);
-    setTxt('kwitansi-arsip-jenis', trx.tipe === 'MASUK' ? 'BKM (Kas Masuk)' : 'BKK (Kas Keluar)');
-    setTxt('kwitansi-arsip-nominal', nomFormatted);
-    setTxt('kwitansi-arsip-ket', trx.keterangan || trx.kategori);
-    setTxt('kwitansi-arsip-bendahara', trx.verifiedBendaharaBy || bendahara.name);
+    const isMasuk = String(trx.tipe || '').toUpperCase() === 'MASUK';
+    const verifikator = trx.verifiedBendaharaBy || bendahara.name;
+    const pengesah = trx.approvedKetuaBy || ketua.name;
 
-    setTxt('kwitansi-main-badge', trx.tipe === 'MASUK' ? 'BUKTI KAS MASUK (BKM)' : 'BUKTI KAS KELUAR (BKK)');
-    setTxt('kwitansi-main-no', `${trx.noKwitansi || trx.noVoucher} / ${trx.noVoucher}`);
+    setTxt('kwitansi-arsip-no', trx.noKwitansi || trx.noVoucher || '-');
+    setTxt('kwitansi-arsip-tgl', tglFormatted);
+    setTxt('kwitansi-arsip-wallet', trx.kantongSyariah || 'INFAQ_DAKWAH');
+    setTxt('kwitansi-arsip-jenis', isMasuk ? 'BKM (Kas Masuk)' : 'BKK (Kas Keluar)');
+    setTxt('kwitansi-arsip-nominal', nomFormatted);
+    setTxt('kwitansi-arsip-ket', trx.keterangan || trx.kategori || '-');
+    setTxt('kwitansi-arsip-bendahara', verifikator);
+
+    setTxt('kwitansi-main-badge', isMasuk ? 'BUKTI KAS MASUK (BKM)' : 'BUKTI KAS KELUAR (BKK)');
+    setTxt('kwitansi-main-no', `${trx.noKwitansi || trx.noVoucher || '-'} / ${trx.noVoucher || '-'}`);
     setTxt('kwitansi-main-tgl', tglFormatted);
-    setTxt('kwitansi-main-wallet', trx.kantongSyariah);
+    setTxt('kwitansi-main-wallet', trx.kantongSyariah || 'INFAQ_DAKWAH');
     setTxt('kwitansi-main-kat', trx.kategori || '-');
     setTxt('kwitansi-main-ket', trx.keterangan || '-');
     setTxt('kwitansi-main-nominal', nomFormatted);
     setTxt('kwitansi-main-terbilang', `Terbilang: ${terbilangStr}`);
-    setTxt('kwitansi-main-approval', `${trx.verifiedBendaharaBy || bendahara.name} & ${trx.approvedKetuaBy || 'Ketua APII'}`);
-    setTxt('kwitansi-main-bendahara', trx.verifiedBendaharaBy || bendahara.name);
+    setTxt('kwitansi-main-approval', `${verifikator} & ${pengesah}`);
+    setTxt('kwitansi-main-bendahara', verifikator);
 
     document.getElementById('modal-kwitansi-print')?.classList.remove('hidden');
   }
 
   return {
+    init,
+    resetTransientState,
     render: renderKasWorkspace,
     openTambahBkmModal,
     openTambahBkkModal,

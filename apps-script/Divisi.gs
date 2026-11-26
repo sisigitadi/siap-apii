@@ -225,7 +225,7 @@ function handleSubmitDivisiLPJ_(session, payload) {
   var preRow = dbFindOne('Sheet_Divisi', { id: programId });
   if (!preRow) return apiErr_('NOT_FOUND', 'Program kerja tidak ditemukan.');
 
-  var lpjDriveUrl = (payload && payload.lpj_drive_url) || '';
+  var lpjDriveUrl = (payload && (payload.lpj_drive_url || payload.lpj_file_id || payload.file_id)) || '';
   var lpjBase64 = payload && (payload.lpj_base64 || payload.file_base64 || payload.base64_data);
   if (lpjBase64) {
     var fileName = (payload && (payload.file_name || payload.fileName)) || ('LPJ-' + programId + '.pdf');

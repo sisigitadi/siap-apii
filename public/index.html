@@ -99,6 +99,17 @@
 
 <body class="bg-surface text-on-surface font-sans antialiased min-h-screen flex flex-col selection:bg-primary-fixed selection:text-on-primary-fixed-variant">
 
+  <!-- Mode Demo Banner (hanya tampil saat Config.isDemoMode() === true) -->
+  <div id="public-demo-mode-banner" role="status" aria-live="polite" class="hidden w-full bg-[#FEF3C7] text-[#78350F] border-b border-amber-400 px-4 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 z-50 relative">
+    <div class="flex items-center gap-2 min-w-0">
+      <span class="px-2 py-0.5 rounded bg-[#78350F] text-white text-[11px] font-extrabold tracking-wide shrink-0">MODE DEMO</span>
+      <span class="leading-snug">Simulasi lokal aktif: data tersimpan di peramban ini dan bukan data server produksi.</span>
+    </div>
+    <button type="button" id="btn-public-exit-demo" class="min-h-[44px] px-3 py-1.5 rounded-lg bg-white border border-amber-700 text-[#78350F] hover:bg-amber-50 font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#78350F]">
+      Kembali ke Mode Server
+    </button>
+  </div>
+
   <!-- Running National Announcement Ticker -->
   <div class="bg-emerald-950 text-white text-xs py-2 px-4 border-b border-white/15 flex items-center justify-between gap-3">
     <div class="flex items-center gap-1.5 shrink-0 pr-3 border-r border-white/20">
@@ -298,7 +309,23 @@
         <!-- Dynamically rendered by PublicApp.renderActiveTenantView() -->
       </div>
 
-      <!-- APII GEO-DAKWAH HUB (Synced to Real Shared Store) -->
+      <!-- Server Sync Error Banner (Server Mode only) -->
+      <div id="public-server-error-banner" role="alert" class="hidden max-w-5xl mx-auto px-4 w-full">
+        <div class="p-4 rounded-xl bg-red-50 border border-red-300 text-red-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-start gap-2.5 text-xs">
+            <span class="material-symbols-outlined text-[20px] text-red-800 shrink-0" aria-hidden="true">cloud_off</span>
+            <div>
+              <strong class="block font-bold text-red-900">Gagal Menghubungi Server SIAP APII</strong>
+              <span id="public-server-error-text" class="text-red-900 leading-relaxed"></span>
+            </div>
+          </div>
+          <button type="button" id="btn-retry-server-sync" onclick="PublicApp.reloadServerData()" class="min-h-[44px] px-4 py-2 rounded-lg bg-red-800 hover:bg-red-900 text-white font-bold text-xs shrink-0 transition-colors">
+            Coba Lagi
+          </button>
+        </div>
+      </div>
+
+      <!-- APII GEO-DAKWAH HUB (Synced to Server / Demo Store) -->
       <div id="geo-dakwah-section" class="max-w-5xl mx-auto px-4 w-full">
         <div class="p-6 rounded-xl bg-surface-container-lowest border border-surface-container-high shadow-sm flex flex-col gap-4">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -308,7 +335,13 @@
               </span>
               <h2 class="font-headline font-bold text-lg text-primary mt-1.5">Posko Wilayah, Keanggotaan &amp; Pembinaan Muallaf</h2>
             </div>
-            <span class="text-xs text-on-surface-variant">Pilih wilayah untuk beralih portal DPP/DPW</span>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs text-on-surface-variant">Pilih wilayah untuk beralih portal DPP/DPW</span>
+              <button type="button" id="btn-reload-public-data" onclick="PublicApp.reloadServerData()" class="min-h-[44px] px-3 py-1.5 rounded-lg border border-surface-container-highest bg-surface-container-low hover:bg-surface-container text-xs font-bold text-primary inline-flex items-center gap-1 transition-colors">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span>
+                <span>Muat Ulang</span>
+              </button>
+            </div>
           </div>
 
           <!-- Interactive SVG Map of Indonesia -->
@@ -331,17 +364,17 @@
                   </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-                  <button type="button" id="btn-map-roadmap" onclick="PublicApp.setGeoMapLayer('roadmap')" class="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-primary shadow-sm transition-colors">
+                  <button type="button" id="btn-map-roadmap" onclick="PublicApp.setGeoMapLayer('roadmap')" class="min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-primary shadow-sm transition-colors">
                     Peta Google
                   </button>
-                  <button type="button" id="btn-map-hybrid" onclick="PublicApp.setGeoMapLayer('hybrid')" class="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-800 hover:bg-emerald-700 text-white border border-emerald-700 transition-colors">
+                  <button type="button" id="btn-map-hybrid" onclick="PublicApp.setGeoMapLayer('hybrid')" class="min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-800 hover:bg-emerald-700 text-white border border-emerald-700 transition-colors">
                     Satelit Hybrid
                   </button>
-                  <button type="button" id="btn-map-fitall" onclick="PublicApp.fitAllGeoMarkers()" class="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-800 hover:bg-emerald-700 text-white border border-emerald-700 transition-colors inline-flex items-center gap-1">
+                  <button type="button" id="btn-map-fitall" onclick="PublicApp.fitAllGeoMarkers()" class="min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-800 hover:bg-emerald-700 text-white border border-emerald-700 transition-colors inline-flex items-center gap-1">
                     <span class="material-symbols-outlined text-[15px]" aria-hidden="true">zoom_out_map</span>
                     <span>Semua Wilayah</span>
                   </button>
-                  <a id="geo-google-maps-link" href="https://www.google.com/maps/search/?api=1&query=-6.1856,106.8456" target="_blank" rel="noopener noreferrer" class="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white transition-colors inline-flex items-center gap-1">
+                  <a id="geo-google-maps-link" href="https://www.google.com/maps/search/?api=1&query=-6.1856,106.8456" target="_blank" rel="noopener noreferrer" class="min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white transition-colors inline-flex items-center gap-1">
                     <span class="material-symbols-outlined text-[15px]" aria-hidden="true">open_in_new</span>
                     <span>Buka Google Maps</span>
                   </a>
@@ -396,43 +429,46 @@
         </div>
       </div>
 
-      <!-- Regional Crowdfunding Progress Section (Live Synced with sharedDb.causes & sharedDb.kas) -->
-      <div class="max-w-5xl mx-auto px-4 w-full">
+      <!-- Regional Crowdfunding Progress Section (Live Synced with Server / Demo Store) -->
+      <div class="max-w-5xl mx-auto px-4 w-full" id="crowdfund-section">
         <div class="p-6 rounded-xl bg-surface-container-lowest border border-surface-container-high shadow-sm flex flex-col gap-4">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="text-[11px] font-bold uppercase px-2.5 py-0.5 rounded bg-gold-surface text-gold border border-gold-border">
-                  CROWDFUNDING AMAL JARIYAH WILAYAH
-                </span>
-                <span id="crowdfund-fallback-badge" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded bg-surface-container text-on-surface-variant">
-                  Rujukan Program DPP Pusat
-                </span>
+          <div id="crowdfund-state-box" class="hidden"></div>
+          <div id="crowdfund-content" class="flex flex-col gap-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-[11px] font-bold uppercase px-2.5 py-0.5 rounded bg-gold-surface text-gold border border-gold-border">
+                    CROWDFUNDING AMAL JARIYAH WILAYAH
+                  </span>
+                  <span id="crowdfund-fallback-badge" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded bg-surface-container text-on-surface-variant">
+                    Rujukan Program DPP Pusat
+                  </span>
+                </div>
+                <h2 id="crowdfund-title" class="font-headline font-bold text-lg text-primary mt-1.5">
+                  Program Amal Jariyah Wilayah
+                </h2>
               </div>
-              <h2 id="crowdfund-title" class="font-headline font-bold text-lg text-primary mt-1.5">
-                Pembangunan Studio Multimedia Dakwah &amp; Riset Manuskrip APII
-              </h2>
+              <div class="text-left sm:text-right">
+                <span id="crowdfund-pct" class="font-headline font-extrabold text-2xl text-secondary tabular-nums">0%</span>
+                <span class="text-xs text-on-surface-variant block">dari target pendanaan</span>
+              </div>
             </div>
-            <div class="text-left sm:text-right">
-              <span id="crowdfund-pct" class="font-headline font-extrabold text-2xl text-secondary tabular-nums">71%</span>
-              <span class="text-xs text-on-surface-variant block">dari target pendanaan</span>
+
+            <div class="w-full h-3 rounded-full bg-surface-container-high overflow-hidden">
+              <div id="crowdfund-progress-bar" class="h-full bg-secondary rounded-full transition-all duration-500" style="width: 0%;"></div>
             </div>
-          </div>
 
-          <div class="w-full h-3 rounded-full bg-surface-container-high overflow-hidden">
-            <div id="crowdfund-progress-bar" class="h-full bg-secondary rounded-full transition-all duration-500" style="width: 71%;"></div>
-          </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant tabular-nums">
+              <span>Terkumpul: <strong id="crowdfund-current" class="text-on-surface font-bold">Rp 0</strong> <span id="crowdfund-donors-wrap" class="hidden">(<span id="crowdfund-donors">0</span> donatur)</span></span>
+              <span>Target: <strong id="crowdfund-target" class="text-on-surface">Rp 0</strong></span>
+            </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant tabular-nums">
-            <span>Terkumpul: <strong id="crowdfund-current" class="text-on-surface font-bold">Rp 178.450.000</strong> (<span id="crowdfund-donors">1.420</span> donatur)</span>
-            <span>Target: <strong id="crowdfund-target" class="text-on-surface">Rp 250.000.000</strong></span>
-          </div>
-
-          <div class="pt-1 flex justify-end">
-            <a href="#/infaq" class="min-h-[44px] px-4 py-2 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary-container inline-flex items-center gap-1.5 transition-colors">
-              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">qr_code_2</span>
-              <span>Salurkan Donasi via QRIS 4 Kantong</span>
-            </a>
+            <div class="pt-1 flex justify-end">
+              <a href="#/infaq" class="min-h-[44px] px-4 py-2 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary-container inline-flex items-center gap-1.5 transition-colors">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">qr_code_2</span>
+                <span>Salurkan Donasi via QRIS 4 Kantong</span>
+              </a>
+            </div>
           </div>
         </div>
       </div>
@@ -591,11 +627,11 @@
             <span class="w-6 h-6 rounded-full bg-primary text-white text-xs flex items-center justify-center tabular-nums">3</span>
             <span>Proteksi KTP Sesuai UU PDP No. 27/2022</span>
           </h2>
-          <p class="text-xs text-on-surface-variant mb-3">Foto KTP Anda otomatis distempel watermark diagonal di peramban ("VERIFIKASI KTA YAYASAN APII") dan dikompresi WebP maksimal 250 KB sebelum dikirim.</p>
+          <p class="text-xs text-on-surface-variant mb-3">Foto KTP Anda otomatis distempel watermark diagonal di peramban ("VERIFIKASI KTA YAYASAN APII") dan dikompresi WebP kurang dari 200 KB sebelum dikirim.</p>
 
           <div class="p-4 rounded-xl border-2 border-dashed border-emerald-700/40 bg-emerald-50/70 flex flex-col items-center justify-center gap-2 text-center">
             <span class="material-symbols-outlined text-[32px] text-primary" aria-hidden="true">security</span>
-            <label for="ktp-file-input" class="text-xs font-bold text-primary cursor-pointer">Pilih Foto KTP Asli Anda (Maks. hasil 250 KB WebP)</label>
+            <label for="ktp-file-input" class="text-xs font-bold text-primary cursor-pointer">Pilih Foto KTP Asli Anda (Maks. hasil &lt; 200 KB WebP)</label>
             <input type="file" id="ktp-file-input" accept="image/*" class="text-xs min-h-[44px] file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-primary file:text-white file:font-semibold hover:file:bg-primary-container"/>
           </div>
 
@@ -611,7 +647,31 @@
           </div>
         </div>
 
-        <button type="submit" class="w-full min-h-[44px] py-3.5 rounded-lg bg-primary text-white font-bold text-sm hover:bg-primary-container shadow transition-colors flex items-center justify-center gap-2">
+        <!-- Step 4: Pasfoto Opsional -->
+        <div>
+          <h2 class="font-headline font-bold text-base text-primary mb-1 flex items-center gap-2">
+            <span class="w-6 h-6 rounded-full bg-primary text-white text-xs flex items-center justify-center tabular-nums">4</span>
+            <span>Unggah Pasfoto KTA (Opsional)</span>
+          </h2>
+          <p class="text-xs text-on-surface-variant mb-3">Jika diunggah, pasfoto dikompresi otomatis ke format WebP kurang dari 500 KB untuk pencetakan KTA Digital CR80.</p>
+
+          <div class="p-4 rounded-xl border border-surface-container-highest bg-surface-container-low flex flex-col items-center justify-center gap-2 text-center">
+            <label for="pasfoto-file-input" class="text-xs font-bold text-primary cursor-pointer">Pilih Pasfoto Anggota (Opsional, &lt; 500 KB WebP)</label>
+            <input type="file" id="pasfoto-file-input" accept="image/*" class="text-xs min-h-[44px] file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-secondary file:text-white file:font-semibold hover:file:bg-primary"/>
+          </div>
+
+          <div id="pasfoto-preview-container" class="mt-3 hidden p-3 rounded-xl bg-surface-container border border-surface-container-high flex items-center gap-3">
+            <img id="pasfoto-preview" alt="Pratinjau Pasfoto Anggota" class="w-16 h-20 object-cover rounded-lg border border-surface-container-high bg-white shrink-0"/>
+            <div class="flex flex-col gap-1 text-xs">
+              <span class="font-bold text-primary">Pasfoto Siap Dikirim</span>
+              <span id="pasfoto-size" class="font-mono text-on-surface-variant tabular-nums"></span>
+            </div>
+          </div>
+        </div>
+
+        <div id="reg-form-error" role="alert" class="hidden p-3.5 rounded-lg bg-red-50 border border-red-300 text-red-900 text-xs font-semibold"></div>
+
+        <button type="submit" id="btn-submit-registration" class="w-full min-h-[44px] py-3.5 rounded-lg bg-primary text-white font-bold text-sm hover:bg-primary-container shadow transition-colors flex items-center justify-center gap-2">
           <span class="material-symbols-outlined text-[18px]" aria-hidden="true">send</span>
           <span>Kirim Permohonan Pendaftaran Anggota</span>
         </button>
@@ -835,7 +895,9 @@
             <textarea id="konsul-pertanyaan" rows="5" placeholder="Tuliskan keraguan atau pertanyaan Anda secara rinci (minimal 10 karakter)..." class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm"></textarea>
           </div>
 
-          <button type="button" onclick="PublicApp.submitConsultation()" class="w-full min-h-[44px] py-3 rounded-lg bg-primary text-white font-bold text-sm hover:bg-primary-container shadow-sm transition-colors">
+          <div id="konsul-form-error" role="alert" class="hidden p-3 rounded-lg bg-red-50 border border-red-300 text-red-900 text-xs font-semibold"></div>
+
+          <button type="button" id="btn-submit-consultation" onclick="PublicApp.submitConsultation()" class="w-full min-h-[44px] py-3 rounded-lg bg-primary text-white font-bold text-sm hover:bg-primary-container shadow-sm transition-colors">
             Kirim Pertanyaan &amp; Terbitkan Tiket Rahasia
           </button>
         </div>
@@ -858,7 +920,7 @@
             <input type="text" id="check-ticket-token" placeholder="tok_..." class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono tabular-nums"/>
           </div>
 
-          <button type="button" onclick="PublicApp.checkConsultationAnswer()" class="w-full min-h-[44px] py-2.5 rounded-lg bg-primary-container text-white font-bold text-xs hover:bg-primary shadow-sm transition-colors">
+          <button type="button" id="btn-check-consultation" onclick="PublicApp.checkConsultationAnswer()" class="w-full min-h-[44px] py-2.5 rounded-lg bg-primary-container text-white font-bold text-xs hover:bg-primary shadow-sm transition-colors">
             Buka Jawaban Dewan Pakar
           </button>
 
@@ -903,7 +965,9 @@
           <textarea id="adv-kronologi" rows="4" placeholder="Jelaskan secara singkat peristiwa intimidasi atau somasi yang dihadapi..." class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm"></textarea>
         </div>
 
-        <button type="button" onclick="PublicApp.submitAdvokasiCrisis()" class="w-full min-h-[44px] py-3.5 rounded-lg bg-red-800 text-white font-bold text-sm hover:bg-red-900 shadow-sm flex items-center justify-center gap-2 transition-colors">
+        <div id="adv-form-error" role="alert" class="hidden p-3 rounded-lg bg-red-50 border border-red-300 text-red-900 text-xs font-semibold"></div>
+
+        <button type="button" id="btn-submit-advokasi" onclick="PublicApp.submitAdvokasiCrisis()" class="w-full min-h-[44px] py-3.5 rounded-lg bg-red-800 text-white font-bold text-sm hover:bg-red-900 shadow-sm flex items-center justify-center gap-2 transition-colors">
           <span class="material-symbols-outlined text-[18px]" aria-hidden="true">warning</span>
           <span>Kirim Laporan Darurat ke LBH APII</span>
         </button>

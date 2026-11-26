@@ -32,6 +32,7 @@ jobs:
           node --check portal/adapters.js
           node --check portal/demo/core.js
           node --check portal/demo/accounts.js
+          for f in portal/modules/*.js; do node --check "$f"; done
           node --check portal/lib/a4.js
           node --check portal/auth.js
           for f in portal/workspaces/*.js; do node --check "$f"; done

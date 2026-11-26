@@ -3,8 +3,9 @@
  * Network-First caching for same-origin assets with offline navigation fallback
  */
 
-const CACHE_NAME = 'apii-public-v3.1.2';
+const CACHE_NAME = 'apii-public-v3.2.0';
 const STATIC_ASSETS = [
+  './',
   './index.html',
   './config.js',
   './app.js',

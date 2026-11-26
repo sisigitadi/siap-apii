@@ -163,7 +163,7 @@ function handleSaveKasMasuk_(session, payload) {
   var bufferGuard = validateCashBufferRule_(payload && payload.metode, numNominal);
   if (!bufferGuard.ok) return bufferGuard;
 
-  var buktiUrl = (payload && payload.bukti_url) || '';
+  var buktiUrl = (payload && (payload.bukti_url || payload.bukti_file_id || payload.file_id)) || '';
   if (payload && payload.bukti_base64) {
     var valUpload = validateAndDecodeUpload_(payload.bukti_base64, payload.mime_type, payload.file_name || 'bukti-kas.webp', { category: '03_BUKTI_KAS' });
     if (!valUpload.ok) return valUpload;
@@ -208,7 +208,7 @@ function handleAjukanKasKeluar_(session, payload) {
     return apiErr_('SHARIA_GUARD', shariaCheck.error);
   }
 
-  var buktiUrl = (payload && payload.bukti_url) || '';
+  var buktiUrl = (payload && (payload.bukti_url || payload.bukti_file_id || payload.file_id)) || '';
   if (payload && payload.bukti_base64) {
     var valUpload = validateAndDecodeUpload_(payload.bukti_base64, payload.mime_type, payload.file_name || 'nota-bkk.webp', { category: '03_BUKTI_KAS' });
     if (!valUpload.ok) return valUpload;

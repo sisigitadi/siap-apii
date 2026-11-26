@@ -22,6 +22,10 @@ const PORTAL_SCRIPTS = [
   'portal/adapters.js',
   'portal/demo/core.js',
   'portal/demo/accounts.js',
+  'portal/modules/surat.js',
+  'portal/modules/disposisi.js',
+  'portal/modules/kas.js',
+  'portal/modules/keanggotaan.js',
   'portal/auth.js'
 ];
 
@@ -676,6 +680,493 @@ async function test(name, fn) {
     const kasRes = await portal.ApiClient.request('getKasTransparency');
     assert.strictEqual(kasRes.ok, true, 'GET getKasTransparency must succeed');
     assert.ok(kasRes.data.balances && typeof kasRes.data.balances.total === 'number', 'getKasTransparency must return numeric balances');
+  });
+
+  // =========================================================================
+  // PHASE B FULLSTACK E2E TESTS (Surat, Kas, Keanggotaan, Disposisi, Public)
+  // =========================================================================
+
+  await test('E2E-9 (Phase B Surat): draft -> ajukan -> approve x5 rapid calls yield unique sequential numbers', async () => {
+    const sekPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await sekPortal.Auth.login('sekretaris_e2e', createdUsers.sekretaris_e2e.newPassword);
+
+    const ketPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await ketPortal.Auth.login('ketua_e2e', createdUsers.ketua_e2e.newPassword);
+
+    const draftIds = [];
+    for (let i = 1; i <= 5; i++) {
+      const draftRes = await sekPortal.Repo.call('saveSurat', {
+        wilayah_id: 'DPP_PUSAT',
+        tipe: 'Surat Tugas (ST)',
+        perihal: `Surat Tugas Rapid E2E #${i}`,
+        tujuan: `Da'i Lapangan ${i}`,
+        status: 'DRAFT',
+        konten_json: { isi: `Isi surat tugas nomor ${i}`, kode_perihal: 'ST' }
+      });
+      assert.strictEqual(draftRes.ok, true, `Draft #${i} saveSurat must succeed: ${draftRes.error}`);
+      assert.strictEqual(draftRes.data.surat.status, 'DRAFT', `Draft #${i} status must be DRAFT`);
+
+      const ajukanRes = await sekPortal.Repo.call('saveSurat', {
+        id: draftRes.data.surat.id,
+        wilayah_id: 'DPP_PUSAT',
+        tipe: 'Surat Tugas (ST)',
+        perihal: `Surat Tugas Rapid E2E #${i}`,
+        tujuan: `Da'i Lapangan ${i}`,
+        status: 'AJUKAN',
+        konten_json: { isi: `Isi surat tugas nomor ${i}`, kode_perihal: 'ST' }
+      });
+      assert.strictEqual(ajukanRes.ok, true, `Ajukan #${i} saveSurat must succeed: ${ajukanRes.error}`);
+      assert.strictEqual(ajukanRes.data.surat.status, 'AJUKAN', `Ajukan #${i} status must be AJUKAN`);
+      draftIds.push(draftRes.data.surat.id);
+    }
+
+    const approvalResults = await Promise.all(
+      draftIds.map(suratId => ketPortal.Repo.call('approveSurat', { surat_id: suratId, is_approved: true }))
+    );
+    const issuedNumbers = [];
+    for (const res of approvalResults) {
+      assert.strictEqual(res.ok, true, `approveSurat rapid call must succeed: ${res.error}`);
+      assert.strictEqual(res.data.surat.status, 'APPROVED', 'Approved surat must be APPROVED');
+      assert.ok(res.data.surat.hash_sha256 && res.data.surat.hash_sha256.length === 64, 'Approved surat must have 64-hex hash_sha256');
+      assert.ok(/^\d{3}\/ST-DPP-APII\/[IVX]+\/\d{4}$/.test(res.data.surat.nomor_surat), `Unexpected nomor_surat format: ${res.data.surat.nomor_surat}`);
+      issuedNumbers.push(res.data.surat.nomor_surat);
+    }
+
+    assert.strictEqual(new Set(issuedNumbers).size, 5, `5 rapid approveSurat calls must produce 5 unique numbers, got ${issuedNumbers.join(', ')}`);
+    const seqs = issuedNumbers.map(n => Number(n.split('/')[0])).sort((a, b) => a - b);
+    for (let i = 1; i < seqs.length; i++) {
+      assert.strictEqual(seqs[i], seqs[i - 1] + 1, `Sequential numbers must have no gaps/duplicates: ${seqs.join(',')}`);
+    }
+
+    const loadRes = await ketPortal.Repo.loadWorkspace('surat', { tenant: 'DPP_PUSAT' });
+    assert.strictEqual(loadRes.ok, true, 'Repo.loadWorkspace("surat") must succeed');
+    const cachedSurat = ketPortal.State.getDb().surat;
+    assert.ok(issuedNumbers.every(no => cachedSurat.some(s => s.nomorSurat === no && s.status === 'APPROVED')), 'SuratModule must populate State cache with approved server records');
+    assertNoSharedDbLocalStorage(ketPortal.localStorage, 'E2E-9');
+  });
+
+  await test('E2E-10 (Phase B Kas): ZAKAT ATK -> SHARIA_GUARD, Cash Buffer > 2M -> VALIDATION, dual approval -> BKK from server', async () => {
+    const adminPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await adminPortal.Auth.login('admin', adminNewPass);
+
+    const saveDakwah = await adminPortal.Repo.call('saveUser', {
+      username: 'kadiv_dakwah_e2e',
+      fullname: 'Kadiv Dakwah E2E',
+      role: 'ketua_divisi',
+      divisi: 'dakwah',
+      wilayah_id: 'DPP_PUSAT'
+    });
+    assert.strictEqual(saveDakwah.ok, true, 'Create kadiv_dakwah_e2e');
+
+    const dakPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await dakPortal.Auth.login('kadiv_dakwah_e2e', saveDakwah.data.temp_password);
+    await dakPortal.Auth.changePassword(saveDakwah.data.temp_password, 'DakwahBaru#2026');
+
+    const bendPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await bendPortal.Auth.login('bendahara_e2e', createdUsers.bendahara_e2e.newPassword);
+
+    const ketPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await ketPortal.Auth.login('ketua_e2e', createdUsers.ketua_e2e.newPassword);
+
+    // Seed ZAKAT income first
+    const bkmRes = await bendPortal.Repo.call('saveKasMasuk', {
+      wilayah_id: 'DPP_PUSAT',
+      nominal: 10000000,
+      kantong_syariah: 'ZAKAT',
+      kategori: 'Zakat Maal',
+      keterangan: 'Penerimaan Zakat Maal E2E',
+      metode: 'TRANSFER_BANK'
+    });
+    assert.strictEqual(bkmRes.ok, true, `saveKasMasuk must succeed: ${bkmRes.error}`);
+    assert.ok(String(bkmRes.data.transaction.no_voucher).startsWith('BKM-'), 'Server must assign BKM voucher');
+
+    // ZAKAT -> ATK must fail with SHARIA_GUARD
+    const zakatAtk = await dakPortal.Repo.call('ajukanKasKeluar', {
+      wilayah_id: 'DPP_PUSAT',
+      nominal: 250000,
+      kantong_syariah: 'ZAKAT',
+      kategori: 'ATK',
+      keterangan: 'Pembelian ATK kertas HVS dan tinta printer',
+      metode: 'TUNAI'
+    });
+    assert.strictEqual(zakatAtk.ok, false, 'ZAKAT for ATK must be rejected');
+    assert.strictEqual(zakatAtk.code, 'SHARIA_GUARD', 'ZAKAT for ATK must return SHARIA_GUARD');
+
+    // TUNAI > Rp 2.000.000 must fail Cash Buffer VALIDATION
+    const overBuffer = await dakPortal.Repo.call('ajukanKasKeluar', {
+      wilayah_id: 'DPP_PUSAT',
+      nominal: 2500000,
+      kantong_syariah: 'ZAKAT',
+      kategori: 'Santunan Muallaf',
+      keterangan: 'Santunan muallaf baru tunai',
+      metode: 'TUNAI'
+    });
+    assert.strictEqual(overBuffer.ok, false, 'TUNAI > 2.000.000 must be rejected');
+    assert.strictEqual(overBuffer.code, 'VALIDATION', 'Cash buffer violation must return VALIDATION');
+
+    // Valid ZAKAT disbursement -> dual approval (Bendahara -> Ketua) -> server BKK + KW-OUT
+    const validBkk = await dakPortal.Repo.call('ajukanKasKeluar', {
+      wilayah_id: 'DPP_PUSAT',
+      nominal: 1500000,
+      kantong_syariah: 'ZAKAT',
+      kategori: 'Santunan Muallaf',
+      keterangan: 'Santunan muallaf baru binaan dakwah E2E',
+      metode: 'TUNAI'
+    });
+    assert.strictEqual(validBkk.ok, true, `Valid ajukanKasKeluar must succeed: ${validBkk.error}`);
+    const trxId = validBkk.data.transaction.id;
+    assert.strictEqual(validBkk.data.transaction.status_approval, 'VERIFIKASI_BENDAHARA');
+
+    const verRes = await bendPortal.Repo.call('verifyKasBendahara', { keuangan_id: trxId, is_verified: true });
+    assert.strictEqual(verRes.ok, true, `verifyKasBendahara must succeed: ${verRes.error}`);
+    assert.strictEqual(verRes.data.transaction.status_approval, 'VERIFIKASI_KETUM');
+
+    const appRes = await ketPortal.Repo.call('approveKasKetua', { keuangan_id: trxId, is_approved: true });
+    assert.strictEqual(appRes.ok, true, `approveKasKetua must succeed: ${appRes.error}`);
+    assert.strictEqual(appRes.data.transaction.status_approval, 'APPROVED');
+    assert.ok(String(appRes.data.transaction.no_voucher).startsWith('BKK-'), `Server must assign BKK voucher, got ${appRes.data.transaction.no_voucher}`);
+    assert.ok(String(appRes.data.transaction.no_kwitansi).startsWith('KW-OUT-'), `Server must assign KW-OUT receipt, got ${appRes.data.transaction.no_kwitansi}`);
+
+    const kasLoad = await bendPortal.Repo.loadWorkspace('kas', { tenant: 'DPP_PUSAT' });
+    assert.strictEqual(kasLoad.ok, true, 'Repo.loadWorkspace("kas") must succeed');
+    assert.strictEqual(bendPortal.State.getDb().kas.balances.DPP_PUSAT.ZAKAT, 8500000, 'KasModule balance cache must reflect 10.000.000 - 1.500.000 = 8.500.000');
+    assertNoSharedDbLocalStorage(bendPortal.localStorage, 'E2E-10');
+  });
+
+  await test('E2E-11 (Phase B Keanggotaan): public registerMember (WebP KTP <200KB) -> getDriveFile -> verify -> approve -> canonical NIA', async () => {
+    const publicClient = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    // Small valid base64 WebP payload (< 200 KB)
+    const sampleWebpB64 = Buffer.from('RIFF\x1a\x00\x00\x00WEBPVP8 \x0e\x00\x00\x00\x10\x00\x00\x9d\x01\x2a\x01\x00\x01\x00').toString('base64');
+    const regRes = await publicClient.ApiClient.request('registerMember', {
+      nama: 'Kader E2E Phase B',
+      nik: '3174010101910088',
+      no_wa: '6281233445566',
+      email: 'kader.e2e@apii.test',
+      wilayah_id: 'DPW_JABO',
+      divisi_minat: 'dakwah',
+      ktp_base64: `data:image/webp;base64,${sampleWebpB64}`,
+      ktp_mime_type: 'image/webp',
+      ktp_file_name: 'ktp_e2e_watermark.webp'
+    });
+    assert.strictEqual(regRes.ok, true, `registerMember must succeed: ${regRes.error}`);
+    const pendaftarId = regRes.data.pendaftar.id;
+    const ktpFileId = regRes.data.pendaftar.ktp_file_id;
+    assert.ok(pendaftarId && ktpFileId, 'registerMember must return pendaftar.id and private ktp_file_id');
+    assert.ok(!JSON.stringify(regRes.data).includes('3174010101910088'), 'registerMember response must mask NIK (UU PDP)');
+
+    // Bendahara must be denied access to private KTP Drive file
+    const bendPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await bendPortal.Auth.login('bendahara_e2e', createdUsers.bendahara_e2e.newPassword);
+    const bendKtpAttempt = await bendPortal.Repo.call('getDriveFile', { file_id: ktpFileId });
+    assert.strictEqual(bendKtpAttempt.ok, false, 'Bendahara must be denied private KTP file');
+    assert.strictEqual(bendKtpAttempt.code, 'FORBIDDEN_ROLE', 'Bendahara KTP access must return FORBIDDEN_ROLE');
+
+    // Sekretaris loads keanggotaan workspace, reads private KTP via getDriveFile, and verifies pendaftar
+    const sekPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await sekPortal.Auth.login('sekretaris_e2e', createdUsers.sekretaris_e2e.newPassword);
+    const loadRes = await sekPortal.Repo.loadWorkspace('keanggotaan', { tenant: 'DPP_PUSAT' });
+    assert.strictEqual(loadRes.ok, true, 'Repo.loadWorkspace("keanggotaan") must succeed');
+    const cachedPendaftar = sekPortal.State.getDb().anggota.find(a => a.id === pendaftarId);
+    assert.ok(cachedPendaftar, 'KeanggotaanModule must load newly registered member into State cache');
+    assert.ok(cachedPendaftar.nik.includes('*'), 'Cached member NIK must stay masked');
+
+    const ktpRes = await sekPortal.Repo.call('getDriveFile', { file_id: ktpFileId });
+    assert.strictEqual(ktpRes.ok, true, `Sekretaris getDriveFile for KTP must succeed: ${ktpRes.error}`);
+    assert.strictEqual(ktpRes.data.access, 'PRIVATE', 'KTP Drive file must be PRIVATE');
+    assert.ok(String(ktpRes.data.data_url).startsWith('data:image/webp;base64,'), 'getDriveFile must return WebP data_url');
+
+    const verRes = await sekPortal.Repo.call('verifyPendaftarSekretaris', { pendaftar_id: pendaftarId, is_lolos: true });
+    assert.strictEqual(verRes.ok, true, `verifyPendaftarSekretaris must succeed: ${verRes.error}`);
+    assert.strictEqual(verRes.data.pendaftar.status, 'VERIFIED_SEKRETARIS');
+
+    // Ketua approves member -> canonical NIA assigned -> public verifyPublic passes
+    const ketPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await ketPortal.Auth.login('ketua_e2e', createdUsers.ketua_e2e.newPassword);
+    const appRes = await ketPortal.Repo.call('approveAnggotaKetua', {
+      pendaftar_id: pendaftarId,
+      tingkat_lisensi: 'Tingkat 2 (Dai Madya)'
+    });
+    assert.strictEqual(appRes.ok, true, `approveAnggotaKetua must succeed: ${appRes.error}`);
+    const issuedNia = appRes.data.nia;
+    assert.ok(/^APII-JABO-\d{4}-\d{5}$/.test(issuedNia), `Canonical NIA must match APII-JABO-YYYY-NNNNN, got ${issuedNia}`);
+
+    const verifyPub = await publicClient.ApiClient.request('verifyPublic', { token: issuedNia });
+    assert.strictEqual(verifyPub.ok, true, `Public verifyPublic for issued NIA must succeed: ${verifyPub.error}`);
+    assert.strictEqual(verifyPub.data.tipe, 'KTA_ANGGOTA');
+    assert.strictEqual(verifyPub.data.nia, issuedNia);
+  });
+
+  await test('E2E-12 (Phase B Disposisi): multi-divisi disposisi partial -> SELESAI with private PDF attachment', async () => {
+    const adminPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await adminPortal.Auth.login('admin', adminNewPass);
+    const saveHukum = await adminPortal.Repo.call('saveUser', {
+      username: 'kadiv_hukum_e2e',
+      fullname: 'Kadiv Hukum E2E',
+      role: 'ketua_divisi',
+      divisi: 'hukum',
+      wilayah_id: 'DPP_PUSAT'
+    });
+    assert.strictEqual(saveHukum.ok, true, 'Create kadiv_hukum_e2e');
+
+    const hukPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await hukPortal.Auth.login('kadiv_hukum_e2e', saveHukum.data.temp_password);
+    await hukPortal.Auth.changePassword(saveHukum.data.temp_password, 'HukumBaru#2026');
+
+    const dakPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await dakPortal.Auth.login('kadiv_dakwah_e2e', 'DakwahBaru#2026');
+
+    const sekPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await sekPortal.Auth.login('sekretaris_e2e', createdUsers.sekretaris_e2e.newPassword);
+
+    const ketPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await ketPortal.Auth.login('ketua_e2e', createdUsers.ketua_e2e.newPassword);
+
+    // Upload private PDF attachment -> saveSuratMasuk -> saveDisposisi (dakwah + hukum)
+    const pdfB64 = Buffer.from('%PDF-1.4\n%E2E').toString('base64');
+    const upPdf = await sekPortal.Repo.call('uploadDriveFile', {
+      wilayah_id: 'DPP_PUSAT',
+      category: '02_SURAT_MASUK',
+      file_name: 'surat_masuk_e2e.pdf',
+      mime_type: 'application/pdf',
+      base64_data: pdfB64
+    });
+    assert.strictEqual(upPdf.ok, true, `uploadDriveFile PDF must succeed: ${upPdf.error}`);
+    assert.strictEqual(upPdf.data.file.access, 'PRIVATE');
+
+    const smRes = await sekPortal.Repo.call('saveSuratMasuk', {
+      wilayah_id: 'DPP_PUSAT',
+      asal_surat: 'Kementerian Agama RI',
+      no_surat_asli: 'B-900/E2E/2026',
+      perihal: 'Koordinasi Lintas Divisi Dakwah & Hukum E2E',
+      file_id: upPdf.data.file.file_id,
+      tujuan_divisi: ['dakwah', 'hukum'],
+      draf_rekomendasi: 'Libatkan Divisi Dakwah dan Hukum'
+    });
+    assert.strictEqual(smRes.ok, true, `saveSuratMasuk must succeed: ${smRes.error}`);
+    const smId = smRes.data.surat_masuk.id;
+
+    const dispRes = await ketPortal.Repo.call('saveDisposisi', {
+      surat_masuk_id: smId,
+      instruksi_ketua: 'TINDAK_LANJUTI',
+      tujuan_divisi_pejabat: 'dakwah,hukum',
+      tingkat_urgensi: 'Segera',
+      batas_waktu: '30-11-2026'
+    });
+    assert.strictEqual(dispRes.ok, true, `saveDisposisi must succeed: ${dispRes.error}`);
+
+    const rep1 = await dakPortal.Repo.call('updateDisposisiProgress', {
+      surat_masuk_id: smId,
+      divisi_kode: 'dakwah',
+      laporan_tindak_lanjut: 'Tim dakwah siap berkoordinasi',
+      is_tuntas: true
+    });
+    assert.strictEqual(rep1.ok, true, `Dakwah updateDisposisiProgress must succeed: ${rep1.error}`);
+    assert.notStrictEqual(rep1.data.surat_masuk.status_disposisi, 'SELESAI', 'Partial division report must NOT yet mark SELESAI');
+
+    const rep2 = await hukPortal.Repo.call('updateDisposisiProgress', {
+      surat_masuk_id: smId,
+      divisi_kode: 'hukum',
+      laporan_tindak_lanjut: 'Tim hukum telah meninjau aspek regulasi',
+      is_tuntas: true
+    });
+    assert.strictEqual(rep2.ok, true, `Hukum updateDisposisiProgress must succeed: ${rep2.error}`);
+    assert.strictEqual(rep2.data.surat_masuk.status_disposisi, 'SELESAI', 'All assigned divisions reporting must mark surat_masuk SELESAI');
+    assert.strictEqual(rep2.data.disposisi.status, 'SELESAI_DITINDAKLANJUTI');
+
+    const loadDisp = await ketPortal.Repo.loadWorkspace('disposisi', { tenant: 'DPP_PUSAT' });
+    assert.strictEqual(loadDisp.ok, true, 'Repo.loadWorkspace("disposisi") must succeed');
+    const cachedSm = ketPortal.State.getDb().suratMasuk.find(s => s.id === smId);
+    assert.ok(cachedSm && cachedSm.laporanPerDivisi.dakwah && cachedSm.laporanPerDivisi.hukum, 'DisposisiModule must populate multi-division laporanPerDivisi');
+  });
+
+  await test('E2E-13 (Phase B Demo Mode): all 4 Phase B modules work via Repo in ?demo=1 mode', async () => {
+    const demoPortal = createPortalVm({
+      location: {
+        hostname: 'portal.apologetislamindonesia.or.id',
+        href: 'https://portal.apologetislamindonesia.or.id/portal/?demo=1',
+        search: '?demo=1'
+      }
+    });
+    assert.strictEqual(demoPortal.Config.isDemoMode(), true, 'Must be in demo mode');
+
+    await demoPortal.Auth.login('sekretaris', 'Demo123');
+    assert.strictEqual((await demoPortal.Repo.loadWorkspace('surat')).ok, true, 'Demo loadWorkspace(surat)');
+    const dDraft = await demoPortal.Repo.call('saveSurat', {
+      wilayah_id: 'DPP_PUSAT',
+      tipe: 'Surat Tugas (ST)',
+      perihal: 'Surat Demo Phase B',
+      tujuan: 'Internal Demo',
+      status: 'AJUKAN',
+      konten_json: { isi: 'Konten demo', kode_perihal: 'ST' }
+    });
+    assert.strictEqual(dDraft.ok, true, 'Demo saveSurat');
+
+    await demoPortal.Auth.login('ketua', 'Demo123');
+    const dApp = await demoPortal.Repo.call('approveSurat', { surat_id: dDraft.data.surat.id, is_approved: true });
+    assert.strictEqual(dApp.ok, true, 'Demo approveSurat');
+    assert.strictEqual(dApp.data.surat.status, 'APPROVED');
+
+    // Kas demo: SHARIA_GUARD + dual approval
+    assert.strictEqual((await demoPortal.Repo.loadWorkspace('kas')).ok, true, 'Demo loadWorkspace(kas)');
+    const dSharia = await demoPortal.Repo.call('ajukanKasKeluar', {
+      wilayah_id: 'DPP_PUSAT',
+      nominal: 100000,
+      kantong_syariah: 'ZAKAT',
+      kategori: 'ATK',
+      keterangan: 'Kertas kantor',
+      metode: 'TUNAI'
+    });
+    assert.strictEqual(dSharia.ok, false);
+    assert.strictEqual(dSharia.code, 'SHARIA_GUARD');
+
+    // Keanggotaan demo
+    assert.strictEqual((await demoPortal.Repo.loadWorkspace('keanggotaan')).ok, true, 'Demo loadWorkspace(keanggotaan)');
+    const mbr3 = await demoPortal.Repo.call('approveAnggotaKetua', { pendaftar_id: 'ANG-003', tingkat_lisensi: 'Tingkat 1' });
+    if (mbr3.ok) {
+      assert.ok(/^APII-/.test(mbr3.data.nia), 'Demo approveAnggotaKetua assigns canonical NIA');
+    }
+
+    // Disposisi demo
+    assert.strictEqual((await demoPortal.Repo.loadWorkspace('disposisi')).ok, true, 'Demo loadWorkspace(disposisi)');
+    await demoPortal.Auth.login('kadiv_litbang', 'Demo123');
+    const dDisp = await demoPortal.Repo.call('updateDisposisiProgress', {
+      surat_masuk_id: 'SMK-001',
+      divisi_kode: 'litbang',
+      laporan_tindak_lanjut: 'Demo laporan litbang'
+    });
+    assert.strictEqual(dDisp.ok, true, 'Demo updateDisposisiProgress');
+  });
+
+  await test('E2E-14 (Phase B Public): public/config.js + public/app.js in server mode reads GAS via fetchShim without touching siap_apii_shared_db_v3', async () => {
+    const storage = createStorageMock({ siap_apii_api_url: 'http://localhost/api' });
+    const sessionStorage = createStorageMock();
+    const elements = new Map();
+    const docListeners = new Map();
+    const makeEl = (id) => {
+      if (elements.has(id)) return elements.get(id);
+      const attrs = new Map();
+      const set = new Set();
+      const el = {
+        id,
+        value: '',
+        textContent: '',
+        innerHTML: '',
+        href: '',
+        disabled: false,
+        hidden: false,
+        style: {},
+        dataset: {},
+        children: [],
+        files: [],
+        classList: {
+          add: (...c) => c.forEach(x => set.add(x)),
+          remove: (...c) => c.forEach(x => set.delete(x)),
+          toggle: (c, f) => (f === undefined ? (set.has(c) ? (set.delete(c), false) : (set.add(c), true)) : (f ? (set.add(c), true) : (set.delete(c), false))),
+          contains: (c) => set.has(c)
+        },
+        getAttribute: k => (attrs.has(k) ? attrs.get(k) : null),
+        setAttribute: (k, v) => attrs.set(k, String(v)),
+        removeAttribute: k => attrs.delete(k),
+        addEventListener: () => {},
+        appendChild: c => { el.children.push(c); return c; },
+        insertBefore: c => { el.children.unshift(c); return c; },
+        get firstChild() { return el.children[0] || null; },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        closest: () => null,
+        focus: () => {}
+      };
+      elements.set(id, el);
+      return el;
+    };
+    const pubWin = {
+      localStorage: storage,
+      sessionStorage,
+      location: { hostname: 'apologetislamindonesia.or.id', href: 'https://apologetislamindonesia.or.id/public/', search: '', hash: '#/' },
+      document: {
+        body: makeEl('__pub_body__'),
+        documentElement: makeEl('__pub_html__'),
+        getElementById: id => makeEl(id),
+        createElement: tag => makeEl(`__tmp_${tag}_${Math.random()}`),
+        addEventListener: (ev, fn) => {
+          if (!docListeners.has(ev)) docListeners.set(ev, []);
+          docListeners.get(ev).push(fn);
+        },
+        querySelector: () => null,
+        querySelectorAll: () => []
+      },
+      navigator: { userAgent: 'NodeVM-Public/1.0', onLine: true, clipboard: { writeText: async () => {} } },
+      fetch: fetchShim,
+      URL,
+      URLSearchParams,
+      AbortController,
+      Intl,
+      TextEncoder,
+      Date, Math, JSON, Array, Object, RegExp, String, Number, Boolean, Error, Promise, Set, Map,
+      setTimeout, clearTimeout, encodeURIComponent, decodeURIComponent, escape, unescape, isNaN, console,
+      addEventListener: () => {},
+      matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+      scrollTo: () => {},
+      open: () => {}
+    };
+    pubWin.window = pubWin;
+    pubWin.self = pubWin;
+
+    const pubCtx = vm.createContext(pubWin);
+    vm.runInContext(fs.readFileSync('public/config.js', 'utf8') + '\n;window.CONFIG=CONFIG;window.Config=Config;window.ApiClient=ApiClient;', pubCtx);
+    vm.runInContext(fs.readFileSync('public/app.js', 'utf8') + '\n;window.PublicApp=PublicApp;', pubCtx);
+    assert.strictEqual(pubWin.Config.isDemoMode(), false, 'Public server host must run in server mode');
+
+    for (const fn of (docListeners.get('DOMContentLoaded') || [])) {
+      await fn();
+    }
+    assertNoSharedDbLocalStorage(storage, 'E2E-14 public server mode');
+    assert.strictEqual(elements.get('public-demo-mode-banner')?.classList.contains('hidden') !== false, true, 'MODE DEMO banner must stay hidden on server host');
   });
 
   console.log(`\n================================================================`);

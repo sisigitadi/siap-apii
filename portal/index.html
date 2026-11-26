@@ -974,10 +974,16 @@
           <h2 class="font-display font-bold text-2xl text-primary">Agenda Surat Masuk & Lembar Disposisi Multi-Divisi</h2>
           <p class="text-sm text-on-surface-variant">Alur 2-Tahap: Rekomendasi Sekretaris &rarr; 5 Instruksi Baku Otorisasi Ketua &rarr; Laporan Tindak Lanjut Divisi.</p>
         </div>
-        <button type="button" id="btn-tambah-surat-masuk" onclick="App.openTambahSuratMasukModal()" class="px-4 py-2 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow flex items-center gap-1.5 transition-all">
-          <span class="material-symbols-outlined text-[16px]">add_circle</span>
-          <span>+ Catat Surat Masuk Baru</span>
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="btn-disposisi-reload" onclick="App.switchWorkspace('disposisi')" class="min-h-[44px] px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-900 font-semibold text-xs flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[16px]">refresh</span>
+            <span>Muat Ulang</span>
+          </button>
+          <button type="button" id="btn-tambah-surat-masuk" onclick="App.openTambahSuratMasukModal()" class="min-h-[44px] px-4 py-2 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow flex items-center gap-1.5 transition-all">
+            <span class="material-symbols-outlined text-[16px]">add_circle</span>
+            <span>+ Catat Surat Masuk Baru</span>
+          </button>
+        </div>
       </div>
 
       <div id="disposisi-role-notice" class="hidden p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-950 text-xs flex items-start gap-2">
@@ -997,12 +1003,16 @@
           <h2 class="font-display font-bold text-2xl text-primary">Pembukuan Kas Syar'i & Dual-Approval 2-Tahap</h2>
           <p class="text-sm text-on-surface-variant">Pemisahan 4 kantong syar'i, cash buffer Rp 2 Juta guard, dual-slip kwitansi A5, dan simulator proyeksi kas.</p>
         </div>
-        <div class="flex items-center gap-2">
-          <button type="button" id="btn-kas-simulator" onclick="App.openKasSimulatorModal()" class="px-3 py-1.5 rounded-xl bg-purple-700 text-white font-bold text-xs hover:bg-purple-800 shadow flex items-center gap-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="btn-kas-reload" onclick="App.switchWorkspace('kas')" class="min-h-[44px] px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-900 font-semibold text-xs flex items-center gap-1">
+            <span class="material-symbols-outlined text-[16px]">refresh</span>
+            <span>Muat Ulang</span>
+          </button>
+          <button type="button" id="btn-kas-simulator" onclick="App.openKasSimulatorModal()" class="min-h-[44px] px-3 py-1.5 rounded-xl bg-purple-700 text-white font-bold text-xs hover:bg-purple-800 shadow flex items-center gap-1">
             <span class="material-symbols-outlined text-[16px]">finance_chip</span>
             <span>Kas Simulator</span>
           </button>
-          <button type="button" id="btn-kas-closing" onclick="App.openClosingModal()" class="px-3 py-1.5 rounded-xl bg-surface-container-highest hover:bg-surface-container-high text-on-surface font-semibold text-xs flex items-center gap-1">
+          <button type="button" id="btn-kas-closing" onclick="App.openClosingModal()" class="min-h-[44px] px-3 py-1.5 rounded-xl bg-surface-container-highest hover:bg-surface-container-high text-on-surface font-semibold text-xs flex items-center gap-1">
             <span class="material-symbols-outlined text-[16px]">receipt_long</span>
             <span>Rekonsiliasi PSAK 409</span>
           </button>
@@ -1055,6 +1065,7 @@
       <!-- Financial Ledger Table -->
       <div class="p-5 rounded-2xl bg-surface-container-lowest border border-surface-container shadow-sm">
         <h3 class="font-display font-bold text-base text-primary mb-3">Buku Kas Umum (BKU)</h3>
+        <div id="kas-repo-status" class="hidden mb-3" aria-live="polite"></div>
         <div class="overflow-x-auto">
           <table class="w-full text-left text-sm">
             <thead class="bg-surface-container text-xs uppercase font-bold text-on-surface-variant">
@@ -1123,7 +1134,13 @@
           <h2 class="font-display font-bold text-2xl text-primary">Keanggotaan Nasional & KTA Digital CR80 2-Sisi</h2>
           <p class="text-sm text-on-surface-variant">Standar ISO/IEC 7810: Depan memuat Lisensi Da'i 1/2/3, Belakang memuat 5 Butir Kode Etik Yayasan APII.</p>
         </div>
+        <button type="button" id="btn-keanggotaan-reload" class="min-h-[44px] px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs flex items-center gap-1.5">
+          <span class="material-symbols-outlined text-[16px]">refresh</span>
+          <span>Muat Ulang Data</span>
+        </button>
       </div>
+
+      <div id="keanggotaan-status-banner" class="hidden" aria-live="polite"></div>
 
       <div class="p-5 rounded-2xl bg-surface-container-lowest border border-surface-container shadow-sm">
         <div class="overflow-x-auto">
@@ -1420,17 +1437,17 @@
   <!-- ========================================================================= -->
   <!-- MODAL 2: ONE-CLICK DECREE GENERATOR (SK KEPENGURUSAN A4 BER-TABEL)        -->
   <!-- ========================================================================= -->
-  <div id="modal-sk-generator" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+  <div id="modal-sk-generator" role="dialog" aria-modal="true" aria-labelledby="sk-modal-title" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
     <div class="bg-surface-container-lowest max-w-2xl w-full rounded-2xl shadow-2xl border border-surface-container overflow-hidden flex flex-col max-h-[90vh]">
       <div class="p-5 bg-amber-800 text-white flex items-center justify-between">
         <div class="flex items-center gap-2.5">
           <span class="material-symbols-outlined text-[24px]">verified</span>
           <div>
-            <h3 class="font-display font-bold text-base leading-tight">Pembuat SK Kepengurusan 1-Klik (One-Click Decree)</h3>
+            <h3 id="sk-modal-title" class="font-display font-bold text-base leading-tight">Pembuat SK Kepengurusan 1-Klik (One-Click Decree)</h3>
             <p class="text-xs text-amber-200">Penerbitan Surat Keputusan Pengesahan Struktur DPW / Divisi berstandar A4.</p>
           </div>
         </div>
-        <button type="button" onclick="document.getElementById('modal-sk-generator').classList.add('hidden')" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/10 text-white">
+        <button type="button" onclick="document.getElementById('modal-sk-generator').classList.add('hidden')" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/10 text-white" aria-label="Tutup">
           <span class="material-symbols-outlined text-[20px]">close</span>
         </button>
       </div>
@@ -1474,8 +1491,8 @@
       </div>
 
       <div class="p-4 bg-surface-container border-t border-surface-container-high flex items-center justify-end gap-3">
-        <button type="button" onclick="document.getElementById('modal-sk-generator').classList.add('hidden')" class="px-4 py-2 rounded-xl text-xs font-semibold text-on-surface">Batal</button>
-        <button type="button" onclick="App.submitSkGenerator()" class="px-5 py-2.5 rounded-xl bg-amber-700 text-white font-bold text-xs hover:bg-amber-800 shadow">
+        <button type="button" onclick="document.getElementById('modal-sk-generator').classList.add('hidden')" class="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-on-surface">Batal</button>
+        <button type="button" id="btn-submit-sk-generator" onclick="App.submitSkGenerator()" class="min-h-[44px] px-5 py-2.5 rounded-xl bg-amber-700 text-white font-bold text-xs hover:bg-amber-800 shadow">
           Terbitkan SK Resmi A4
         </button>
       </div>
@@ -1485,18 +1502,18 @@
   <!-- ========================================================================= -->
   <!-- MODAL: REGISTRASI AGENDA SURAT MASUK & DISPOSISI MULTI-DIVISI (PRD 2.3 & 7.1) -->
   <!-- ========================================================================= -->
-  <div id="modal-tambah-surat-masuk" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+  <div id="modal-tambah-surat-masuk" role="dialog" aria-modal="true" aria-labelledby="sm-modal-title" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
     <div class="bg-surface-container-lowest max-w-2xl w-full rounded-2xl shadow-2xl border border-surface-container overflow-hidden flex flex-col max-h-[92vh] animate-scale-up">
       <!-- Modal Header -->
       <div class="p-5 bg-primary text-white flex items-center justify-between">
         <div class="flex items-center gap-2.5">
           <span class="material-symbols-outlined text-[24px]">mark_email_unread</span>
           <div>
-            <h3 class="font-display font-bold text-base leading-tight">Registrasi Agenda Surat Masuk Baru</h3>
+            <h3 id="sm-modal-title" class="font-display font-bold text-base leading-tight">Registrasi Agenda Surat Masuk Baru</h3>
             <p class="text-xs text-primary-fixed/80">Buku Agenda Digital Sekretariat & Draf Rekomendasi Disposisi Awal (PRD Bab 2.3 & 7.1)</p>
           </div>
         </div>
-        <button type="button" onclick="App.closeTambahSuratMasukModal()" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/10 text-white">
+        <button type="button" onclick="App.closeTambahSuratMasukModal()" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/10 text-white" aria-label="Tutup">
           <span class="material-symbols-outlined text-[20px]">close</span>
         </button>
       </div>
@@ -1522,11 +1539,11 @@
             <span class="text-[10px] text-on-surface-variant">Pilih pengirim cepat:</span>
           </div>
           <div class="flex flex-wrap gap-1.5 mb-2">
-            <button type="button" onclick="App.setSmAsalChip('Kementerian Agama RI - Ditjen Bimas Islam')" class="px-2 py-0.5 rounded-md bg-surface-container-high hover:bg-primary/10 hover:text-primary text-[10px] font-medium text-on-surface transition-all">Kemenag RI</button>
-            <button type="button" onclick="App.setSmAsalChip('Majelis Ulama Indonesia (MUI) Pusat')" class="px-2 py-0.5 rounded-md bg-surface-container-high hover:bg-primary/10 hover:text-primary text-[10px] font-medium text-on-surface transition-all">MUI Pusat</button>
-            <button type="button" onclick="App.setSmAsalChip('Polda Metro Jaya / Kepolisian')" class="px-2 py-0.5 rounded-md bg-surface-container-high hover:bg-primary/10 hover:text-primary text-[10px] font-medium text-on-surface transition-all">Kepolisian / Polda</button>
-            <button type="button" onclick="App.setSmAsalChip('Lembaga Bantuan Hukum Mitra')" class="px-2 py-0.5 rounded-md bg-surface-container-high hover:bg-primary/10 hover:text-primary text-[10px] font-medium text-on-surface transition-all">LBH Mitra</button>
-            <button type="button" onclick="App.setSmAsalChip('Pondok Pesantren / Ormas Islam')" class="px-2 py-0.5 rounded-md bg-surface-container-high hover:bg-primary/10 hover:text-primary text-[10px] font-medium text-on-surface transition-all">Pesantren / Ormas</button>
+            <button type="button" onclick="App.setSmAsalChip('Kementerian Agama RI - Ditjen Bimas Islam')" class="min-h-[44px] px-3 py-1.5 rounded-md bg-surface-container-high hover:bg-primary/10 hover:text-primary text-xs font-medium text-on-surface transition-all">Kemenag RI</button>
+            <button type="button" onclick="App.setSmAsalChip('Majelis Ulama Indonesia (MUI) Pusat')" class="min-h-[44px] px-3 py-1.5 rounded-md bg-surface-container-high hover:bg-primary/10 hover:text-primary text-xs font-medium text-on-surface transition-all">MUI Pusat</button>
+            <button type="button" onclick="App.setSmAsalChip('Polda Metro Jaya / Kepolisian')" class="min-h-[44px] px-3 py-1.5 rounded-md bg-surface-container-high hover:bg-primary/10 hover:text-primary text-xs font-medium text-on-surface transition-all">Kepolisian / Polda</button>
+            <button type="button" onclick="App.setSmAsalChip('Lembaga Bantuan Hukum Mitra')" class="min-h-[44px] px-3 py-1.5 rounded-md bg-surface-container-high hover:bg-primary/10 hover:text-primary text-xs font-medium text-on-surface transition-all">LBH Mitra</button>
+            <button type="button" onclick="App.setSmAsalChip('Pondok Pesantren / Ormas Islam')" class="min-h-[44px] px-3 py-1.5 rounded-md bg-surface-container-high hover:bg-primary/10 hover:text-primary text-xs font-medium text-on-surface transition-all">Pesantren / Ormas</button>
           </div>
           <input type="text" id="sm-form-asal" placeholder="Contoh: Kementerian Agama RI - Ditjen Bimas Islam" class="w-full px-3 py-2 rounded-lg border border-surface-container-high text-sm focus:ring-2 focus:ring-primary"/>
         </div>
@@ -1579,10 +1596,10 @@
             <span class="text-[10px] text-amber-800">Template rekomendasi:</span>
           </div>
           <div class="flex flex-wrap gap-1.5 mb-1">
-            <button type="button" onclick="App.setSmRekomendasiChip('Rekomendasi Sekretaris: Hadiri dan tugaskan Kadiv Litbang serta siapkan naskah kajian dalil komparatif.')" class="px-2 py-0.5 rounded-md bg-amber-100 hover:bg-amber-200 text-[10px] font-medium text-amber-900 transition-all">Kajian Litbang</button>
-            <button type="button" onclick="App.setSmRekomendasiChip('Rekomendasi Sekretaris: Dampingi secara litigasi/non-litigasi via LBH APII dan siapkan berkas perlindungan hukum.')" class="px-2 py-0.5 rounded-md bg-amber-100 hover:bg-amber-200 text-[10px] font-medium text-amber-900 transition-all">Dampingi LBH Hukum</button>
-            <button type="button" onclick="App.setSmRekomendasiChip('Rekomendasi Sekretaris: Salurkan paket bantuan binaan muallaf dan lakukan silaturahmi lapangan Divisi Dakwah.')" class="px-2 py-0.5 rounded-md bg-amber-100 hover:bg-amber-200 text-[10px] font-medium text-amber-900 transition-all">Bina Muallaf</button>
-            <button type="button" onclick="App.setSmRekomendasiChip('Rekomendasi Sekretaris: Rilis klarifikasi resmi dan siaran pers tabayyun melalui Tim Media &amp; Sosmed.')" class="px-2 py-0.5 rounded-md bg-amber-100 hover:bg-amber-200 text-[10px] font-medium text-amber-900 transition-all">Tabayyun Medsos</button>
+            <button type="button" onclick="App.setSmRekomendasiChip('Rekomendasi Sekretaris: Hadiri dan tugaskan Kadiv Litbang serta siapkan naskah kajian dalil komparatif.')" class="min-h-[44px] px-3 py-1.5 rounded-md bg-amber-100 hover:bg-amber-200 text-xs font-medium text-amber-900 transition-all">Kajian Litbang</button>
+            <button type="button" onclick="App.setSmRekomendasiChip('Rekomendasi Sekretaris: Dampingi secara litigasi/non-litigasi via LBH APII dan siapkan berkas perlindungan hukum.')" class="min-h-[44px] px-3 py-1.5 rounded-md bg-amber-100 hover:bg-amber-200 text-xs font-medium text-amber-900 transition-all">Dampingi LBH Hukum</button>
+            <button type="button" onclick="App.setSmRekomendasiChip('Rekomendasi Sekretaris: Salurkan paket bantuan binaan muallaf dan lakukan silaturahmi lapangan Divisi Dakwah.')" class="min-h-[44px] px-3 py-1.5 rounded-md bg-amber-100 hover:bg-amber-200 text-xs font-medium text-amber-900 transition-all">Bina Muallaf</button>
+            <button type="button" onclick="App.setSmRekomendasiChip('Rekomendasi Sekretaris: Rilis klarifikasi resmi dan siaran pers tabayyun melalui Tim Media &amp; Sosmed.')" class="min-h-[44px] px-3 py-1.5 rounded-md bg-amber-100 hover:bg-amber-200 text-xs font-medium text-amber-900 transition-all">Tabayyun Medsos</button>
           </div>
           <textarea id="sm-form-rekomendasi" rows="2" class="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white text-xs text-amber-950" placeholder="Ketik rekomendasi sekretaris untuk arahan Ketua Umum / Ketua DPW...">Rekomendasi Sekretaris: Kaji secara mendalam dan tugaskan divisi pelaksana terkait untuk penanganan segera.</textarea>
         </div>
@@ -1632,17 +1649,40 @@
 
         <div>
           <label for="sm-form-file" class="block text-xs font-semibold text-on-surface mb-1">Lampiran Scan PDF / Foto Surat (Opsional)</label>
-          <input type="file" id="sm-form-file" accept=".pdf,image/*" class="w-full text-xs text-slate-700 file:mr-3 file:py-2 file:px-3 file:rounded file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-900 hover:file:bg-emerald-100"/>
+          <input type="file" id="sm-form-file" accept="image/webp,image/jpeg,image/png,application/pdf" class="w-full min-h-[44px] text-xs text-slate-700 file:mr-3 file:py-2 file:px-3 file:rounded file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-900 hover:file:bg-emerald-100"/>
+          <div id="sm-form-file-status" class="text-[11px] text-slate-600 mt-1"></div>
         </div>
+        <div id="sm-form-error" role="alert" class="hidden p-3 rounded-lg bg-red-50 border border-red-300 text-red-900 text-xs font-medium"></div>
       </div>
 
       <!-- Modal Footer -->
       <div class="p-4 bg-surface-container border-t border-surface-container-high flex items-center justify-end gap-3">
-        <button type="button" onclick="App.closeTambahSuratMasukModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-on-surface hover:bg-surface-container-high">Batal</button>
-        <button type="button" onclick="App.submitTambahSuratMasukModal()" class="px-5 py-2.5 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow flex items-center gap-1.5">
+        <button type="button" onclick="App.closeTambahSuratMasukModal()" class="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-on-surface hover:bg-surface-container-high">Batal</button>
+        <button type="button" id="btn-submit-surat-masuk" onclick="App.submitTambahSuratMasukModal()" class="min-h-[44px] px-5 py-2.5 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow flex items-center gap-1.5">
           <span class="material-symbols-outlined text-[16px]">save</span>
           <span>Daftarkan ke Buku Agenda Digital</span>
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================= -->
+  <!-- MODAL: PRATINJAU LAMPIRAN DRIVE DISPOSISI (#modal-disposisi-attachment)   -->
+  <!-- ========================================================================= -->
+  <div id="modal-disposisi-attachment" role="dialog" aria-modal="true" aria-labelledby="disposisi-attachment-title" class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-white max-w-3xl w-full rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="p-4 bg-[#0F172A] text-white flex items-center justify-between">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="material-symbols-outlined text-[20px] text-emerald-400">attach_file</span>
+          <h3 id="disposisi-attachment-title" class="font-display font-bold text-sm truncate">Pratinjau Lampiran Surat Masuk</h3>
+        </div>
+        <button type="button" onclick="App.closeModal('modal-disposisi-attachment')" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/10 text-white" aria-label="Tutup">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+      <div id="disposisi-attachment-body" class="p-5 flex-1 overflow-y-auto bg-slate-50 text-xs"></div>
+      <div class="p-4 bg-white border-t border-slate-200 flex justify-end">
+        <button type="button" onclick="App.closeModal('modal-disposisi-attachment')" class="min-h-[44px] px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-xs">Tutup</button>
       </div>
     </div>
   </div>
@@ -1821,19 +1861,19 @@
   <!-- ========================================================================= -->
   <!-- MODAL 3: KTA DIGITAL CR80 2-SISI (DEPAN & BELAKANG) CANVAS               -->
   <!-- ========================================================================= -->
-  <div id="modal-kta-preview" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+  <div id="modal-kta-preview" role="dialog" aria-modal="true" aria-labelledby="kta-modal-title" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
     <div class="bg-surface-container-lowest max-w-xl w-full rounded-2xl shadow-2xl border border-surface-container overflow-hidden flex flex-col">
       <div class="p-4 bg-primary-container text-white flex items-center justify-between">
         <div class="flex items-center gap-2">
           <span class="material-symbols-outlined text-[20px]">badge</span>
-          <h3 class="font-display font-bold text-sm">Kartu Tanda Anggota (KTA) Digital CR80</h3>
+          <h3 id="kta-modal-title" class="font-display font-bold text-sm">Kartu Tanda Anggota (KTA) Digital CR80</h3>
         </div>
         <div class="flex items-center gap-2">
-          <button type="button" id="btn-flip-kta" onclick="App.flipKtaCard()" class="px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-xs font-semibold flex items-center gap-1">
+          <button type="button" id="btn-flip-kta" onclick="App.flipKtaCard()" class="min-h-[44px] px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-xs font-semibold flex items-center gap-1">
             <span class="material-symbols-outlined text-[16px]">sync</span>
             <span>Balik Sisi Kartu</span>
           </button>
-          <button type="button" onclick="document.getElementById('modal-kta-preview').classList.add('hidden')" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/10 text-white">
+          <button type="button" onclick="document.getElementById('modal-kta-preview').classList.add('hidden')" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/10 text-white" aria-label="Tutup">
             <span class="material-symbols-outlined text-[20px]">close</span>
           </button>
         </div>
@@ -2475,8 +2515,8 @@
         <input type="hidden" id="kas-form-type" value="IN"/>
         <div>
           <label for="kas-form-wallet" class="block text-xs font-bold text-slate-900 mb-1">4 Kantong Kas Syar'i *</label>
-          <select id="kas-form-wallet" onchange="App.evaluateKasFormGuards()" class="w-full px-3 py-2 rounded border border-slate-300 bg-white text-xs font-semibold">
-            <option value="OPERASIONAL">1. Kas Operasional (Amil &amp; Rutin Kantor)</option>
+          <select id="kas-form-wallet" onchange="App.evaluateKasFormGuards()" class="w-full min-h-[44px] px-3 py-2 rounded border border-slate-300 bg-white text-xs font-semibold">
+            <option value="AMIL_OPERASIONAL">1. Kas Operasional (Amil &amp; Rutin Kantor)</option>
             <option value="ZAKAT">2. Kas Zakat (Khusus 8 Ashnaf Syar'i)</option>
             <option value="INFAQ_DAKWAH">3. Kas Infaq Dakwah &amp; Sedekah</option>
             <option value="WAKAF">4. Kas Wakaf Produktif (Aset Abadi &amp; Markaz)</option>
@@ -2485,18 +2525,31 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label for="kas-form-kategori" class="block text-xs font-bold text-slate-900 mb-1">Kategori / Pos Anggaran *</label>
-            <input type="text" id="kas-form-kategori" oninput="App.evaluateKasFormGuards()" required placeholder="Contoh: Infaq Majelis / Santunan Ashnaf" class="w-full px-3 py-2 rounded border border-slate-300 text-xs"/>
+            <input type="text" id="kas-form-kategori" oninput="App.evaluateKasFormGuards()" required placeholder="Contoh: Infaq Majelis / Santunan Ashnaf" class="w-full min-h-[44px] px-3 py-2 rounded border border-slate-300 text-xs"/>
           </div>
           <div>
             <label for="kas-form-nominal" class="block text-xs font-bold text-slate-900 mb-1">Nominal (Rp) *</label>
-            <input type="number" id="kas-form-nominal" min="1000" step="1000" oninput="App.evaluateKasFormGuards()" required placeholder="500000" class="tabular-nums w-full px-3 py-2 rounded border border-slate-300 text-xs font-mono font-bold"/>
+            <input type="number" id="kas-form-nominal" min="1000" step="1000" oninput="App.evaluateKasFormGuards()" required placeholder="500000" class="tabular-nums w-full min-h-[44px] px-3 py-2 rounded border border-slate-300 text-xs font-mono font-bold"/>
           </div>
         </div>
         <div>
-          <label for="kas-form-keterangan" class="block text-xs font-bold text-slate-900 mb-1">Uraian Transaksi / Nama Donatur / Penerima *</label>
-          <input type="text" id="kas-form-keterangan" oninput="App.evaluateKasFormGuards()" required placeholder="Tuliskan detail keperluan atau identitas donatur..." class="w-full px-3 py-2 rounded border border-slate-300 text-xs"/>
+          <label for="kas-form-metode" class="block text-xs font-bold text-slate-900 mb-1">Metode Pembayaran *</label>
+          <select id="kas-form-metode" onchange="App.evaluateKasFormGuards()" class="w-full min-h-[44px] px-3 py-2 rounded border border-slate-300 bg-white text-xs font-semibold">
+            <option value="TUNAI">Tunai (Kasir, maks. Rp 2.000.000)</option>
+            <option value="TRANSFER_BANK">Transfer Bank Syariah Resmi</option>
+          </select>
         </div>
-        <div id="kas-form-sharia-alert" class="hidden p-3 rounded bg-red-50 border border-red-300 text-red-900 text-xs font-medium"></div>
+        <div>
+          <label for="kas-form-keterangan" class="block text-xs font-bold text-slate-900 mb-1">Uraian Transaksi / Nama Donatur / Penerima *</label>
+          <input type="text" id="kas-form-keterangan" oninput="App.evaluateKasFormGuards()" required placeholder="Tuliskan detail keperluan atau identitas donatur..." class="w-full min-h-[44px] px-3 py-2 rounded border border-slate-300 text-xs"/>
+        </div>
+        <div>
+          <label for="kas-form-bukti-file" class="block text-xs font-bold text-slate-900 mb-1">Unggah Bukti Nota / Transfer (Opsional: WebP/JPG/PNG &lt;500KB atau PDF &lt;=5MB)</label>
+          <input type="file" id="kas-form-bukti-file" accept="image/webp,image/jpeg,image/png,application/pdf" class="w-full min-h-[44px] px-3 py-2 rounded border border-slate-300 bg-white text-xs"/>
+          <p id="kas-form-bukti-info" class="text-[11px] text-slate-600 mt-1"></p>
+        </div>
+        <div id="kas-form-sharia-alert" role="alert" class="hidden p-3 rounded bg-red-50 border border-red-300 text-red-900 text-xs font-medium"></div>
+        <div id="kas-form-error-alert" role="alert" class="hidden p-3 rounded bg-red-50 border border-red-300 text-red-900 text-xs font-medium"></div>
         <div id="kas-form-buffer-alert" class="hidden p-3 rounded bg-amber-50 border border-amber-300 text-amber-950 text-xs flex flex-col gap-2">
           <p id="kas-form-buffer-text" class="font-semibold"></p>
           <label class="flex items-start gap-2 cursor-pointer">
@@ -2563,7 +2616,7 @@
         <div id="closing-psak-summary" class="text-xs flex flex-col gap-2"></div>
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
           <button type="button" onclick="App.closeModal('modal-kas-closing')" class="min-h-[44px] px-4 py-2 rounded bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-xs">Tutup</button>
-          <button type="button" onclick="App.executePsakClosing()" class="min-h-[44px] px-4 py-2 rounded bg-[#064E3B] hover:bg-[#003527] text-white font-bold text-xs">Segel Tutup Buku &amp; Catat WORM</button>
+          <button type="button" id="btn-kas-closing-submit" onclick="App.executePsakClosing()" class="min-h-[44px] px-4 py-2 rounded bg-[#064E3B] hover:bg-[#003527] text-white font-bold text-xs">Segel Tutup Buku &amp; Catat WORM</button>
         </div>
       </div>
     </div>
@@ -2584,9 +2637,9 @@
         </button>
       </div>
       <div class="p-6 overflow-y-auto bg-slate-100">
-        <div id="kwitansi-print-surface" class="bg-white border-2 border-slate-800 grid grid-cols-10 text-black text-xs shadow-sm">
+        <div id="kwitansi-print-surface" class="bg-white border-2 border-slate-800 grid grid-cols-1 md:grid-cols-10 print:grid-cols-10 text-black text-xs shadow-sm">
           <!-- Left 30% Bonggol Arsip Bendahara -->
-          <div class="col-span-3 p-3 border-r-2 border-dashed border-slate-500 flex flex-col justify-between bg-slate-50">
+          <div class="col-span-1 md:col-span-3 print:col-span-3 p-3 border-b-2 md:border-b-0 md:border-r-2 print:border-b-0 print:border-r-2 border-dashed border-slate-500 flex flex-col justify-between bg-slate-50">
             <div>
               <p class="font-bold text-[10px] uppercase tracking-wider text-slate-700">BONGGOL ARSIP BENDAHARA</p>
               <p id="kwitansi-arsip-no" class="tabular-nums font-mono font-bold text-[11px] text-slate-900 mt-1"></p>
@@ -2605,7 +2658,7 @@
             </div>
           </div>
           <!-- Right 70% Slip Resmi Penerima / Donatur -->
-          <div class="col-span-7 p-4 flex flex-col justify-between">
+          <div class="col-span-1 md:col-span-7 print:col-span-7 p-4 flex flex-col justify-between">
             <div>
               <div class="flex items-center justify-between border-b-2 border-emerald-900 pb-2">
                 <div class="flex items-center gap-2">
@@ -2728,11 +2781,23 @@
             <p><span class="text-slate-600">No. WhatsApp:</span> <span id="ktp-viewer-wa" class="tabular-nums font-mono"></span></p>
           </div>
         </div>
+        <div id="ktp-photo-container" class="relative rounded-lg border border-slate-300 bg-slate-100 min-h-[180px] flex items-center justify-center overflow-hidden select-none">
+          <div id="ktp-photo-watermark" class="watermark-diagonal-overlay pointer-events-none z-10" aria-hidden="true"></div>
+          <div id="ktp-photo-loading" class="hidden text-xs text-slate-700 font-medium p-4 text-center">Memuat foto KTP terenkripsi dari Drive Vault...</div>
+          <div id="ktp-photo-error" role="alert" class="hidden p-4 text-center flex flex-col items-center gap-2 z-20">
+            <p id="ktp-photo-error-text" class="text-xs text-[#991B1B] font-medium"></p>
+            <button type="button" id="btn-ktp-photo-retry" class="min-h-[44px] px-3 py-1.5 rounded bg-white border border-slate-300 hover:bg-slate-100 text-slate-900 font-semibold text-xs">Coba Lagi</button>
+          </div>
+          <div id="ktp-photo-empty" class="hidden text-xs text-slate-600 p-4 text-center">Berkas foto KTP belum diunggah oleh pendaftar.</div>
+          <img id="ktp-photo-img" alt="Foto KTP Calon Kader" class="hidden max-h-[240px] w-auto object-contain"/>
+        </div>
         <div class="p-3 rounded bg-amber-50 border border-amber-200 text-xs text-amber-950">
           Dokumen dilindungi Watermark Forensik Dinamis 15% sesuai UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi.
         </div>
-        <div class="flex items-center justify-end gap-2">
+        <div id="ktp-viewer-action-error" role="alert" class="hidden p-3 rounded bg-red-50 border border-red-300 text-[#991B1B] text-xs font-medium"></div>
+        <div class="flex flex-wrap items-center justify-end gap-2">
           <button type="button" onclick="App.closeModal('modal-ktp-viewer')" class="min-h-[44px] px-4 py-2 rounded bg-slate-100 text-slate-900 font-semibold text-xs">Tutup</button>
+          <button type="button" id="ktp-viewer-reject-btn" class="min-h-[44px] px-4 py-2 rounded bg-[#991B1B] text-white font-bold text-xs hidden">Tolak Berkas</button>
           <button type="button" id="ktp-viewer-approve-btn" onclick="App.approveKtaFromViewer()" class="min-h-[44px] px-4 py-2 rounded bg-[#064E3B] text-white font-bold text-xs hidden">Verifikasi Tahap 1 (Teruskan ke Ketum)</button>
         </div>
       </div>
@@ -2952,6 +3017,10 @@
   <script src="./adapters.js"></script>
   <script src="./demo/core.js"></script>
   <script src="./demo/accounts.js"></script>
+  <script src="./modules/surat.js"></script>
+  <script src="./modules/disposisi.js"></script>
+  <script src="./modules/kas.js"></script>
+  <script src="./modules/keanggotaan.js"></script>
   <script src="./lib/a4.js"></script>
   <script src="./auth.js"></script>
   <script src="./workspaces/dashboard.js"></script>
