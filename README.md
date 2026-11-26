@@ -1,4 +1,4 @@
-# SIAP APII Enterprise (v3.1.0)
+# SIAP APII Enterprise (v3.2.0)
 ### Sistem Informasi & Administrasi Terpadu Yayasan Apologet Islam Indonesia
 **SK Kemenkumham RI No. AHU-0014970.AH.01.04.Tahun 2023**
 
@@ -89,28 +89,41 @@ Development Website DPP APII/
 │   ├── Setup.gs                        # Idempotent Database Initialization & Seeding
 │   └── Code.gs                         # Central HTTP Router (doGet & doPost)
 ├── build/
-│   └── dist_Code.gs                    # Single-file Bundle siap salin ke Google Apps Script (114.87 KB)
+│   └── dist_Code.gs                    # Single-file Bundle siap salin ke Google Apps Script
+├── docs/
+│   ├── API_CONTRACT.md                 # Kontrak resmi envelope & aksi GET/POST Portal <-> GAS
+│   └── FULLSTACK_V3.2.md               # Keputusan arsitektur fullstack server-authoritative
 ├── portal/                             # ZONA 2: Portal Pengurus Private SPA
-│   ├── config.js                       # Pengaturan Endpoint API & Auto-Demo Mode
-│   ├── auth.js                         # State Sesi UUID, Akun Demo & Switcher Pengurus
-│   ├── state.js                        # SWR In-Memory Caching & Local Mock Engine
-│   ├── app.js                          # Controller 10 Workspace, Live A4 & CR80 Canvas
+│   ├── config.js                       # Deteksi API_URL, RUNTIME_MODE (server/demo) & ApiClient
+│   ├── state.js                        # Cache in-memory (tanpa localStorage db pada mode server)
+│   ├── repo.js                         # Layer sinkronisasi Repo.call / loadWorkspace / gate sandi
+│   ├── adapters.js                     # Normalisasi snake_case <-> camelCase & dd-mm-yyyy
+│   ├── auth.js                         # Sesi token UUID, bootstrap, login & ganti sandi wajib
+│   ├── app.js                          # Shell inti SPA, navigasi & router 10 workspace
+│   ├── lib/a4.js                       # Builder dokumen virtual A4, KOP dinamis & stempel
+│   ├── modules/*.js                    # Adapter server & handler demo per workspace
+│   ├── workspaces/*.js                 # Antarmuka UI per workspace (10 modul)
+│   ├── demo/{core,accounts}.js         # Mesin mock lokal & 21 akun Demo123 (khusus mode demo)
 │   ├── index.html                      # Single-File SPA Shell Lengkap
 │   ├── manifest.json                   # Web App Manifest PWA Pengurus
 │   └── sw.js                           # Service Worker Offline Caching
 ├── public/                             # ZONA 1: Portal Publik Adaptif
-│   ├── config.js                       # Pengaturan Publik, Rekening BSI & Crowdfunding
+│   ├── config.js                       # Pengaturan publik, RUNTIME_MODE & ApiClient
 │   ├── app.js                          # Subdomain Sniffer, Hash Router, KTP Watermarker
 │   ├── index.html                      # Landing Page Publik Adaptif & Verification Hub
 │   ├── manifest.json                   # Web App Manifest PWA Publik
 │   └── sw.js                           # Service Worker Offline Caching
 ├── scripts/
+│   ├── lib/gas-vm.mjs                  # Runtime VM Google Apps Script untuk dev & pengujian
+│   ├── dev-server.mjs                  # Server lokal + jembatan /api GAS VM (setup + fixtures)
 │   ├── build-apps-script.mjs           # Node.js Syntax Gate & Single-file Bundler
+│   ├── test-superadmin-suite.mjs       # Suite pengujian RBAC, VM, Antislop & Route Parity
+│   ├── test-fullstack-e2e.mjs          # Suite pengujian E2E Fullstack Portal <-> GAS VM
 │   ├── generate-diagrams.mjs           # Image Exporter 7 Diagram Alur SIAP APII
 │   └── generate-html.mjs               # Kompiler Dokumen Panduan Eksekutif Base64
 ├── assets/diagrams/                    # 7 Diagram Arsitektur Format PNG & JPG
 ├── prd.md                              # Blueprint Teknis Lengkap 28 Tabel & 10 Workspace
-├── revisi.md                           # Laporan Audit & Verifikasi Pre-Eksekusi 7 Lapisan
+├── revisi.md                           # Catatan Revisi Resmi v3.0.0 - v3.2.0
 ├── PANDUAN_EKSEKUTIF_DAN_FITUR_SIAP_APII.md   # Dokumen Presentasi Klien
 └── README.md                           # Dokumentasi Panduan Utama (Berkas ini)
 ```
@@ -119,41 +132,44 @@ Development Website DPP APII/
 
 ## 🚀 Panduan Instalasi & Deployment
 
-### 1. Backend Google Apps Script
+### 1. Deploy Backend ke Google Apps Script (Manual)
 
-1. Buka [script.google.com](https://script.google.com) dan buat proyek baru (beri nama `SIAP APII Backend Enterprise`).
-2. Terdapat 2 opsi penyalinan:
-   * **Opsi A (Single-file - Rekomendasi):** Buka berkas `build/dist_Code.gs`, salin seluruh isinya (2.968 baris), dan tempel ke editor Google Apps Script menggantikan berkas `Code.gs`.
-   * **Opsi B (Modular via Clasp CLI):** Pasang Google Clasp (`npm i -g @google/clasp`), inisialisasi `.clasp.json`, lalu jalankan `clasp push` dari direktori `apps-script/`.
-3. Jalankan fungsi **`setup()`** dari menu editor Apps Script:
-   * Fungsi ini bersifat **idempotent** (aman dijalankan berulang kali).
-   * Otomatis membuat Google Spreadsheet 28 lembar ACID dengan kunci mutex.
-   * Mengkonfigurasi keamanan `ScriptProperties` (`SESSION_SALT`, `EMERGENCY_RESET_KEY`).
-   * Menghasilkan akun default **Superadmin**:
-     * Username: `admin`
-     * Password: `APII@Admin2026`
-   * Menghasilkan akun BPH percontohan (Ketua Umum, Sekretaris Umum, Bendahara Umum, Ketua DPW Jabodetabek).
-4. Klik **Deploy** $\to$ **New Deployment**:
+1. Bangun berkas distribusi tunggal backend di mesin lokal dengan menjalankan:
+   ```bash
+   npm run build:gas
+   ```
+   Perintah ini memvalidasi sintaks seluruh 17 modul di `apps-script/*.gs` dan menggabungkannya ke `build/dist_Code.gs`.
+2. Buka Google Spreadsheet target Yayasan APII, lalu buka menu **Extensions -> Apps Script** (atau buat proyek baru terikat Spreadsheet di [script.google.com](https://script.google.com)).
+3. Salin seluruh isi `build/dist_Code.gs` ke editor Apps Script menggantikan `Code.gs` (atau salin per modul di `apps-script/*.gs` secara manual).
+4. Jalankan fungsi **`setup()`** dari editor Apps Script:
+   * Bersifat **idempotent** (aman dijalankan ulang dan otomatis menambahkan kolom skema baru ke sheet yang sudah ada).
+   * Membuat 28 tabel Google Sheets ACID dan data master awal (wilayah aktif, rekening, pengaturan, dan bank dalil).
+   * Membuat **tepat 1 akun Superadmin** (`username: admin`) dengan kata sandi acak kriptografis dan status `must_change_password = true` (tidak ada akun demo `Demo123` atau sandi statis di produksi).
+5. Buka tab **Executions** di editor Apps Script dan catat kata sandi acak sementara milik `admin` dari log `Logger.log` (`Password Sementara: ...`).
+6. Klik **Deploy -> New deployment**:
    * Pilih tipe: **Web App**.
-   * Description: `SIAP APII v3.0.0 Production`.
+   * Description: `SIAP APII v3.2.0 Production`.
    * Execute as: **Me (akun Google Anda)**.
-   * Who has access: **Anyone** (wajib Anyone agar frontend dapat mengakses via CORS).
-5. Salin URL Web App yang dihasilkan (format: `https://script.google.com/macros/s/.../exec`).
-6. Tempelkan URL tersebut ke:
-   * `portal/config.js` $\to$ ubah `API_URL: 'https://script.google.com/macros/s/.../exec'`
-   * `public/config.js` $\to$ ubah `API_URL: 'https://script.google.com/macros/s/.../exec'`
+   * Who has access: **Anyone** (wajib agar Portal Publik & Pengurus dapat mengakses endpoint Web App).
+7. Salin URL Web App yang dihasilkan (`https://script.google.com/macros/s/.../exec`), lalu konfigurasikan pada frontend:
+   * Tetapkan `CONFIG.API_URL` di `portal/config.js` dan `public/config.js`, **atau** simpan override di peramban pada `localStorage.setItem('siap_apii_api_url', 'https://script.google.com/macros/s/.../exec')`.
+8. Login ke Portal Pengurus menggunakan `admin` dan kata sandi sementara dari langkah 5. Sistem akan memunculkan modal wajib ganti kata sandi (`PASSWORD_CHANGE_REQUIRED`) sebelum membuka workspace. Akun pengurus lain dibuat oleh Superadmin melalui menu **Sistem -> Manajemen Pengurus (IAM)** yang menerbitkan kata sandi sementara satu kali pakai.
 
 ---
 
-### 2. Frontend (Portal Publik & Portal Pengurus)
+### 2. Frontend & Mode Demo (`RUNTIME_MODE`)
 
-Dapat di-hosting pada layanan statis gratis apa pun:
-* **Cloudflare Pages / Netlify / Vercel / GitHub Pages**:
-  * Direktori root publik: arahkan ke `public/` (atau gunakan subfolder `portal/` dan `public/`).
-* **Pengujian Lokal Langsung:**
-  * Buka langsung berkas `public/index.html` dan `portal/index.html` pada peramban peramban (Chrome, Edge, Firefox, Safari).
-  * Sistem telah dilengkapi fitur **Auto-Demo Mock Mode**:
-    * Jika `API_URL` masih kosong atau peramban dalam keadaan offline, sistem otomatis mengaktifkan mesin mock lokal berbasis `localStorage` dengan data lengkap 10 workspace sehingga seluruh tombol, form, modal, live A4, dan cetak KTA dapat diuji seketika tanpa hambatan (*zero dead buttons*).
+Frontend (`/public` dan `/portal`) berupa berkas statis murni tanpa bundler dan dapat di-host di Cloudflare Pages, Netlify, Vercel, atau GitHub Pages:
+
+* **Mode Server (Default Produksi & Localhost `/api`):**
+  * Seluruh host selain domain demo berjalan dalam `RUNTIME_MODE = 'server'`.
+  * Portal membaca dan menulis langsung ke Google Apps Script Web App (`CONFIG.API_URL` atau `/api` saat dijalankan via `npm run dev`).
+  * Tidak ada fallback diam-diam ke `localStorage`, dan pada Portal Pengurus snapshot database tidak pernah ditulis ke `localStorage` (kepatuhan UU PDP No. 27/2022). Bila API belum dikonfigurasi atau jaringan terputus, tampilan menampilkan status error beserta tombol **Coba Lagi**.
+* **Mode Demo (`MODE DEMO`):**
+  * Hanya aktif secara eksplisit apabila hostname cocok dengan `siapii.sigitadi.id` (atau `www.siapii.sigitadi.id`) **atau** URL dibuka dengan parameter query `?demo=1` (status disimpan per tab di `sessionStorage`, dan dapat dimatikan dengan `?demo=0`).
+  * Menampilkan banner **MODE DEMO** yang jelas dan menggunakan handler `DemoBackend` serta 21 akun fixture (`Demo123`) yang diisolasi di `portal/demo/`.
+* **Pengembangan Lokal (Dev Server + GAS VM Bridge):**
+  * Jalankan `npm run dev` untuk membuka Portal Publik (`http://localhost:3000/`), Portal Pengurus (`http://localhost:3000/portal/`), dan jembatan GAS lokal (`http://localhost:3000/api`) yang mengeksekusi `setup()` diikuti `seedDevFixtures_()` secara otomatis.
 
 ---
 
@@ -205,15 +221,17 @@ Dapat di-hosting pada layanan statis gratis apa pun:
 ## 🛠️ Perintah Uji Coba & Build
 
 ```bash
-# Validasi sintaks seluruh berkas JavaScript frontend
-node -c portal/config.js portal/auth.js portal/state.js portal/app.js
-node -c public/config.js public/app.js
-
 # Re-build dan validasi bundle Google Apps Script (menghasilkan build/dist_Code.gs)
-node scripts/build-apps-script.mjs
+npm run build:gas
 
-# Re-generate gambar diagram arsitektur ke folder assets/diagrams/
-node scripts/generate-diagrams.mjs
+# Build lengkap backend GAS + dokumentasi HTML
+npm run build
+
+# Jalankan dev server lokal + jembatan /api GAS VM (setup + seedDevFixtures_)
+npm run dev
+
+# Jalankan seluruh suite pengujian (unit, RBAC, antislop, route parity & fullstack E2E)
+npm test
 ```
 
 ---

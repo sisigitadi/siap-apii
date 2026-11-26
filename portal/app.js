@@ -704,8 +704,7 @@ const App = (() => {
 
     if (btnCopy) {
       btnCopy.onclick = () => {
-        navigator.clipboard.writeText(messageText);
-        showToast('Naskah WhatsApp berhasil disalin ke clipboard!');
+        copyTextSafe(messageText, null, 'Naskah WhatsApp berhasil disalin ke clipboard!');
       };
     }
 
@@ -790,6 +789,59 @@ const App = (() => {
     showToast(`Wilayah kerja beralih ke: ${tenantCode}`);
   }
 
+  /** Salin teks ke clipboard dengan fallback execCommand agar bebas uncaught rejection. */
+  function copyTextSafe(text, sourceEl, successMsg) {
+    const str = String(text === undefined || text === null ? '' : text);
+    if (!str) return Promise.resolve(false);
+    const doneMsg = successMsg || 'Teks berhasil disalin ke clipboard.';
+    const manualFallback = () => {
+      let copied = false;
+      try {
+        if (sourceEl && typeof sourceEl.focus === 'function' && typeof sourceEl.select === 'function') {
+          sourceEl.focus();
+          sourceEl.select();
+          if (typeof sourceEl.setSelectionRange === 'function') {
+            sourceEl.setSelectionRange(0, str.length);
+          }
+          copied = Boolean(document.execCommand && document.execCommand('copy'));
+        } else if (typeof document !== 'undefined' && document.body && document.createElement) {
+          const ta = document.createElement('textarea');
+          ta.value = str;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          copied = Boolean(document.execCommand && document.execCommand('copy'));
+          document.body.removeChild(ta);
+        }
+      } catch (e) {
+        copied = false;
+      }
+      if (copied) {
+        showToast(doneMsg, 'success');
+      } else {
+        showToast('Izin clipboard ditolak. Silakan salin teks yang sudah dipilih secara manual.', 'warning');
+      }
+      return copied;
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        return Promise.resolve(navigator.clipboard.writeText(str))
+          .then(() => {
+            showToast(doneMsg, 'success');
+            return true;
+          })
+          .catch(() => manualFallback());
+      } catch (e) {
+        return Promise.resolve(manualFallback());
+      }
+    }
+    return Promise.resolve(manualFallback());
+  }
+
   function wsCall(wsName, fnName, ...args) {
     const mod = (window.AppWorkspaces || {})[wsName];
     if (mod && typeof mod[fnName] === 'function') {
@@ -827,7 +879,8 @@ const App = (() => {
       isScopedRecordVisible,
       drawQrMatrix,
       renderWatermarkOverlay,
-      setupTenantSwitcher
+      setupTenantSwitcher,
+      copyTextSafe
     },
 
     // A4 Library

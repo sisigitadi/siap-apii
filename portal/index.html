@@ -674,6 +674,10 @@
             <p class="text-sm text-primary-fixed mt-1">Tata kelola dakwah terpusat, persuratan dinas berstempel digital, dan transparansi 4 kantong kas syar'i.</p>
           </div>
           <div class="flex flex-wrap items-center gap-3 shrink-0">
+            <button type="button" id="btn-dashboard-reload" onclick="App.switchWorkspace('dashboard')" class="min-h-[44px] px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-sm whitespace-nowrap transition-all flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[16px]">refresh</span>
+              <span>Muat Ulang</span>
+            </button>
             <button type="button" id="dash-btn-surat" onclick="App.switchWorkspace('surat')" class="min-h-[44px] px-4 py-2 rounded-xl bg-primary-fixed text-on-primary-fixed-variant font-bold text-sm whitespace-nowrap hover:brightness-105 shadow transition-all">
               + Buat Surat A4
             </button>
@@ -683,6 +687,8 @@
           </div>
         </div>
       </div>
+
+      <div id="dash-repo-status" class="hidden" aria-live="polite"></div>
 
       <!-- Action Inbox (Swipeable Priority Stack) -->
       <div>
@@ -1094,10 +1100,16 @@
           <h2 class="font-display font-bold text-2xl text-primary">Program Kerja 7 Divisi Resmi (ART Pasal 16)</h2>
           <p class="text-sm text-on-surface-variant">Siklus: Proposal Draf &rarr; Pagu Otorisasi &rarr; Permohonan Pencairan Kas Bertahap &rarr; LPJ & Rekonsiliasi Sisa Anggaran.</p>
         </div>
-        <button type="button" id="btn-tambah-proker" onclick="App.openTambahProkerModal()" class="px-4 py-2 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow flex items-center gap-1.5 transition-all">
-          <span class="material-symbols-outlined text-[16px]">add_box</span>
-          <span>+ Usulkan Program Kerja</span>
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="btn-proker-reload" onclick="App.switchWorkspace('proker')" class="min-h-[44px] px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-900 font-semibold text-xs flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[16px]">refresh</span>
+            <span>Muat Ulang</span>
+          </button>
+          <button type="button" id="btn-tambah-proker" onclick="App.openTambahProkerModal()" class="min-h-[44px] px-4 py-2 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow flex items-center gap-1.5 transition-all">
+            <span class="material-symbols-outlined text-[16px]">add_box</span>
+            <span>+ Usulkan Program Kerja</span>
+          </button>
+        </div>
       </div>
 
       <!-- Role / Duty Notice Banner for Proker -->
@@ -1107,6 +1119,7 @@
       </div>
 
       <div class="p-5 rounded-2xl bg-surface-container-lowest border border-surface-container shadow-sm">
+        <div id="proker-repo-status" class="hidden mb-3" aria-live="polite"></div>
         <div class="overflow-x-auto">
           <table class="w-full text-left text-sm">
             <thead class="bg-surface-container text-xs uppercase font-bold text-on-surface-variant">
@@ -1171,12 +1184,18 @@
           <p class="text-sm text-on-surface-variant">Crisis Intake sengketa hukum dakwah, penerbitan surat tugas advokat, dan counter-framing fitnah media.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="btn-advokasi-reload" class="min-h-[44px] px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[16px]">refresh</span>
+            <span>Muat Ulang Data</span>
+          </button>
           <button type="button" id="btn-tambah-advokasi" onclick="App.openTambahAdvokasiModal('lbh')" class="min-h-[44px] px-4 py-2 rounded bg-red-700 text-white font-bold text-xs hover:bg-red-800 shadow-sm flex items-center gap-1.5 transition-colors">
             <span class="material-symbols-outlined text-[16px]">warning</span>
             <span>+ Catat Laporan Kasus Darurat</span>
           </button>
         </div>
       </div>
+
+      <div id="advokasi-status-banner" class="hidden" aria-live="polite"></div>
 
       <!-- Tab Buttons -->
       <div class="flex items-center gap-3 border-b border-slate-200 pb-2">
@@ -1216,7 +1235,11 @@
           <h2 class="font-display font-bold text-2xl text-primary">Muallaf Care, Presensi Scan QR & Aset Logistik</h2>
           <p class="text-sm text-on-surface-variant">Piagam Ikrar Syahadat A4 ber-QR, pemindai presensi kajian via KTA, dan pelacak stiker QR aset dakwah.</p>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="btn-muallaf-reload" class="min-h-[44px] px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[16px]">refresh</span>
+            <span>Muat Ulang Data</span>
+          </button>
           <button type="button" id="btn-tambah-muallaf" onclick="App.openTambahMuallafModal()" class="min-h-[44px] px-4 py-2 rounded bg-[#064E3B] text-white font-bold text-xs hover:bg-[#003527] shadow-sm flex items-center gap-1.5 transition-colors">
             <span class="material-symbols-outlined text-[16px]">history_edu</span>
             <span>+ Ikrar Syahadat Baru</span>
@@ -1228,16 +1251,18 @@
         </div>
       </div>
 
+      <div id="muallaf-status-banner" class="hidden" aria-live="polite"></div>
+
       <!-- 3 Subtabs -->
-      <div class="flex items-center gap-3 border-b border-surface-container-high pb-2">
-        <button type="button" id="tab-btn-muallaf" onclick="App.switchMuallafSubTab('muallaf')" class="px-4 py-2 rounded-lg bg-primary text-white font-bold text-xs">
-          Binaan Muallaf & Piagam Syahadat
+      <div class="flex flex-wrap items-center gap-3 border-b border-surface-container-high pb-2">
+        <button type="button" id="tab-btn-muallaf" onclick="App.switchMuallafSubTab('muallaf')" class="min-h-[44px] px-4 py-2 rounded-lg bg-primary text-white font-bold text-xs">
+          Binaan Muallaf &amp; Piagam Syahadat
         </button>
-        <button type="button" id="tab-btn-presensi" onclick="App.switchMuallafSubTab('presensi')" class="px-4 py-2 rounded-lg bg-surface-container text-on-surface font-semibold text-xs">
+        <button type="button" id="tab-btn-presensi" onclick="App.switchMuallafSubTab('presensi')" class="min-h-[44px] px-4 py-2 rounded-lg bg-surface-container text-on-surface font-semibold text-xs">
           Log Presensi Acara Dakwah
         </button>
-        <button type="button" id="tab-btn-aset" onclick="App.switchMuallafSubTab('aset')" class="px-4 py-2 rounded-lg bg-surface-container text-on-surface font-semibold text-xs">
-          Pelacak Aset & Peminjaman QR
+        <button type="button" id="tab-btn-aset" onclick="App.switchMuallafSubTab('aset')" class="min-h-[44px] px-4 py-2 rounded-lg bg-surface-container text-on-surface font-semibold text-xs">
+          Pelacak Aset &amp; Peminjaman QR
         </button>
       </div>
 
@@ -1259,6 +1284,10 @@
           <h2 class="font-display font-bold text-2xl text-primary">Maktabah Apologetika Digital & Risalah Pleno</h2>
           <p class="text-sm text-on-surface-variant">Bank dalil Al-Qur'an/Hadits/manuskrip pencarian cepat untuk mimbar, serta notulensi rapat pleno BPH.</p>
         </div>
+        <button type="button" id="btn-maktabah-reload" onclick="App.switchWorkspace('maktabah')" class="min-h-[44px] px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-900 font-semibold text-xs flex items-center gap-1.5 self-start md:self-auto">
+          <span class="material-symbols-outlined text-[16px]">refresh</span>
+          <span>Muat Ulang</span>
+        </button>
       </div>
 
       <!-- Subtabs -->
@@ -1274,11 +1303,13 @@
         </button>
       </div>
 
+      <div id="maktabah-repo-status" class="hidden" aria-live="polite"></div>
+
       <div id="subtab-maktabah-content" class="flex flex-col gap-4">
         <!-- Search bar -->
         <div class="p-4 rounded-lg bg-white border border-slate-200 flex items-center gap-3">
           <span class="material-symbols-outlined text-[#064E3B] text-[24px]">search</span>
-          <input type="text" id="maktabah-search-input" placeholder="Ketik kata kunci ayat, tema teologi, manuskrip kuno (cth: Isa, Al-Maidah 72, Yohanes 1:1)..." class="flex-1 bg-transparent text-sm focus:outline-none"/>
+          <input type="text" id="maktabah-search-input" aria-label="Cari dalil maktabah apologetika" placeholder="Ketik kata kunci ayat, tema teologi, manuskrip kuno (cth: Isa, Al-Maidah 72, Yohanes 1:1)..." class="flex-1 min-h-[44px] bg-transparent text-sm focus:outline-none"/>
         </div>
         <div id="maktabah-cards-list" class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <!-- Dynamically populated -->
@@ -1299,44 +1330,50 @@
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div class="flex items-center gap-2">
-            <h2 class="font-display font-bold text-2xl text-primary">Pengaturan Sistem, IAM & Tata Kelola Nasional</h2>
+            <h2 class="font-display font-bold text-2xl text-primary">Pengaturan Sistem, IAM &amp; Tata Kelola Nasional</h2>
             <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">SUPERADMIN OMNIPRESENCE</span>
           </div>
           <p class="text-sm text-on-surface-variant">Manajemen 8-role RBAC, pemutus kebuntuan darurat (Deadlock Breaker), sesi multi-device, master parameter yayasan, dan audit forensik WORM.</p>
         </div>
+        <button type="button" id="btn-sistem-reload" onclick="App.switchWorkspace('sistem')" class="min-h-[44px] px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-900 font-semibold text-xs flex items-center gap-1.5 self-start md:self-auto">
+          <span class="material-symbols-outlined text-[16px]">refresh</span>
+          <span>Muat Ulang</span>
+        </button>
       </div>
+
+      <div id="sistem-repo-status" class="hidden" aria-live="polite"></div>
 
       <!-- 8 Subtabs Bar -->
       <div class="flex items-center gap-2 border-b border-surface-container-high pb-2 overflow-x-auto text-xs">
-        <button type="button" id="tab-btn-iam" onclick="App.switchSistemSubTab('iam')" class="px-3.5 py-2 rounded-lg bg-primary text-white font-bold shrink-0 flex items-center gap-1.5 transition-all">
+        <button type="button" id="tab-btn-iam" onclick="App.switchSistemSubTab('iam')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-primary text-white font-bold shrink-0 flex items-center gap-1.5 transition-all">
           <span class="material-symbols-outlined text-[16px]">manage_accounts</span>
-          <span>IAM & Akun Pengurus</span>
+          <span>IAM &amp; Akun Pengurus</span>
         </button>
-        <button type="button" id="tab-btn-sessions" onclick="App.switchSistemSubTab('sessions')" class="px-3.5 py-2 rounded-lg bg-surface-container text-on-surface font-semibold shrink-0 flex items-center gap-1.5 transition-all">
+        <button type="button" id="tab-btn-sessions" onclick="App.switchSistemSubTab('sessions')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-surface-container text-on-surface font-semibold shrink-0 flex items-center gap-1.5 transition-all">
           <span class="material-symbols-outlined text-[16px]">devices</span>
           <span>Sesi Multi-Device</span>
         </button>
-        <button type="button" id="tab-btn-deadlock" onclick="App.switchSistemSubTab('deadlock')" class="px-3.5 py-2 rounded-lg bg-surface-container text-on-surface font-semibold shrink-0 flex items-center gap-1.5 transition-all">
+        <button type="button" id="tab-btn-deadlock" onclick="App.switchSistemSubTab('deadlock')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-surface-container text-on-surface font-semibold shrink-0 flex items-center gap-1.5 transition-all">
           <span class="material-symbols-outlined text-[16px]">gavel</span>
           <span>Deadlock Breaker</span>
         </button>
-        <button type="button" id="tab-btn-settings" onclick="App.switchSistemSubTab('settings')" class="px-3.5 py-2 rounded-lg bg-surface-container text-on-surface font-semibold shrink-0 flex items-center gap-1.5 transition-all">
+        <button type="button" id="tab-btn-settings" onclick="App.switchSistemSubTab('settings')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-surface-container text-on-surface font-semibold shrink-0 flex items-center gap-1.5 transition-all">
           <span class="material-symbols-outlined text-[16px]">tune</span>
-          <span>Master Pengaturan & KOP</span>
+          <span>Master Pengaturan &amp; KOP</span>
         </button>
-        <button type="button" id="tab-btn-wilayah" onclick="App.switchSistemSubTab('wilayah')" class="px-3.5 py-2 rounded-lg bg-surface-container text-on-surface font-semibold shrink-0 flex items-center gap-1.5 transition-all">
+        <button type="button" id="tab-btn-wilayah" onclick="App.switchSistemSubTab('wilayah')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-surface-container text-on-surface font-semibold shrink-0 flex items-center gap-1.5 transition-all">
           <span class="material-symbols-outlined text-[16px]">domain</span>
           <span>Wilayah Federasi DPW</span>
         </button>
-        <button type="button" id="tab-btn-minicms" onclick="App.switchSistemSubTab('minicms')" class="px-3.5 py-2 rounded-lg bg-surface-container text-on-surface font-semibold shrink-0 flex items-center gap-1.5 transition-all">
+        <button type="button" id="tab-btn-minicms" onclick="App.switchSistemSubTab('minicms')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-surface-container text-on-surface font-semibold shrink-0 flex items-center gap-1.5 transition-all">
           <span class="material-symbols-outlined text-[16px]">newspaper</span>
           <span>Redaksi Mini-CMS</span>
         </button>
-        <button type="button" id="tab-btn-drive" onclick="App.switchSistemSubTab('drive')" class="px-3.5 py-2 rounded-lg bg-surface-container text-on-surface font-semibold shrink-0 flex items-center gap-1.5 transition-all">
+        <button type="button" id="tab-btn-drive" onclick="App.switchSistemSubTab('drive')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-surface-container text-on-surface font-semibold shrink-0 flex items-center gap-1.5 transition-all">
           <span class="material-symbols-outlined text-[16px]">cloud_sync</span>
           <span>Google Drive Vault</span>
         </button>
-        <button type="button" id="tab-btn-audit" onclick="App.switchSistemSubTab('audit')" class="px-3.5 py-2 rounded-lg bg-surface-container text-on-surface font-semibold shrink-0 flex items-center gap-1.5 transition-all">
+        <button type="button" id="tab-btn-audit" onclick="App.switchSistemSubTab('audit')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-surface-container text-on-surface font-semibold shrink-0 flex items-center gap-1.5 transition-all">
           <span class="material-symbols-outlined text-[16px]">verified_user</span>
           <span>Audit Log Forensik WORM</span>
         </button>
@@ -1690,24 +1727,25 @@
   <!-- ========================================================================= -->
   <!-- MODAL: USULAN PROGRAM KERJA DIVISI (PROPOSAL PROKER) ART PASAL 16        -->
   <!-- ========================================================================= -->
-  <div id="modal-tambah-proker" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+  <div id="modal-tambah-proker" role="dialog" aria-modal="true" aria-labelledby="proker-modal-title" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
     <div class="bg-surface-container-lowest max-w-2xl w-full rounded-2xl shadow-2xl border border-surface-container overflow-hidden flex flex-col max-h-[92vh] animate-scale-up">
       <!-- Modal Header -->
       <div class="p-5 bg-teal-800 text-white flex items-center justify-between">
         <div class="flex items-center gap-2.5">
           <span class="material-symbols-outlined text-[24px]">assignment_add</span>
           <div>
-            <h3 class="font-display font-bold text-base leading-tight">Usulan Program Kerja Divisi (Proposal Proker)</h3>
+            <h3 id="proker-modal-title" class="font-display font-bold text-base leading-tight">Usulan Program Kerja Divisi (Proposal Proker)</h3>
             <p class="text-xs text-teal-200">Siklus Otorisasi Pagu Anggaran &amp; Pengesahan Program Kerja Resmi (ART APII Pasal 16)</p>
           </div>
         </div>
-        <button type="button" onclick="App.closeTambahProkerModal()" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/10 text-white">
+        <button type="button" onclick="App.closeTambahProkerModal()" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/10 text-white" aria-label="Tutup">
           <span class="material-symbols-outlined text-[20px]">close</span>
         </button>
       </div>
 
       <!-- Modal Body -->
       <div class="p-5 flex-1 overflow-y-auto flex flex-col gap-4">
+        <div id="proker-form-error" role="alert" class="hidden p-3 rounded-lg bg-[#FEF2F2] border border-red-300 text-[#991B1B] text-xs font-medium"></div>
         <!-- Visual Workflow Stepper / Guidance Banner -->
         <div class="p-3 bg-teal-50 border border-teal-200 rounded-xl">
           <div class="flex items-center justify-between text-[11px] font-bold text-teal-950 mb-1">
@@ -1849,8 +1887,8 @@
 
       <!-- Modal Footer -->
       <div class="p-4 bg-surface-container border-t border-surface-container-high flex items-center justify-end gap-3">
-        <button type="button" onclick="App.closeTambahProkerModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-on-surface hover:bg-surface-container-high">Batal</button>
-        <button type="button" onclick="App.submitTambahProkerModal()" class="px-5 py-2.5 rounded-xl bg-teal-800 text-white font-bold text-xs hover:bg-teal-900 shadow flex items-center gap-1.5">
+        <button type="button" onclick="App.closeTambahProkerModal()" class="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-on-surface hover:bg-surface-container-high">Batal</button>
+        <button type="button" id="btn-submit-tambah-proker" onclick="App.submitTambahProkerModal()" class="min-h-[44px] px-5 py-2.5 rounded-xl bg-teal-800 text-white font-bold text-xs hover:bg-teal-900 shadow flex items-center gap-1.5">
           <span class="material-symbols-outlined text-[16px]">send</span>
           <span>Ajukan Proposal Program Kerja</span>
         </button>
@@ -1963,14 +2001,14 @@
   <!-- ========================================================================= -->
   <!-- MODAL 4: PIAGAM TASHDIQ SYAHADATAIN A4 (MUALLAF CARE)                    -->
   <!-- ========================================================================= -->
-  <div id="modal-syahadat-preview" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+  <div id="modal-syahadat-preview" role="dialog" aria-modal="true" class="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
     <div class="bg-surface-container-lowest max-w-2xl w-full rounded-2xl shadow-2xl border border-surface-container overflow-hidden flex flex-col max-h-[90vh]">
       <div class="p-4 bg-emerald-900 text-white flex items-center justify-between">
         <div class="flex items-center gap-2">
           <span class="material-symbols-outlined text-[20px]">history_edu</span>
           <h3 class="font-display font-bold text-sm">Piagam Ikrar Syahadat (Tashdiq Syahadatain) A4</h3>
         </div>
-        <button type="button" onclick="document.getElementById('modal-syahadat-preview').classList.add('hidden')" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/10 text-white">
+        <button type="button" onclick="document.getElementById('modal-syahadat-preview').classList.add('hidden')" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/10 text-white" aria-label="Tutup">
           <span class="material-symbols-outlined text-[20px]">close</span>
         </button>
       </div>
@@ -2145,11 +2183,12 @@
           <span>Jika status diubah menjadi <strong>Demisioner</strong>, seluruh izin akses seketika dicabut dan seluruh sesi aktif di perangkat manapun akan diputus otomatis.</span>
         </div>
 
+        <div id="user-form-error" role="alert" class="hidden p-3 rounded bg-[#FEF2F2] border border-red-300 text-[#991B1B] text-xs font-medium"></div>
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-surface-container">
-          <button type="button" onclick="document.getElementById('modal-user-form').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-semibold text-xs">
+          <button type="button" onclick="document.getElementById('modal-user-form').classList.add('hidden')" class="min-h-[44px] px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-semibold text-xs">
             Batal
           </button>
-          <button type="submit" class="px-4 py-2 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow">
+          <button type="submit" id="btn-user-form-submit" class="min-h-[44px] px-4 py-2 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow">
             Simpan Akun Pengurus
           </button>
         </div>
@@ -2207,14 +2246,46 @@
           <span>Kata sandi baru dapat langsung dikirimkan ke nomor WhatsApp resmi pengurus bersangkutan berikut panduan login aman.</span>
         </div>
 
+        <div id="reset-pwd-error" role="alert" class="hidden p-3 rounded bg-[#FEF2F2] border border-red-300 text-[#991B1B] text-xs font-medium"></div>
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-surface-container">
-          <button type="button" onclick="document.getElementById('modal-reset-password').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-semibold text-xs">
+          <button type="button" onclick="document.getElementById('modal-reset-password').classList.add('hidden')" class="min-h-[44px] px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-semibold text-xs">
             Batal
           </button>
-          <button type="button" onclick="App.submitResetPassword()" class="px-4 py-2 rounded-xl bg-emerald-800 text-white font-bold text-xs hover:bg-emerald-900 shadow flex items-center gap-1.5">
-            <span class="material-symbols-outlined text-[16px]">send</span>
-            <span>Simpan & Kirim WhatsApp</span>
+          <button type="button" id="btn-reset-pwd-submit" onclick="App.submitResetPassword()" class="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-800 text-white font-bold text-xs hover:bg-emerald-900 shadow flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[16px]">lock_reset</span>
+            <span>Reset &amp; Tampilkan Sandi</span>
           </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ONE-TIME TEMPORARY PASSWORD DISPLAY (#modal-temp-password-once) -->
+  <div id="modal-temp-password-once" role="dialog" aria-modal="true" aria-labelledby="temp-pwd-once-title" class="fixed inset-0 z-[60] bg-slate-950/65 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-white max-w-md w-full rounded-xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
+      <div class="p-4 bg-[#064E3B] text-white flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-[20px]">key</span>
+          <h3 id="temp-pwd-once-title" class="font-display font-bold text-sm">Kata Sandi Sementara (Ditampilkan Sekali)</h3>
+        </div>
+        <button type="button" onclick="App.closeModal('modal-temp-password-once')" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-white/10 text-white" aria-label="Tutup">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </div>
+      <div class="p-5 flex flex-col gap-3.5 text-xs">
+        <p class="text-slate-700 leading-relaxed">
+          Catat atau salin kata sandi sementara untuk akun <strong id="temp-pwd-once-user" class="text-slate-900"></strong> sekarang. Demi keamanan, kata sandi ini hanya ditampilkan satu kali dan pengguna wajib menggantinya saat login pertama.
+        </p>
+        <div class="flex items-center gap-2">
+          <input type="text" id="temp-pwd-once-value" readonly class="flex-1 min-h-[44px] px-3 py-2 rounded-lg border border-emerald-400 bg-emerald-50 font-mono font-bold text-sm text-emerald-950"/>
+          <button type="button" id="btn-copy-temp-pwd-once" onclick="App.copyTempPassword('temp-pwd-once-value')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-slate-900 text-white font-bold text-xs">Salin</button>
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200">
+          <a id="temp-pwd-once-wa" href="#" target="_blank" rel="noopener" class="hidden min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[16px]">send</span>
+            <span>Kirim via WhatsApp</span>
+          </a>
+          <button type="button" onclick="App.closeModal('modal-temp-password-once')" class="min-h-[44px] px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-xs">Tutup</button>
         </div>
       </div>
     </div>
@@ -2272,11 +2343,12 @@
           </label>
         </div>
 
+        <div id="deadlock-form-error" role="alert" class="hidden p-3 rounded bg-[#FEF2F2] border border-red-300 text-[#991B1B] text-xs font-medium"></div>
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-surface-container">
-          <button type="button" onclick="document.getElementById('modal-deadlock-breaker').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-semibold text-xs">
+          <button type="button" onclick="document.getElementById('modal-deadlock-breaker').classList.add('hidden')" class="min-h-[44px] px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-semibold text-xs">
             Batalkan
           </button>
-          <button type="submit" class="px-4 py-2 rounded-xl bg-amber-900 text-white font-bold text-xs hover:bg-amber-950 shadow flex items-center gap-1.5">
+          <button type="submit" id="btn-deadlock-submit" class="min-h-[44px] px-4 py-2 rounded-xl bg-amber-900 text-white font-bold text-xs hover:bg-amber-950 shadow flex items-center gap-1.5">
             <span class="material-symbols-outlined text-[16px]">gavel</span>
             <span>Eksekusi Pengesahan Darurat</span>
           </button>
@@ -2338,11 +2410,12 @@
           <span>Setelah didaftarkan, wilayah baru akan langsung muncul di <strong>Tenant Switcher</strong> dan siap dialokasikan akun pengurus wilayah.</span>
         </div>
 
+        <div id="wilayah-form-error" role="alert" class="hidden p-3 rounded bg-[#FEF2F2] border border-red-300 text-[#991B1B] text-xs font-medium"></div>
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-surface-container">
-          <button type="button" onclick="document.getElementById('modal-wilayah-form').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-semibold text-xs">
+          <button type="button" onclick="document.getElementById('modal-wilayah-form').classList.add('hidden')" class="min-h-[44px] px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-semibold text-xs">
             Batal
           </button>
-          <button type="submit" class="px-4 py-2 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow">
+          <button type="submit" id="btn-wilayah-submit" class="min-h-[44px] px-4 py-2 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow">
             Daftarkan Wilayah
           </button>
         </div>
@@ -2401,11 +2474,12 @@
           <textarea id="cms-konten" rows="5" required placeholder="Tuliskan naskah lengkap berita atau instruksi maklumat di sini..." class="w-full px-3 py-2 rounded-xl bg-surface-container-low border border-surface-container-high text-xs focus:ring-1 focus:ring-primary focus:outline-none leading-relaxed"></textarea>
         </div>
 
+        <div id="cms-form-error" role="alert" class="hidden p-3 rounded bg-[#FEF2F2] border border-red-300 text-[#991B1B] text-xs font-medium"></div>
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-surface-container">
-          <button type="button" onclick="document.getElementById('modal-cms-form').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-semibold text-xs">
+          <button type="button" onclick="document.getElementById('modal-cms-form').classList.add('hidden')" class="min-h-[44px] px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-semibold text-xs">
             Batal
           </button>
-          <button type="submit" class="px-4 py-2 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow">
+          <button type="submit" id="btn-cms-submit" class="min-h-[44px] px-4 py-2 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow">
             Publikasikan ke Publik
           </button>
         </div>
@@ -2731,21 +2805,34 @@
         </div>
         <div id="proker-action-wallet-wrap">
           <label for="proker-action-wallet" class="block text-xs font-bold text-slate-900 mb-1">Sumber Kantong Dana Syar'i *</label>
-          <select id="proker-action-wallet" class="w-full px-3 py-2 rounded border border-slate-300 bg-white text-xs font-semibold">
+          <select id="proker-action-wallet" class="w-full min-h-[44px] px-3 py-2 rounded border border-slate-300 bg-white text-xs font-semibold">
             <option value="INFAQ_DAKWAH">Kas Infaq Dakwah &amp; Sedekah</option>
-            <option value="OPERASIONAL">Kas Operasional</option>
+            <option value="AMIL_OPERASIONAL">Kas Amil &amp; Operasional</option>
             <option value="ZAKAT">Kas Zakat (Khusus 8 Ashnaf)</option>
             <option value="WAKAF">Kas Wakaf Produktif</option>
           </select>
         </div>
+        <div id="proker-action-metode-wrap" class="hidden">
+          <label for="proker-action-metode" class="block text-xs font-bold text-slate-900 mb-1">Metode Pencairan Kas *</label>
+          <select id="proker-action-metode" class="w-full min-h-[44px] px-3 py-2 rounded border border-slate-300 bg-white text-xs font-semibold">
+            <option value="TUNAI">Tunai (Kasir, maks. Rp 2.000.000)</option>
+            <option value="TRANSFER_BANK">Transfer Bank Syariah Resmi</option>
+          </select>
+        </div>
         <div>
           <label for="proker-action-nominal" id="proker-action-nominal-label" class="block text-xs font-bold text-slate-900 mb-1">Nominal (Rp) *</label>
-          <input type="number" id="proker-action-nominal" min="0" step="1000" required class="tabular-nums w-full px-3 py-2 rounded border border-slate-300 text-xs font-mono font-bold"/>
+          <input type="number" id="proker-action-nominal" min="0" step="1000" required class="tabular-nums w-full min-h-[44px] px-3 py-2 rounded border border-slate-300 text-xs font-mono font-bold"/>
         </div>
         <div id="proker-action-catatan-wrap">
           <label for="proker-action-catatan" class="block text-xs font-bold text-slate-900 mb-1">Catatan / Tautan Bukti LPJ</label>
-          <input type="text" id="proker-action-catatan" placeholder="Contoh: Rekap kwitansi kegiatan &amp; link Drive dokumentasi" class="w-full px-3 py-2 rounded border border-slate-300 text-xs"/>
+          <input type="text" id="proker-action-catatan" placeholder="Contoh: Rekap kwitansi kegiatan &amp; link Drive dokumentasi" class="w-full min-h-[44px] px-3 py-2 rounded border border-slate-300 text-xs"/>
         </div>
+        <div id="proker-action-lpj-file-wrap" class="hidden">
+          <label for="proker-action-lpj-file" class="block text-xs font-bold text-slate-900 mb-1">Unggah Berkas LPJ (Opsional: WebP/JPG/PNG &lt;500KB atau PDF &lt;=5MB)</label>
+          <input type="file" id="proker-action-lpj-file" accept="image/webp,image/jpeg,image/png,application/pdf" class="w-full min-h-[44px] px-3 py-2 rounded border border-slate-300 bg-white text-xs"/>
+          <p id="proker-action-lpj-file-info" class="text-[11px] text-slate-600 mt-1"></p>
+        </div>
+        <div id="proker-action-error" role="alert" class="hidden p-3 rounded bg-[#FEF2F2] border border-red-300 text-[#991B1B] text-xs font-medium"></div>
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
           <button type="button" onclick="App.closeModal('modal-proker-action')" class="min-h-[44px] px-4 py-2 rounded bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-xs">Batal</button>
           <button type="submit" id="proker-action-submit-btn" class="min-h-[44px] px-4 py-2 rounded bg-[#064E3B] hover:bg-[#003527] text-white font-bold text-xs">Kirim</button>
@@ -2835,9 +2922,10 @@
           <label for="advokasi-form-uraian" id="advokasi-form-uraian-label" class="block text-xs font-bold text-slate-900 mb-1">Identitas Pelapor / Narasi Klarifikasi *</label>
           <textarea id="advokasi-form-uraian" rows="3" required class="w-full px-3 py-2 rounded border border-slate-300 text-xs"></textarea>
         </div>
+        <div id="advokasi-form-error" role="alert" class="hidden p-3 rounded bg-[#FEF2F2] border border-red-300 text-[#991B1B] text-xs font-medium"></div>
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
           <button type="button" onclick="App.closeModal('modal-advokasi-form')" class="min-h-[44px] px-4 py-2 rounded bg-slate-100 text-slate-900 font-semibold text-xs">Batal</button>
-          <button type="submit" class="min-h-[44px] px-4 py-2 rounded bg-red-700 hover:bg-red-800 text-white font-bold text-xs">Simpan Laporan</button>
+          <button type="submit" id="btn-advokasi-submit" class="min-h-[44px] px-4 py-2 rounded bg-red-700 hover:bg-red-800 text-white font-bold text-xs">Simpan Laporan</button>
         </div>
       </form>
     </div>
@@ -2878,9 +2966,10 @@
         <p class="text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded border border-slate-200">
           Jika nominal santunan diisi lebih dari Rp 0, sistem otomatis membuat Draf BKK pada kantong <strong>ZAKAT (Ashnaf Muallaf)</strong> untuk diproses Bendahara &amp; Ketua Umum.
         </p>
+        <div id="muallaf-form-error" role="alert" class="hidden p-3 rounded bg-[#FEF2F2] border border-red-300 text-[#991B1B] text-xs font-medium"></div>
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
           <button type="button" onclick="App.closeModal('modal-muallaf-form')" class="min-h-[44px] px-4 py-2 rounded bg-slate-100 text-slate-900 font-semibold text-xs">Batal</button>
-          <button type="submit" class="min-h-[44px] px-4 py-2 rounded bg-[#064E3B] hover:bg-[#003527] text-white font-bold text-xs">Terbitkan Piagam Syahadat</button>
+          <button type="submit" id="btn-muallaf-submit" class="min-h-[44px] px-4 py-2 rounded bg-[#064E3B] hover:bg-[#003527] text-white font-bold text-xs">Terbitkan Piagam Syahadat</button>
         </div>
       </form>
     </div>
@@ -2909,9 +2998,10 @@
           <label for="presensi-form-peserta" class="block text-xs font-bold text-slate-900 mb-1">Nomor NIA / Nama Kader Hadir *</label>
           <input type="text" id="presensi-form-peserta" required placeholder="Contoh: APII-PUSAT-2026-00125 atau nama kader" class="w-full px-3 py-2 rounded border border-slate-300 text-xs"/>
         </div>
+        <div id="presensi-form-error" role="alert" class="hidden p-3 rounded bg-[#FEF2F2] border border-red-300 text-[#991B1B] text-xs font-medium"></div>
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
           <button type="button" onclick="App.closeModal('modal-scanner-presensi')" class="min-h-[44px] px-4 py-2 rounded bg-slate-100 text-slate-900 font-semibold text-xs">Batal</button>
-          <button type="submit" class="min-h-[44px] px-4 py-2 rounded bg-[#064E3B] text-white font-bold text-xs">Simpan Kehadiran</button>
+          <button type="submit" id="btn-presensi-submit" class="min-h-[44px] px-4 py-2 rounded bg-[#064E3B] text-white font-bold text-xs">Simpan Kehadiran</button>
         </div>
       </form>
     </div>
@@ -2920,10 +3010,10 @@
   <!-- ========================================================================= -->
   <!-- MODAL 24: CATAT RISALAH RAPAT PLENO (#modal-risalah-form)                 -->
   <!-- ========================================================================= -->
-  <div id="modal-risalah-form" role="dialog" aria-modal="true" class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
+  <div id="modal-risalah-form" role="dialog" aria-modal="true" aria-labelledby="risalah-modal-title" class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
     <div class="bg-white max-w-lg w-full rounded-lg shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
       <div class="p-4 bg-[#0F172A] text-white flex items-center justify-between">
-        <h3 class="font-display font-bold text-sm">Catat Risalah Musyawarah &amp; Action Item</h3>
+        <h3 id="risalah-modal-title" class="font-display font-bold text-sm">Catat Risalah Musyawarah &amp; Action Item</h3>
         <button type="button" onclick="App.closeModal('modal-risalah-form')" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded hover:bg-white/10 text-white" aria-label="Tutup">
           <span class="material-symbols-outlined text-[20px]">close</span>
         </button>
@@ -2947,9 +3037,10 @@
           <label for="risalah-form-keputusan" class="block text-xs font-bold text-slate-900 mb-1">Poin Keputusan (Pisahkan dengan baris baru) *</label>
           <textarea id="risalah-form-keputusan" rows="3" required placeholder="1. Menugaskan Divisi Dakwah menyusun jadwal Safari Ramadhan..." class="w-full px-3 py-2 rounded border border-slate-300 text-xs"></textarea>
         </div>
+        <div id="risalah-form-error" role="alert" class="hidden p-3 rounded-lg bg-red-50 border border-red-300 text-red-900 text-xs font-medium"></div>
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
           <button type="button" onclick="App.closeModal('modal-risalah-form')" class="min-h-[44px] px-4 py-2 rounded bg-slate-100 text-slate-900 font-semibold text-xs">Batal</button>
-          <button type="submit" class="min-h-[44px] px-4 py-2 rounded bg-[#064E3B] text-white font-bold text-xs">Simpan Risalah</button>
+          <button type="submit" id="btn-submit-risalah" class="min-h-[44px] px-4 py-2 rounded bg-[#064E3B] text-white font-bold text-xs">Simpan Risalah</button>
         </div>
       </form>
     </div>
@@ -3017,10 +3108,16 @@
   <script src="./adapters.js"></script>
   <script src="./demo/core.js"></script>
   <script src="./demo/accounts.js"></script>
+  <script src="./modules/dashboard.js"></script>
   <script src="./modules/surat.js"></script>
   <script src="./modules/disposisi.js"></script>
   <script src="./modules/kas.js"></script>
+  <script src="./modules/proker.js"></script>
   <script src="./modules/keanggotaan.js"></script>
+  <script src="./modules/advokasi.js"></script>
+  <script src="./modules/muallaf.js"></script>
+  <script src="./modules/maktabah.js"></script>
+  <script src="./modules/sistem.js"></script>
   <script src="./lib/a4.js"></script>
   <script src="./auth.js"></script>
   <script src="./workspaces/dashboard.js"></script>

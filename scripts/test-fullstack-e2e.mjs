@@ -25,7 +25,13 @@ const PORTAL_SCRIPTS = [
   'portal/modules/surat.js',
   'portal/modules/disposisi.js',
   'portal/modules/kas.js',
+  'portal/modules/proker.js',
   'portal/modules/keanggotaan.js',
+  'portal/modules/advokasi.js',
+  'portal/modules/muallaf.js',
+  'portal/modules/maktabah.js',
+  'portal/modules/dashboard.js',
+  'portal/modules/sistem.js',
   'portal/auth.js'
 ];
 
@@ -1167,6 +1173,389 @@ async function test(name, fn) {
     }
     assertNoSharedDbLocalStorage(storage, 'E2E-14 public server mode');
     assert.strictEqual(elements.get('public-demo-mode-banner')?.classList.contains('hidden') !== false, true, 'MODE DEMO banner must stay hidden on server host');
+  });
+
+  // =========================================================================
+  // PHASE C FULLSTACK E2E TESTS (Proker, Advokasi, Muallaf, Maktabah, Sistem, Dashboard)
+  // =========================================================================
+
+  await test('E2E-15 (Phase C Proker): saveDivisiProgram -> approveDivisiProgram -> requestProkerDisbursement -> submitDivisiLPJ', async () => {
+    const dakPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await dakPortal.Auth.login('kadiv_dakwah_e2e', 'DakwahBaru#2026');
+
+    const ketPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await ketPortal.Auth.login('ketua_e2e', createdUsers.ketua_e2e.newPassword);
+
+    const saveProg = await dakPortal.Repo.call('saveDivisiProgram', {
+      wilayah_id: 'DPP_PUSAT',
+      divisi_kode: 'dakwah',
+      nama_program: 'Dauroh Muallaf Nasional E2E',
+      latar_belakang: 'Penguatan akidah binaan',
+      target_sasaran: '100 Muallaf',
+      rab_nominal: 5000000,
+      kantong_syariah: 'INFAQ_DAKWAH',
+      tgl_pelaksanaan: '30-11-2026'
+    });
+    assert.strictEqual(saveProg.ok, true, `saveDivisiProgram must succeed: ${saveProg.error}`);
+    const programId = saveProg.data.program.id;
+    assert.strictEqual(saveProg.data.program.status, 'AJUKAN');
+
+    const appProg = await ketPortal.Repo.call('approveDivisiProgram', {
+      program_id: programId,
+      is_approved: true,
+      catatan_ketua: 'Disetujui Ketua E2E'
+    });
+    assert.strictEqual(appProg.ok, true, `approveDivisiProgram must succeed: ${appProg.error}`);
+    assert.strictEqual(appProg.data.program.status, 'DISETUJUI');
+
+    const disbRes = await dakPortal.Repo.call('requestProkerDisbursement', {
+      program_id: programId,
+      nominal: 2000000,
+      kantong_syariah: 'INFAQ_DAKWAH',
+      kategori: 'Safari Dakwah E2E',
+      keterangan: 'Pencairan tahap 1 dauroh',
+      metode: 'TUNAI'
+    });
+    assert.strictEqual(disbRes.ok, true, `requestProkerDisbursement must succeed: ${disbRes.error}`);
+    assert.strictEqual(disbRes.data.program.status, 'PELAKSANAAN');
+    assert.strictEqual(disbRes.data.transaction.status_approval, 'VERIFIKASI_BENDAHARA');
+
+    const lpjPdfB64 = Buffer.from('%PDF-1.4\n%LPJ-E2E').toString('base64');
+    const upLpj = await dakPortal.Repo.call('uploadDriveFile', {
+      wilayah_id: 'DPP_PUSAT',
+      category: '04_LPJ_DIVISI',
+      file_name: 'lpj_dauroh_e2e.pdf',
+      mime_type: 'application/pdf',
+      base64_data: lpjPdfB64
+    });
+    assert.strictEqual(upLpj.ok, true, `uploadDriveFile LPJ must succeed: ${upLpj.error}`);
+
+    const lpjRes = await dakPortal.Repo.call('submitDivisiLPJ', {
+      program_id: programId,
+      realisasi_dana: 1600000,
+      file_id: upLpj.data.file.file_id,
+      lpj_drive_url: upLpj.data.file.url
+    });
+    assert.strictEqual(lpjRes.ok, true, `submitDivisiLPJ must succeed: ${lpjRes.error}`);
+    assert.strictEqual(lpjRes.data.program.status, 'LPJ_SELESAI');
+    assert.strictEqual(lpjRes.data.sisa_anggaran, 3400000);
+    assert.ok(lpjRes.data.refund_voucher && String(lpjRes.data.refund_voucher).startsWith('BKM-'), 'LPJ leftover must auto-generate BKM refund voucher');
+
+    const prokerLoad = await dakPortal.Repo.loadWorkspace('proker', { tenant: 'DPP_PUSAT' });
+    assert.strictEqual(prokerLoad.ok, true, 'Repo.loadWorkspace("proker") must succeed');
+    assert.ok(dakPortal.State.getDb().proker.some(p => p.id === programId && p.status === 'LPJ_SELESAI'), 'ProkerModule must hydrate LPJ_SELESAI record');
+    assertNoSharedDbLocalStorage(dakPortal.localStorage, 'E2E-15');
+  });
+
+  await test('E2E-16 (Phase C Advokasi & Tabayyun): submitAdvokasiIntake -> updateAdvokasiStatus + division guard + saveTabayyun', async () => {
+    const publicClient = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    const intakeRes = await publicClient.ApiClient.request('submitAdvokasiIntake', {
+      wilayah_id: 'DPP_PUSAT',
+      nama_dai: 'Ust. Dai E2E',
+      kontak: '6281234567890',
+      lokasi: 'Jakarta Timur',
+      kronologi: 'Somasi sepihak terhadap forum kajian ilmiah resmi.',
+      urgensi: 'KILAT'
+    });
+    assert.strictEqual(intakeRes.ok, true, `submitAdvokasiIntake must succeed: ${intakeRes.error}`);
+    const advId = intakeRes.data.advokasi.id;
+
+    const dakPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await dakPortal.Auth.login('kadiv_dakwah_e2e', 'DakwahBaru#2026');
+    const divBlocked = await dakPortal.Repo.call('updateAdvokasiStatus', {
+      id: advId,
+      status: 'PENDAMPINGAN_BERJALAN',
+      catatan_lbh: 'Coba oleh divisi non-hukum'
+    });
+    assert.strictEqual(divBlocked.ok, false, 'Non-hukum kadiv must be blocked from updateAdvokasiStatus');
+    assert.ok(['DIVISION_FORBIDDEN', 'FORBIDDEN_ROLE'].includes(divBlocked.code), `Unexpected error code: ${divBlocked.code}`);
+
+    const hukPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await hukPortal.Auth.login('kadiv_hukum_e2e', 'HukumBaru#2026');
+    const advUpd = await hukPortal.Repo.call('updateAdvokasiStatus', {
+      id: advId,
+      status: 'PENDAMPINGAN_BERJALAN',
+      catatan_lbh: 'Surat Tugas LBH APII resmi diterbitkan.'
+    });
+    assert.strictEqual(advUpd.ok, true, `Kadiv Hukum updateAdvokasiStatus must succeed: ${advUpd.error}`);
+    assert.strictEqual(advUpd.data.advokasi.status, 'PENDAMPINGAN_BERJALAN');
+
+    const sekPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await sekPortal.Auth.login('sekretaris_e2e', createdUsers.sekretaris_e2e.newPassword);
+    const tbyRes = await sekPortal.Repo.call('saveTabayyun', {
+      wilayah_id: 'DPP_PUSAT',
+      judul: 'Klarifikasi Resmi Kajian E2E',
+      kategori_isu: 'Counter-Framing Media',
+      klarifikasi: 'Naskah asli kajian tersedia lengkap dan sesuai kaidah ilmiah.',
+      sumber_rujukan: 'https://apologetislamindonesia.or.id/tabayyun/e2e',
+      status: 'TERVERIFIKASI'
+    });
+    assert.strictEqual(tbyRes.ok, true, `saveTabayyun must succeed: ${tbyRes.error}`);
+
+    const advLoad = await hukPortal.Repo.loadWorkspace('advokasi', { tenant: 'DPP_PUSAT' });
+    assert.strictEqual(advLoad.ok, true, 'Repo.loadWorkspace("advokasi") must succeed');
+    assert.ok(hukPortal.State.getDb().advokasi.some(a => a.id === advId && a.status === 'PENDAMPINGAN_BERJALAN'), 'AdvokasiModule must hydrate advokasi');
+    assert.ok(hukPortal.State.getDb().tabayyun.some(t => t.id === tbyRes.data.tabayyun.id), 'AdvokasiModule must hydrate tabayyun');
+    assertNoSharedDbLocalStorage(hukPortal.localStorage, 'E2E-16');
+  });
+
+  await test('E2E-17 (Phase C Muallaf): saveMuallaf -> updateMuallafProgress -> recordEventAttendance -> saveAssetLoan', async () => {
+    const dakPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await dakPortal.Auth.login('kadiv_dakwah_e2e', 'DakwahBaru#2026');
+
+    const saveMlf = await dakPortal.Repo.call('saveMuallaf', {
+      wilayah_id: 'DPP_PUSAT',
+      nama_asli: 'Antonius Uji E2E',
+      nama_hijrah: 'Abdullah Uji E2E',
+      pembimbing: 'Kadiv Dakwah E2E',
+      nominal_zakat: 1000000
+    });
+    assert.strictEqual(saveMlf.ok, true, `saveMuallaf must succeed: ${saveMlf.error}`);
+    const mlfId = saveMlf.data.muallaf.id;
+    assert.ok(saveMlf.data.zakat_draft, 'saveMuallaf with nominal_zakat must generate zakat_draft');
+
+    const updMlf = await dakPortal.Repo.call('updateMuallafProgress', {
+      id: mlfId,
+      status_zakat: 'TERIMA_SANTUNAN_ZAKAT'
+    });
+    assert.strictEqual(updMlf.ok, true, `updateMuallafProgress must succeed: ${updMlf.error}`);
+    assert.strictEqual(updMlf.data.muallaf.status_zakat, 'TERIMA_SANTUNAN_ZAKAT');
+
+    // Look up approved KTA from E2E-11 (via national exec) so recordEventAttendance verifies is_valid_kta === true
+    const ketPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await ketPortal.Auth.login('ketua_e2e', createdUsers.ketua_e2e.newPassword);
+    const ktaListRes = await ketPortal.Repo.call('getKtaList', { wilayah_id: 'ALL' });
+    assert.strictEqual(ktaListRes.ok, true, 'getKtaList must succeed');
+    assert.ok(ktaListRes.data.list.length > 0, 'getKtaList must return approved KTA from E2E-11');
+    const validNia = ktaListRes.data.list[0].nia;
+
+    const attRes = await dakPortal.Repo.call('recordEventAttendance', {
+      wilayah_id: 'DPP_PUSAT',
+      event_nama: 'Dauroh Nasional E2E',
+      nia: validNia
+    });
+    assert.strictEqual(attRes.ok, true, `recordEventAttendance must succeed: ${attRes.error}`);
+    assert.strictEqual(attRes.data.is_valid_kta, true, 'recordEventAttendance with approved NIA must validate KTA');
+
+    const loanRes = await dakPortal.Repo.call('saveAssetLoan', {
+      wilayah_id: 'DPP_PUSAT',
+      aset_id: 'AST-E2E-01',
+      divisi_peminjam: 'dakwah',
+      penanggung_jawab: 'Kadiv Dakwah E2E',
+      tgl_kembali_rencana: '05-12-2026'
+    });
+    assert.strictEqual(loanRes.ok, true, `saveAssetLoan must succeed: ${loanRes.error}`);
+    assert.strictEqual(loanRes.data.loan.status, 'DIPINJAM');
+
+    const mlfLoad = await dakPortal.Repo.loadWorkspace('muallaf', { tenant: 'DPP_PUSAT' });
+    assert.strictEqual(mlfLoad.ok, true, 'Repo.loadWorkspace("muallaf") must succeed');
+    assert.ok(dakPortal.State.getDb().muallaf.some(m => m.id === mlfId && m.statusZakat === 'TERIMA_SANTUNAN_ZAKAT'), 'MuallafModule must hydrate muallaf');
+    assert.ok(dakPortal.State.getDb().attendance.some(a => a.nia === validNia), 'MuallafModule must hydrate attendance');
+    assertNoSharedDbLocalStorage(dakPortal.localStorage, 'E2E-17');
+  });
+
+  await test('E2E-18 (Phase C Maktabah): submitConsultation -> answerConsultation -> checkConsultation & saveMeetingPlenary', async () => {
+    const publicClient = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    const subConsult = await publicClient.ApiClient.request('submitConsultation', {
+      topik: 'Manuskrip Al-Quran',
+      pertanyaan: 'Bagaimana penjelasan ilmiah tentang kemutawatiran teks Al-Quran?'
+    });
+    assert.strictEqual(subConsult.ok, true, `submitConsultation must succeed: ${subConsult.error}`);
+    const tiketNo = subConsult.data.consultation.tiket_no;
+    const secretToken = subConsult.data.secret_token;
+
+    const dakPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await dakPortal.Auth.login('kadiv_dakwah_e2e', 'DakwahBaru#2026');
+    const ansRes = await dakPortal.Repo.call('answerConsultation', {
+      id: tiketNo,
+      jawaban: 'Al-Quran diriwayatkan secara mutawatir hafalan dan tulisan sejak zaman Rasulullah SAW.'
+    });
+    assert.strictEqual(ansRes.ok, true, `answerConsultation must succeed: ${ansRes.error}`);
+    assert.strictEqual(ansRes.data.consultation.status, 'TERJAWAB');
+
+    const pubCheck = await publicClient.ApiClient.request('checkConsultation', { ticket: tiketNo, token: secretToken });
+    assert.strictEqual(pubCheck.ok, true, 'Public checkConsultation must see answered ticket');
+    assert.strictEqual(pubCheck.data.status, 'TERJAWAB');
+
+    const sekPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await sekPortal.Auth.login('sekretaris_e2e', createdUsers.sekretaris_e2e.newPassword);
+    const mtgRes = await sekPortal.Repo.call('saveMeetingPlenary', {
+      wilayah_id: 'DPP_PUSAT',
+      judul_rapat: 'Rapat Pleno Evaluasi E2E',
+      tanggal: '26-11-2026',
+      notulen_text: 'Pleno menyetujui penguatan divisi daerah.',
+      action_items: [{ task: 'Siapkan modul dakwah', pic: 'dakwah', deadline: '10-12-2026', status: 'PROGRES' }]
+    });
+    assert.strictEqual(mtgRes.ok, true, `saveMeetingPlenary must succeed: ${mtgRes.error}`);
+
+    // Sekretaris loadWorkspace('maktabah') handles consultation RBAC gracefully while loading KB & meetings
+    const sekLoad = await sekPortal.Repo.loadWorkspace('maktabah', { tenant: 'DPP_PUSAT' });
+    assert.strictEqual(sekLoad.ok, true, 'Repo.loadWorkspace("maktabah") must succeed even for role without consultation access');
+    assert.ok(sekPortal.State.getDb().meetings.some(m => m.id === mtgRes.data.meeting.id), 'MaktabahModule must hydrate meetings');
+
+    const dakLoad = await dakPortal.Repo.loadWorkspace('maktabah', { tenant: 'DPP_PUSAT' });
+    assert.strictEqual(dakLoad.ok, true, 'Repo.loadWorkspace("maktabah") for dakwah must succeed');
+    assert.ok(dakPortal.State.getDb().consultations.some(c => c.tiketNo === tiketNo && c.status === 'TERJAWAB'), 'MaktabahModule must hydrate consultations');
+    assertNoSharedDbLocalStorage(dakPortal.localStorage, 'E2E-18');
+  });
+
+  await test('E2E-19 (Phase C Sistem & Dashboard): saveSettings, registerNewWilayah, savePublicContent, resetUserPassword, revokeSession & loadWorkspace', async () => {
+    const adminPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await adminPortal.Auth.login('admin', adminNewPass);
+
+    const setRes = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPP_PUSAT',
+      settings: { KOP_TELEPON: '+62 21 7777 8888' }
+    });
+    assert.strictEqual(setRes.ok, true, `saveSettings must succeed: ${setRes.error}`);
+
+    const wilRes = await adminPortal.Repo.call('registerNewWilayah', {
+      kode: 'DPW-JABAR',
+      nama: 'DPW Jawa Barat',
+      slug: 'jabar',
+      city: 'Bandung',
+      alamat: 'Jl. Dakwah No. 10, Bandung'
+    });
+    assert.strictEqual(wilRes.ok, true, `registerNewWilayah must succeed: ${wilRes.error}`);
+    assert.strictEqual(wilRes.data.wilayah.id, 'DPW_JABAR');
+
+    const cmsRes = await adminPortal.Repo.call('savePublicContent', {
+      wilayah_id: 'DPP_PUSAT',
+      kategori: 'WARTA',
+      judul: 'Maklumat E2E Phase C',
+      konten: 'Pengumuman resmi untuk pengujian end-to-end.'
+    });
+    assert.strictEqual(cmsRes.ok, true, `savePublicContent must succeed: ${cmsRes.error}`);
+
+    // Create throwaway user -> log in -> revoke session -> reset password
+    const tempUserRes = await adminPortal.Repo.call('saveUser', {
+      username: 'revoke_e2e',
+      fullname: 'User Revoke E2E',
+      role: 'anggota_divisi',
+      wilayah_id: 'DPP_PUSAT'
+    });
+    assert.strictEqual(tempUserRes.ok, true, 'Create revoke_e2e');
+
+    const tempPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await tempPortal.Auth.login('revoke_e2e', tempUserRes.data.temp_password);
+    await tempPortal.Auth.changePassword(tempUserRes.data.temp_password, 'RevokeBaru#2026');
+    const tempToken = tempPortal.Auth.getToken();
+
+    const revRes = await adminPortal.Repo.call('revokeSession', { token: tempToken });
+    assert.strictEqual(revRes.ok, true, `revokeSession must succeed: ${revRes.error}`);
+    const afterRevoke = await tempPortal.Repo.call('getSuratList', {});
+    assert.strictEqual(afterRevoke.ok, false);
+    assert.strictEqual(afterRevoke.code, 'AUTH_EXPIRED', 'Revoked token must immediately fail with AUTH_EXPIRED');
+
+    const rstRes = await adminPortal.Repo.call('resetUserPassword', { target_user_id: tempUserRes.data.user.user_id });
+    assert.strictEqual(rstRes.ok, true, `resetUserPassword must succeed: ${rstRes.error}`);
+    assert.ok(rstRes.data.temp_password && rstRes.data.user.must_change_password === true, 'resetUserPassword must return one-time temp_password and flag must_change_password');
+
+    const sisLoad = await adminPortal.Repo.loadWorkspace('sistem', { tenant: 'DPP_PUSAT' });
+    assert.strictEqual(sisLoad.ok, true, `Repo.loadWorkspace("sistem") must succeed: ${sisLoad.error}`);
+    assert.ok(adminPortal.State.getDb().users.length >= 6, 'SistemModule must hydrate users');
+    assert.ok(adminPortal.State.getDb().wilayah.some(w => w.code === 'DPW_JABAR'), 'SistemModule must hydrate new DPW_JABAR wilayah');
+    assert.ok(adminPortal.State.getDb().cms.some(c => c.id === cmsRes.data.content.id), 'SistemModule must hydrate CMS content');
+    assertNoSharedDbLocalStorage(adminPortal.localStorage, 'E2E-19 sistem');
+
+    // Dashboard loadWorkspace
+    const ketPortal = createPortalVm({
+      fetchImpl: fetchShim,
+      initialLocalStorage: { siap_apii_api_url: 'http://localhost/api' }
+    });
+    await ketPortal.Auth.login('ketua_e2e', createdUsers.ketua_e2e.newPassword);
+    const dashLoad = await ketPortal.Repo.loadWorkspace('dashboard', { tenant: 'DPP_PUSAT' });
+    assert.strictEqual(dashLoad.ok, true, `Repo.loadWorkspace("dashboard") must succeed: ${dashLoad.error}`);
+    const dashStats = ketPortal.State.getDb().dashboardStats;
+    assert.ok(
+      dashStats && (typeof dashStats.saldoKas === 'number' || (dashStats.saldoKas && typeof dashStats.saldoKas.total === 'number')),
+      'DashboardModule must hydrate dashboardStats'
+    );
+    assertNoSharedDbLocalStorage(ketPortal.localStorage, 'E2E-19 dashboard');
+  });
+
+  await test('E2E-20 (Phase C Demo Mode): all 10 workspaces load ready & Phase C mutations succeed under ?demo=1', async () => {
+    const demoPortal = createPortalVm({
+      location: {
+        hostname: 'portal.apologetislamindonesia.or.id',
+        href: 'https://portal.apologetislamindonesia.or.id/portal/?demo=1',
+        search: '?demo=1'
+      }
+    });
+    assert.strictEqual(demoPortal.Config.isDemoMode(), true, 'Must be in demo mode');
+    const loginRes = await demoPortal.Auth.login('admin', 'Demo123');
+    assert.strictEqual(loginRes.ok, true, 'Demo admin login must succeed');
+
+    const allWorkspaces = ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'muallaf', 'maktabah', 'sistem'];
+    for (const ws of allWorkspaces) {
+      const loadRes = await demoPortal.Repo.loadWorkspace(ws, { tenant: 'DPP_PUSAT' });
+      assert.strictEqual(loadRes.ok, true, `Demo loadWorkspace("${ws}") must succeed: ${loadRes.error}`);
+      assert.strictEqual(demoPortal.Repo.status(ws).state, 'ready', `Demo Repo.status("${ws}") must be ready`);
+    }
+
+    const dProg = await demoPortal.Repo.call('saveDivisiProgram', {
+      wilayah_id: 'DPP_PUSAT', divisi_kode: 'dakwah', nama_program: 'Proker Demo E2E', rab_nominal: 3000000, kantong_syariah: 'INFAQ_DAKWAH'
+    });
+    assert.strictEqual(dProg.ok, true, 'Demo saveDivisiProgram');
+
+    const dTby = await demoPortal.Repo.call('saveTabayyun', {
+      wilayah_id: 'DPP_PUSAT', judul: 'Tabayyun Demo E2E', klarifikasi: 'Klarifikasi resmi demo'
+    });
+    assert.strictEqual(dTby.ok, true, 'Demo saveTabayyun');
+
+    const dMlf = await demoPortal.Repo.call('saveMuallaf', {
+      wilayah_id: 'DPP_PUSAT', nama_asli: 'Budi Demo', nama_hijrah: 'Bilal Demo', nominal_zakat: 500000
+    });
+    assert.strictEqual(dMlf.ok, true, 'Demo saveMuallaf');
+
+    const dMtg = await demoPortal.Repo.call('saveMeetingPlenary', {
+      wilayah_id: 'DPP_PUSAT', judul_rapat: 'Pleno Demo E2E', notulen_text: 'Keputusan rapat demo.'
+    });
+    assert.strictEqual(dMtg.ok, true, 'Demo saveMeetingPlenary');
+
+    const dSet = await demoPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPP_PUSAT', settings: { kopTelepon: '+62 21 5550000' }
+    });
+    assert.strictEqual(dSet.ok, true, 'Demo saveSettings');
   });
 
   console.log(`\n================================================================`);

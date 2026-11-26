@@ -1,27 +1,325 @@
 /**
- * SIAP APII Enterprise - Workspace 5: Program Kerja 7 Divisi Resmi (ART Pasal 16)
- * Pure move extraction from portal/app.js (Phase A)
+ * SIAP APII Enterprise v3.2.0 - Workspace 5: Program Kerja 7 Divisi Resmi (ART Pasal 16)
+ * Server-authoritative UI: reads from Repo-populated in-memory cache, writes via Repo.call(...).
  */
 window.AppWorkspaces = window.AppWorkspaces || {};
 
 window.AppWorkspaces.proker = (() => {
+  let isSubmittingProposal = false;
+  let isSubmittingAction = false;
+  const busyProkerIds = new Set();
+  let pendingLpjUpload = null;
+  let boundEvents = false;
+
+  const ALLOWED_MIMES = ['image/webp', 'image/jpeg', 'image/png', 'application/pdf'];
+  const MAX_IMAGE_BYTES = 512000;
+  const MAX_PDF_BYTES = 5242880;
+
+  function escapeHtml(str) {
+    return String(str === undefined || str === null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function getProkerHelper() {
+    return (typeof window !== 'undefined' && window.ProkerModule) ? window.ProkerModule : null;
+  }
+
+  function getBufferLimit() {
+    return (typeof CONFIG !== 'undefined' && Number(CONFIG.CASH_BUFFER_LIMIT) > 0)
+      ? Number(CONFIG.CASH_BUFFER_LIMIT)
+      : 2000000;
+  }
+
+  function normalizeKantong(val) {
+    const mod = getProkerHelper();
+    if (mod && typeof mod.normalizeKantong === 'function') return mod.normalizeKantong(val);
+    const raw = String(val || '').toUpperCase().trim();
+    return raw === 'OPERASIONAL' ? 'AMIL_OPERASIONAL' : (raw || 'INFAQ_DAKWAH');
+  }
+
+  function getCachedProker() {
+    const db = (typeof State !== 'undefined' && typeof State.getDb === 'function') ? State.getDb() : {};
+    return (db && Array.isArray(db.proker)) ? db.proker : [];
+  }
+
+  function getRepoStatus() {
+    if (typeof Repo !== 'undefined' && typeof Repo.status === 'function') {
+      return Repo.status('proker');
+    }
+    return { state: 'ready', error: null };
+  }
+
+  function setInlineError(elId, msg) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    if (msg) {
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    } else {
+      el.textContent = '';
+      el.classList.add('hidden');
+    }
+  }
+
+  function setLpjFileInfo(text, isError = false) {
+    const el = document.getElementById('proker-action-lpj-file-info');
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = isError
+      ? 'text-[11px] text-[#991B1B] font-semibold mt-1'
+      : 'text-[11px] text-slate-700 mt-1';
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      if (typeof FileReader === 'undefined') {
+        reject(new Error('FileReader tidak tersedia pada peramban ini.'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Gagal membaca berkas LPJ dari perangkat.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function loadImageElement(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Berkas gambar LPJ tidak dapat diproses.'));
+      img.src = src;
+    });
+  }
+
+  async function compressImageToWebp(file) {
+    const dataUrl = await readFileAsDataUrl(file);
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+      const rawB64 = dataUrl.split(',')[1] || '';
+      return { base64: rawB64, mimeType: file.type || 'image/webp', size: file.size || 0 };
+    }
+    const img = await loadImageElement(dataUrl);
+    const canvas = document.createElement('canvas');
+    const maxDim = 1400;
+    let width = img.naturalWidth || img.width || 800;
+    let height = img.naturalHeight || img.height || 600;
+    if (width > maxDim || height > maxDim) {
+      const ratio = Math.min(maxDim / width, maxDim / height);
+      width = Math.max(1, Math.round(width * ratio));
+      height = Math.max(1, Math.round(height * ratio));
+    }
+
+    let targetMime = 'image/webp';
+    let bestB64 = '';
+    const qualities = [0.85, 0.72, 0.58, 0.42, 0.3];
+
+    for (let step = 0; step < 2; step++) {
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+
+      for (const q of qualities) {
+        let candidate = canvas.toDataURL('image/webp', q);
+        if (!candidate.startsWith('data:image/webp')) {
+          targetMime = 'image/jpeg';
+          candidate = canvas.toDataURL('image/jpeg', q);
+        }
+        const b64 = candidate.split(',')[1] || '';
+        const bytes = Math.floor((b64.length * 3) / 4);
+        bestB64 = b64;
+        if (bytes < MAX_IMAGE_BYTES) {
+          return { base64: b64, mimeType: targetMime, size: bytes };
+        }
+      }
+      width = Math.max(320, Math.round(width * 0.7));
+      height = Math.max(240, Math.round(height * 0.7));
+    }
+
+    const finalBytes = Math.floor((bestB64.length * 3) / 4);
+    if (finalBytes >= MAX_IMAGE_BYTES) {
+      throw new Error('Ukuran gambar LPJ masih melebihi 500 KB setelah kompresi.');
+    }
+    return { base64: bestB64, mimeType: targetMime, size: finalBytes };
+  }
+
+  async function handleLpjFileChange(event) {
+    const input = event && event.target;
+    const file = input && input.files && input.files[0];
+    pendingLpjUpload = null;
+    if (!file) {
+      setLpjFileInfo('');
+      return;
+    }
+
+    const mime = String(file.type || '').toLowerCase();
+    if (!ALLOWED_MIMES.includes(mime)) {
+      const msg = 'Format berkas LPJ harus WebP, JPEG, PNG, atau PDF.';
+      setLpjFileInfo(msg, true);
+      App.showToast(msg, 'error');
+      input.value = '';
+      return;
+    }
+
+    try {
+      if (mime === 'application/pdf') {
+        if (file.size > MAX_PDF_BYTES) {
+          const msg = 'Ukuran berkas PDF LPJ melebihi batas maksimal 5 MB.';
+          setLpjFileInfo(msg, true);
+          App.showToast(msg, 'error');
+          input.value = '';
+          return;
+        }
+        setLpjFileInfo('Memproses berkas PDF LPJ...');
+        const dataUrl = await readFileAsDataUrl(file);
+        pendingLpjUpload = {
+          base64: dataUrl.split(',')[1] || '',
+          mimeType: 'application/pdf',
+          fileName: file.name || 'lpj-proker.pdf'
+        };
+        setLpjFileInfo(`PDF LPJ siap diunggah: ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB)`);
+      } else {
+        setLpjFileInfo('Mengompres gambar LPJ ke WebP (<500 KB)...');
+        const compressed = await compressImageToWebp(file);
+        const baseName = (file.name || 'lpj-proker').replace(/\.[^.]+$/, '');
+        pendingLpjUpload = {
+          base64: compressed.base64,
+          mimeType: compressed.mimeType,
+          fileName: `${baseName}.${compressed.mimeType === 'image/jpeg' ? 'jpg' : 'webp'}`
+        };
+        setLpjFileInfo(`Gambar LPJ siap diunggah: ${pendingLpjUpload.fileName} (${Math.max(1, Math.round(compressed.size / 1024))} KB)`);
+      }
+    } catch (err) {
+      pendingLpjUpload = null;
+      const msg = (err && err.message) ? err.message : 'Gagal memproses berkas LPJ.';
+      setLpjFileInfo(msg, true);
+      App.showToast(msg, 'error');
+      input.value = '';
+    }
+  }
+
+  function bindDomEventsOnce() {
+    if (boundEvents || typeof document === 'undefined') return;
+    boundEvents = true;
+
+    const lpjFileInput = document.getElementById('proker-action-lpj-file');
+    if (lpjFileInput) {
+      lpjFileInput.addEventListener('change', handleLpjFileChange);
+    }
+
+    const statusBanner = document.getElementById('proker-repo-status');
+    if (statusBanner) {
+      statusBanner.addEventListener('click', (e) => {
+        const btn = e.target && typeof e.target.closest === 'function'
+          ? e.target.closest('[data-proker-dismiss]')
+          : null;
+        if (btn) {
+          statusBanner.classList.add('hidden');
+          statusBanner.innerHTML = '';
+        }
+      });
+    }
+  }
+
+  function renderRepoStatusBanner(repoStatus) {
+    const banner = document.getElementById('proker-repo-status');
+    if (!banner) return;
+
+    if (repoStatus.state === 'loading') {
+      banner.className = 'mb-3 p-3.5 rounded-lg border border-slate-300 bg-slate-50 text-slate-900 text-xs flex items-center gap-2.5';
+      banner.innerHTML = `
+        <span class="material-symbols-outlined text-[18px] text-slate-700 shrink-0" aria-hidden="true">sync</span>
+        <span>Memuat daftar Program Kerja 7 Divisi dari server...</span>
+      `;
+      banner.classList.remove('hidden');
+      return;
+    }
+
+    if (repoStatus.state === 'error') {
+      const errMsg = escapeHtml(repoStatus.error || 'Gagal memuat data program kerja dari server.');
+      banner.className = 'mb-3 p-3.5 rounded-lg border border-red-300 bg-[#FEF2F2] text-[#991B1B] text-xs flex flex-wrap items-center justify-between gap-3';
+      banner.setAttribute('role', 'alert');
+      banner.innerHTML = `
+        <div class="flex items-start gap-2 min-w-0">
+          <span class="material-symbols-outlined text-[18px] text-[#991B1B] shrink-0" aria-hidden="true">error</span>
+          <div>
+            <p class="font-bold">Gagal memuat Program Kerja Divisi</p>
+            <p class="mt-0.5 leading-relaxed">${errMsg}</p>
+          </div>
+        </div>
+        <button type="button" onclick="App.switchWorkspace('proker')" class="min-h-[44px] px-4 py-2 rounded-lg bg-[#991B1B] hover:bg-red-900 text-white font-bold text-xs shrink-0 focus:outline-none focus:ring-2 focus:ring-[#991B1B] focus:ring-offset-2">
+          Coba Lagi
+        </button>
+      `;
+      banner.classList.remove('hidden');
+      return;
+    }
+
+    banner.className = 'hidden mb-3';
+    banner.innerHTML = '';
+  }
+
+  function showWorkspaceInlineError(msg) {
+    const banner = document.getElementById('proker-repo-status');
+    if (!banner || !msg) return;
+    banner.className = 'mb-3 p-3.5 rounded-lg border border-red-300 bg-[#FEF2F2] text-[#991B1B] text-xs flex flex-wrap items-center justify-between gap-3';
+    banner.setAttribute('role', 'alert');
+    banner.innerHTML = `
+      <div class="flex items-start gap-2 min-w-0">
+        <span class="material-symbols-outlined text-[18px] text-[#991B1B] shrink-0" aria-hidden="true">gpp_maybe</span>
+        <div>
+          <p class="font-bold">Tindakan Program Kerja Ditolak</p>
+          <p class="mt-0.5 leading-relaxed">${escapeHtml(msg)}</p>
+        </div>
+      </div>
+      <button type="button" data-proker-dismiss="1" class="min-h-[44px] px-3 py-2 rounded-lg border border-red-300 bg-white hover:bg-red-50 text-[#991B1B] font-bold text-xs shrink-0">
+        Tutup Pesan
+      </button>
+    `;
+    banner.classList.remove('hidden');
+  }
+
+  function init() {
+    bindDomEventsOnce();
+  }
+
+  function resetTransientState() {
+    isSubmittingProposal = false;
+    isSubmittingAction = false;
+    busyProkerIds.clear();
+    pendingLpjUpload = null;
+    setInlineError('proker-form-error', '');
+    setInlineError('proker-action-error', '');
+    setLpjFileInfo('');
+    const lpjFileInput = document.getElementById('proker-action-lpj-file');
+    if (lpjFileInput) lpjFileInput.value = '';
+    const propBtn = document.getElementById('btn-submit-tambah-proker');
+    if (propBtn) {
+      propBtn.disabled = false;
+    }
+    const actBtn = document.getElementById('proker-action-submit-btn');
+    if (actBtn) {
+      actBtn.disabled = false;
+    }
+  }
+
   function renderProkerWorkspace() {
-    const db = State.getDb();
+    bindDomEventsOnce();
     const user = Auth.getCurrentUser();
+    if (!user) return;
     const tbody = document.getElementById('proker-table-body');
     if (!tbody) return;
 
-    // Toggle Tombol Usulkan Proker (Hanya Ketua Divisi & Superadmin)
     const btnTambahProker = document.getElementById('btn-tambah-proker');
     if (btnTambahProker) {
-      if (Auth.hasPermission('proker:compose')) {
-        btnTambahProker.classList.remove('hidden');
-      } else {
-        btnTambahProker.classList.add('hidden');
-      }
+      btnTambahProker.classList.toggle('hidden', !Auth.hasPermission('proker:compose'));
     }
 
-    // Notice Peran & Kewenangan Proker
     const prokerNotice = document.getElementById('proker-role-notice');
     const prokerNoticeText = document.getElementById('proker-role-notice-text');
     if (prokerNotice && prokerNoticeText) {
@@ -39,76 +337,114 @@ window.AppWorkspaces.proker = (() => {
       }
     }
 
-    let rowsHtml = '';
+    const repoStatus = getRepoStatus();
+    renderRepoStatusBanner(repoStatus);
+
     const isDivRole = (user.role === 'ketua_divisi' || user.role === 'anggota_divisi') && !!user.divisi;
-    const visibleProker = db.proker.filter(p =>
+    const visibleProker = getCachedProker().filter(p =>
       App.util.isScopedRecordVisible(p.tenantId, isDivRole ? p.divisiKode : null)
     );
 
-    visibleProker.forEach(p => {
+    if (repoStatus.state === 'loading' && visibleProker.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="6" class="p-6 text-center text-xs text-slate-700">
+            Memuat daftar Program Kerja 7 Divisi dari server...
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    if (repoStatus.state === 'error' && visibleProker.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="6" class="p-6 text-center text-xs text-[#991B1B]">
+            Data program kerja gagal dimuat. Periksa pemberitahuan galat di atas lalu tekan Coba Lagi.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    let rowsHtml = '';
+    visibleProker.forEach((p) => {
+      const status = String(p.status || '').toUpperCase();
+      const isBusy = busyProkerIds.has(p.id);
       let statusBadge = '';
-      if (p.status === 'DISETUJUI' || p.status === 'PAGU_DISETUJUI') {
+      if (status === 'DISETUJUI' || status === 'PAGU_DISETUJUI') {
         statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900">PAGU DISETUJUI</span>';
-      } else if (p.status === 'PENCAIRAN_PROSES') {
+      } else if (status === 'PENCAIRAN_PROSES') {
         statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-900">MENUNGGU CAIR KAS</span>';
-      } else if (p.status === 'PELAKSANAAN' || p.status === 'BERJALAN') {
+      } else if (status === 'PELAKSANAAN' || status === 'BERJALAN') {
         statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-900">PELAKSANAAN</span>';
-      } else if (p.status === 'AJUKAN') {
-        statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">MENUNGGU REVIEW</span>';
-      } else if (p.status === 'LPJ_SELESAI') {
+      } else if (status === 'AJUKAN') {
+        statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FEF3C7] text-[#78350F]">MENUNGGU REVIEW</span>';
+      } else if (status === 'LPJ_SELESAI') {
         statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-800 text-white">LPJ SELESAI</span>';
+      } else if (status === 'REJECTED') {
+        statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-[#991B1B]">DIKEMBALIKAN</span>';
       } else {
-        statusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-800">${p.status}</span>`;
+        statusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">${escapeHtml(status)}</span>`;
       }
 
       let actionsHtml = '';
       const isMyProker = user.role === 'superadmin' || (user.role === 'ketua_divisi' && p.divisiKode === user.divisi);
       const isMyTenant = user.isNationalExecutive || p.tenantId === user.tenantId;
 
-      if (p.status === 'DISETUJUI' || p.status === 'PAGU_DISETUJUI') {
+      if (status === 'DISETUJUI' || status === 'PAGU_DISETUJUI') {
         if (Auth.hasPermission('dana:request') && isMyProker && isMyTenant) {
           actionsHtml = `
-            <button type="button" onclick="App.ajukanPencairanProker('${p.id}')" class="px-2.5 py-1.5 rounded bg-[#064E3B] text-white font-bold text-xs hover:bg-[#003527] shadow-sm">
+            <button type="button" ${isBusy ? 'disabled' : ''} onclick="App.ajukanPencairanProker('${escapeHtml(p.id)}')" class="min-h-[44px] px-3 py-2 rounded bg-[#064E3B] text-white font-bold text-xs hover:bg-[#003527] shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
               Ajukan Pencairan Dana
             </button>
           `;
         } else if (user.role === 'ketua_divisi' && p.divisiKode !== user.divisi) {
-          actionsHtml = `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[11px] font-semibold">Khusus ${p.divisiNama}</span>`;
+          actionsHtml = `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-semibold">Khusus ${escapeHtml(p.divisiNama)}</span>`;
         } else {
-          actionsHtml = `<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 text-[11px] font-semibold">Pagu Siap Dicairkan</span>`;
+          actionsHtml = '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 text-[11px] font-semibold">Pagu Siap Dicairkan</span>';
         }
-      } else if (p.status === 'PENCAIRAN_PROSES') {
-        actionsHtml = `<span class="px-2 py-0.5 rounded bg-blue-50 text-blue-900 text-[11px] font-semibold">Menunggu Dual-Approval Kas</span>`;
-      } else if (p.status === 'PELAKSANAAN' || p.status === 'BERJALAN') {
+      } else if (status === 'PENCAIRAN_PROSES') {
+        actionsHtml = '<span class="px-2 py-0.5 rounded bg-blue-50 text-blue-900 text-[11px] font-semibold">Menunggu Dual-Approval Kas</span>';
+      } else if (status === 'PELAKSANAAN' || status === 'BERJALAN') {
         if (Auth.hasPermission('lpj:submit') && isMyProker && isMyTenant) {
           actionsHtml = `
-            <button type="button" onclick="App.unggahLpjProker('${p.id}')" class="px-2.5 py-1.5 rounded bg-slate-900 text-white font-bold text-xs hover:bg-slate-800 shadow-sm">
-              Unggah LPJ &amp; Rekonsiliasi
-            </button>
+            <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
+              ${Auth.hasPermission('dana:request') ? `
+                <button type="button" ${isBusy ? 'disabled' : ''} onclick="App.ajukanPencairanProker('${escapeHtml(p.id)}')" class="min-h-[44px] px-3 py-2 rounded border border-[#064E3B] bg-white hover:bg-emerald-50 text-[#064E3B] font-bold text-xs disabled:opacity-50 disabled:cursor-not-allowed">
+                  Ajukan Pencairan
+                </button>
+              ` : ''}
+              <button type="button" ${isBusy ? 'disabled' : ''} onclick="App.unggahLpjProker('${escapeHtml(p.id)}')" class="min-h-[44px] px-3 py-2 rounded bg-slate-900 text-white font-bold text-xs hover:bg-slate-800 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+                Unggah LPJ &amp; Rekonsiliasi
+              </button>
+            </div>
           `;
         } else if (user.role === 'ketua_divisi' && p.divisiKode !== user.divisi) {
-          actionsHtml = `<span class="px-2 py-0.5 rounded bg-blue-50 text-blue-900 text-[11px] font-semibold">Pelaksanaan (${p.divisiNama})</span>`;
+          actionsHtml = `<span class="px-2 py-0.5 rounded bg-blue-50 text-blue-900 text-[11px] font-semibold">Pelaksanaan (${escapeHtml(p.divisiNama)})</span>`;
         } else {
-          actionsHtml = `<span class="px-2 py-0.5 rounded bg-blue-50 text-blue-900 text-[11px] font-semibold">Sedang Dilaksanakan</span>`;
+          actionsHtml = '<span class="px-2 py-0.5 rounded bg-blue-50 text-blue-900 text-[11px] font-semibold">Sedang Dilaksanakan</span>';
         }
-      } else if (p.status === 'AJUKAN') {
+      } else if (status === 'AJUKAN') {
         if (Auth.hasPermission('proker:approve')) {
           actionsHtml = `
-            <button type="button" onclick="App.setujuiPaguProker('${p.id}')" class="px-2.5 py-1.5 rounded bg-[#064E3B] text-white font-bold text-xs hover:bg-[#003527] shadow-sm">
-              Setujui Pagu RAB
+            <button type="button" ${isBusy ? 'disabled' : ''} onclick="App.setujuiPaguProker('${escapeHtml(p.id)}')" class="min-h-[44px] px-3 py-2 rounded bg-[#064E3B] text-white font-bold text-xs hover:bg-[#003527] shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+              ${isBusy ? 'Memproses...' : 'Setujui Pagu RAB'}
             </button>
           `;
         } else {
-          actionsHtml = `<span class="px-2 py-0.5 rounded bg-amber-50 text-amber-900 text-[11px] font-semibold">Menunggu Persetujuan Ketua</span>`;
+          actionsHtml = '<span class="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#78350F] text-[11px] font-semibold">Menunggu Persetujuan Ketua</span>';
         }
-      } else if (p.status === 'LPJ_SELESAI') {
-        actionsHtml = `<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 text-[11px] font-semibold">Tuntas &amp; Terarsip</span>`;
+      } else if (status === 'LPJ_SELESAI') {
+        actionsHtml = '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 text-[11px] font-semibold">Tuntas &amp; Terarsip</span>';
+      } else if (status === 'REJECTED') {
+        actionsHtml = '<span class="px-2 py-0.5 rounded bg-red-50 text-[#991B1B] text-[11px] font-semibold">Perlu Revisi RAB</span>';
       }
 
       rowsHtml += `
         <tr class="border-b border-slate-200 hover:bg-slate-50 transition-colors">
-          <td class="px-4 py-3 text-xs font-bold text-slate-900">${p.divisiNama}</td>
-          <td class="px-4 py-3 text-xs text-slate-900 font-medium max-w-xs truncate">${p.namaProgram}</td>
+          <td class="px-4 py-3 text-xs font-bold text-slate-900">${escapeHtml(p.divisiNama)}</td>
+          <td class="px-4 py-3 text-xs text-slate-900 font-medium max-w-xs truncate">${escapeHtml(p.namaProgram)}</td>
           <td class="tabular-nums px-4 py-3 text-right font-mono font-bold text-xs text-slate-900">Rp ${Number(p.rabNominal || 0).toLocaleString('id-ID')}</td>
           <td class="tabular-nums px-4 py-3 text-right font-mono font-bold text-xs text-emerald-900">Rp ${Number(p.realisasiDana || 0).toLocaleString('id-ID')}</td>
           <td class="px-4 py-3 text-center">${statusBadge}</td>
@@ -117,18 +453,24 @@ window.AppWorkspaces.proker = (() => {
       `;
     });
 
-    tbody.innerHTML = rowsHtml || '<tr><td colspan="6" class="p-4 text-center text-xs text-slate-600">Belum ada program kerja pada lingkup Anda.</td></tr>';
+    tbody.innerHTML = rowsHtml || `
+      <tr>
+        <td colspan="6" class="p-6 text-center text-xs text-slate-700">
+          Belum ada program kerja divisi pada lingkup wilayah ini. Ketua Divisi dapat mengusulkan program baru lewat tombol Usulkan Program Kerja di atas.
+        </td>
+      </tr>
+    `;
   }
 
   function ajukanPencairanProker(prokerId) {
+    bindDomEventsOnce();
     if (!Auth.hasPermission('dana:request')) {
       App.showToast('Akses ditolak: Hanya Ketua Divisi yang berwenang mengajukan pencairan dana.', 'error');
       return;
     }
 
     const user = Auth.getCurrentUser();
-    const db = State.getDb();
-    const proker = db.proker.find(p => p.id === prokerId);
+    const proker = getCachedProker().find(p => p.id === prokerId);
     if (!proker) return;
 
     if (user.role === 'ketua_divisi' && proker.divisiKode !== user.divisi) {
@@ -140,19 +482,30 @@ window.AppWorkspaces.proker = (() => {
       return;
     }
 
-    const sisaPagu = Math.max(0, (proker.rabNominal || 0) - (proker.realisasiDana || 0));
+    const sisaPagu = Math.max(0, (Number(proker.rabNominal) || 0) - (Number(proker.realisasiDana) || 0));
+    const defaultNominal = sisaPagu > 0 ? sisaPagu : (Number(proker.rabNominal) || 0);
+    const limit = getBufferLimit();
+
     document.getElementById('proker-action-id').value = proker.id;
     document.getElementById('proker-action-mode').value = 'cairkan';
     document.getElementById('proker-action-title').textContent = 'Ajukan Pencairan Dana Program Kerja';
     document.getElementById('proker-action-nama').textContent = proker.namaProgram;
-    document.getElementById('proker-action-info').textContent = `Pagu RAB: Rp ${proker.rabNominal.toLocaleString('id-ID')} | Sisa Pagu: Rp ${sisaPagu.toLocaleString('id-ID')}`;
-    document.getElementById('proker-action-wallet-wrap').classList.remove('hidden');
-    document.getElementById('proker-action-wallet').value = proker.kantongSyariah || 'INFAQ_DAKWAH';
+    document.getElementById('proker-action-info').textContent = `Pagu RAB: Rp ${Number(proker.rabNominal || 0).toLocaleString('id-ID')} | Sisa Pagu: Rp ${sisaPagu.toLocaleString('id-ID')}`;
+    document.getElementById('proker-action-wallet-wrap')?.classList.remove('hidden');
+    const walletEl = document.getElementById('proker-action-wallet');
+    if (walletEl) walletEl.value = normalizeKantong(proker.kantongSyariah || 'INFAQ_DAKWAH');
+
+    document.getElementById('proker-action-metode-wrap')?.classList.remove('hidden');
+    const metodeEl = document.getElementById('proker-action-metode');
+    if (metodeEl) metodeEl.value = defaultNominal > limit ? 'TRANSFER_BANK' : 'TUNAI';
+
+    document.getElementById('proker-action-lpj-file-wrap')?.classList.add('hidden');
     document.getElementById('proker-action-nominal-label').textContent = 'Nominal Permohonan Pencairan (Rp) *';
-    document.getElementById('proker-action-nominal').value = sisaPagu;
-    document.getElementById('proker-action-catatan-wrap').classList.remove('hidden');
+    document.getElementById('proker-action-nominal').value = defaultNominal;
+    document.getElementById('proker-action-catatan-wrap')?.classList.remove('hidden');
     document.getElementById('proker-action-catatan').value = '';
     document.getElementById('proker-action-submit-btn').textContent = 'Ajukan BKK ke Bendahara';
+    setInlineError('proker-action-error', '');
 
     if (arguments.length > 1 && arguments[1] && typeof arguments[1] === 'object') {
       const bnd = App.util.resolveOfficerSafe('bendahara', proker.tenantId || user.tenantId);
@@ -163,14 +516,14 @@ window.AppWorkspaces.proker = (() => {
   }
 
   function unggahLpjProker(prokerId) {
+    bindDomEventsOnce();
     if (!Auth.hasPermission('lpj:submit')) {
       App.showToast('Akses ditolak: Hanya Ketua Divisi yang berwenang mengunggah berkas LPJ.', 'error');
       return;
     }
 
     const user = Auth.getCurrentUser();
-    const db = State.getDb();
-    const proker = db.proker.find(p => p.id === prokerId);
+    const proker = getCachedProker().find(p => p.id === prokerId);
     if (!proker) return;
 
     if (user.role === 'ketua_divisi' && proker.divisiKode !== user.divisi) {
@@ -182,17 +535,29 @@ window.AppWorkspaces.proker = (() => {
       return;
     }
 
+    const rabNum = Number(proker.rabNominal) || 0;
+    const realNum = Number(proker.realisasiDana) || 0;
+    const defaultRealisasi = realNum > 0 ? realNum : rabNum;
+
     document.getElementById('proker-action-id').value = proker.id;
     document.getElementById('proker-action-mode').value = 'lpj';
     document.getElementById('proker-action-title').textContent = 'Unggah LPJ & Rekonsiliasi Sisa Kas';
     document.getElementById('proker-action-nama').textContent = proker.namaProgram;
-    document.getElementById('proker-action-info').textContent = `Pagu RAB: Rp ${proker.rabNominal.toLocaleString('id-ID')} | Realisasi Kas: Rp ${proker.realisasiDana.toLocaleString('id-ID')}`;
-    document.getElementById('proker-action-wallet-wrap').classList.add('hidden');
-    document.getElementById('proker-action-nominal-label').textContent = 'Sisa Kas Dikembalikan ke Bendahara (Rp, 0 jika habis) *';
-    document.getElementById('proker-action-nominal').value = 0;
-    document.getElementById('proker-action-catatan-wrap').classList.remove('hidden');
+    document.getElementById('proker-action-info').textContent = `Pagu RAB: Rp ${rabNum.toLocaleString('id-ID')} | Realisasi Kas Tercatat: Rp ${realNum.toLocaleString('id-ID')}`;
+    document.getElementById('proker-action-wallet-wrap')?.classList.add('hidden');
+    document.getElementById('proker-action-metode-wrap')?.classList.add('hidden');
+    document.getElementById('proker-action-lpj-file-wrap')?.classList.remove('hidden');
+    const lpjFileInput = document.getElementById('proker-action-lpj-file');
+    if (lpjFileInput) lpjFileInput.value = '';
+    pendingLpjUpload = null;
+    setLpjFileInfo('');
+
+    document.getElementById('proker-action-nominal-label').textContent = 'Total Realisasi Dana Terpakai (Rp) *';
+    document.getElementById('proker-action-nominal').value = defaultRealisasi;
+    document.getElementById('proker-action-catatan-wrap')?.classList.remove('hidden');
     document.getElementById('proker-action-catatan').value = '';
     document.getElementById('proker-action-submit-btn').textContent = 'Selesaikan LPJ & Rekonsiliasi';
+    setInlineError('proker-action-error', '');
 
     if (arguments.length > 1 && arguments[1] && typeof arguments[1] === 'object') {
       const bnd = App.util.resolveOfficerSafe('bendahara', proker.tenantId || user.tenantId);
@@ -202,186 +567,249 @@ window.AppWorkspaces.proker = (() => {
     document.getElementById('modal-proker-action')?.classList.remove('hidden');
   }
 
-  function submitProkerAction() {
+  async function submitProkerAction() {
+    if (isSubmittingAction) return;
     const prokerId = document.getElementById('proker-action-id')?.value;
     const mode = document.getElementById('proker-action-mode')?.value;
-    const nominal = parseInt(document.getElementById('proker-action-nominal')?.value || '0', 10) || 0;
+    const nominal = parseInt(document.getElementById('proker-action-nominal')?.value || '0', 10);
     const catatan = document.getElementById('proker-action-catatan')?.value?.trim() || '';
     const user = Auth.getCurrentUser();
-    const db = State.getDb();
-    const proker = db.proker.find(p => p.id === prokerId);
-    if (!proker) return;
+    const proker = getCachedProker().find(p => p.id === prokerId);
+    if (!proker || !user) return;
+
+    setInlineError('proker-action-error', '');
+    const submitBtn = document.getElementById('proker-action-submit-btn');
+    const origBtnText = submitBtn ? submitBtn.textContent : 'Kirim';
 
     if (mode === 'cairkan') {
-      const wallet = document.getElementById('proker-action-wallet')?.value || proker.kantongSyariah || 'INFAQ_DAKWAH';
-      if (nominal <= 0) {
-        App.showToast('Nominal pencairan harus lebih dari Rp 0.', 'error');
+      const wallet = normalizeKantong(document.getElementById('proker-action-wallet')?.value || proker.kantongSyariah || 'INFAQ_DAKWAH');
+      const metode = String(document.getElementById('proker-action-metode')?.value || (nominal > getBufferLimit() ? 'TRANSFER_BANK' : 'TUNAI')).toUpperCase().trim();
+      if (!nominal || nominal <= 0) {
+        const msg = 'Nominal pencairan harus lebih dari Rp 0.';
+        setInlineError('proker-action-error', msg);
+        App.showToast(msg, 'error');
         return;
       }
-      if (typeof State.validateShariaExpense === 'function') {
-        const check = State.validateShariaExpense(wallet, 'Pencairan Proker Divisi', proker.namaProgram);
-        if (check && check.valid === false) {
-          App.showToast(`Diblokir Sharia Guard: ${check.reason}`, 'error');
-          return;
+
+      isSubmittingAction = true;
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Mengirim ke Server...';
+      }
+
+      let res;
+      try {
+        res = await Repo.call('requestProkerDisbursement', {
+          program_id: proker.id,
+          nominal,
+          kantong_syariah: wallet,
+          kategori: `Pencairan Proker: ${proker.namaProgram}`,
+          keterangan: `Pencairan Proker ${proker.divisiNama}: ${proker.namaProgram} [${proker.id}]${catatan ? ' (' + catatan + ')' : ''}`,
+          metode
+        });
+      } finally {
+        isSubmittingAction = false;
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = origBtnText;
         }
       }
 
-      const newVoucher = 'DRAFT-KEU-PRK-' + (db.kas.transactions.length + 1);
-      const newTrx = {
-        id: 'TRX-' + Math.random().toString(36).substring(2, 7).toUpperCase(),
-        tenantId: proker.tenantId || user.tenantId,
-        prokerId: proker.id,
-        tanggal: App.util.formatTanggal(),
-        tipe: 'KELUAR',
-        kantongSyariah: wallet,
-        kategori: 'Pencairan Proker Divisi',
-        nominal: nominal,
-        noVoucher: newVoucher,
-        noKwitansi: 'PENDING',
-        keterangan: `Pencairan Proker ${proker.divisiNama}: ${proker.namaProgram}${catatan ? ' (' + catatan + ')' : ''}`,
-        pihakTerkait: proker.divisiNama,
-        metode: nominal > (CONFIG.CASH_BUFFER_LIMIT || 2000000) ? 'TRANSFER_BANK' : 'TUNAI',
-        statusApproval: 'DRAFT',
-        verifiedBendaharaBy: null,
-        approvedKetuaBy: null,
-        buktiUrl: '#'
-      };
+      if (!res || !res.ok) {
+        const errMsg = (res && res.error) ? res.error : 'Gagal mengajukan pencairan dana proker.';
+        setInlineError('proker-action-error', errMsg);
+        App.showToast(errMsg, 'error');
+        return;
+      }
 
-      db.kas.transactions.unshift(newTrx);
-      proker.kantongSyariah = wallet;
-      proker.status = 'PENCAIRAN_PROSES';
-      // Note: proker.realisasiDana ONLY increments when linked BKK is APPROVED in approveKasKetua()
-
-      State.saveDatabase();
-      State.logAudit('PENCAIRAN_PROKER', 'Proker', prokerId, { voucher: newVoucher, wallet, nominal, divisi: user.divisi });
-      App.util.syncApiSafe('requestProkerDisbursement', newTrx);
+      const mod = getProkerHelper();
+      const updatedProg = res.data && res.data.program && mod
+        ? mod.upsertProgramInCache(res.data.program)
+        : proker;
+      const serverTrx = res.data && res.data.transaction;
+      if (serverTrx && typeof window !== 'undefined' && window.KasModule && typeof window.KasModule.upsertTransactionInCache === 'function') {
+        window.KasModule.upsertTransactionInCache(serverTrx);
+      }
 
       App.closeModal('modal-proker-action');
-      App.showToast(`Draf BKK ${newVoucher} dibuat! Realisasi dana bertambah setelah Dual-Approval selesai.`);
       renderProkerWorkspace();
+      const voucher = (serverTrx && serverTrx.no_voucher) || 'DRAFT-BKK';
+      App.showToast((res.data && res.data.message) || `Draf BKK ${voucher} dikirim ke Bendahara!`);
 
-      const targetBendahara = App.util.resolveOfficerSafe('bendahara', proker.tenantId || user.tenantId);
+      const targetBendahara = App.util.resolveOfficerSafe('bendahara', (updatedProg && updatedProg.tenantId) || user.tenantId);
       const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
         `*PERMOHONAN PENCAIRAN KAS PROGRAM KERJA DIVISI*\n\n` +
         `Assalamu'alaikum Warahmatullahi Wabarakatuh,\n` +
         `Yth. ${targetBendahara.name} (${targetBendahara.roleLabel})\n\n` +
         `Permohonan pencairan kas program kerja baru telah diajukan:\n` +
-        `• *Nomor Voucher Draf:* ${newVoucher}\n` +
-        `• *Program Kerja:* ${proker.namaProgram}\n` +
-        `• *Kantong Syariah:* ${wallet}\n` +
-        `• *Nominal Permohonan:* Rp ${nominal.toLocaleString('id-ID')}\n` +
-        `• *Pemohon:* ${user.fullName}\n\n` +
+        `- *Nomor Voucher Draf:* ${voucher}\n` +
+        `- *Program Kerja:* ${proker.namaProgram}\n` +
+        `- *Kantong Syariah:* ${wallet}\n` +
+        `- *Nominal Permohonan:* Rp ${nominal.toLocaleString('id-ID')}\n` +
+        `- *Pemohon:* ${user.fullName}\n\n` +
         `Mohon verifikasi kas Tahap 1 melalui Portal Pengurus SIAP APII:\n` +
-        `https://apologetislamindonesia.or.id/portal/#kas\n\n` +
-        `_Pesan otomatis SIAP APII Enterprise v3.1_`;
+        `https://apologetislamindonesia.or.id/portal/#kas`;
 
       App.showWhatsAppRelayModal(targetBendahara.name, targetBendahara.roleLabel, targetBendahara.phone, msg);
       return;
     }
 
     // Mode LPJ
-    proker.status = 'LPJ_SELESAI';
-    proker.statusLpj = 'LPJ_SELESAI';
-    proker.sisaDanaDikembalikan = nominal;
-    if (catatan) proker.catatanLpj = catatan;
-
-    // Auto-create BKM refund entry when unspent funds > 0
-    if (nominal > 0) {
-      const targetWallet = proker.kantongSyariah || 'INFAQ_DAKWAH';
-      const refundVoucher = 'BKM-REF-' + (db.kas.transactions.length + 1).toString().padStart(3, '0');
-      const ketum = App.util.resolveOfficerSafe('ketua', proker.tenantId || user.tenantId);
-      const refundTrx = {
-        id: 'TRX-' + Math.random().toString(36).substring(2, 7).toUpperCase(),
-        tenantId: proker.tenantId || user.tenantId,
-        prokerId: proker.id,
-        tanggal: App.util.formatTanggal(),
-        tipe: 'MASUK',
-        kantongSyariah: targetWallet,
-        kategori: 'Pengembalian Sisa Kas Proker',
-        nominal: nominal,
-        noVoucher: refundVoucher,
-        noKwitansi: 'KWT-' + refundVoucher,
-        keterangan: `Pengembalian sisa dana LPJ Proker: ${proker.namaProgram}`,
-        pihakTerkait: proker.divisiNama,
-        metode: 'TRANSFER_BANK',
-        statusApproval: 'APPROVED',
-        verifiedBendaharaBy: user.fullName,
-        approvedKetuaBy: ketum.name,
-        buktiUrl: '#'
-      };
-      db.kas.transactions.unshift(refundTrx);
-      const balances = db.kas.balances[proker.tenantId || user.tenantId] || db.kas.balances['DPP_PUSAT'];
-      balances[targetWallet] = (balances[targetWallet] || 0) + nominal;
-      proker.realisasiDana = Math.max(0, (proker.realisasiDana || 0) - nominal);
+    const realisasiDana = isNaN(nominal) ? -1 : nominal;
+    if (realisasiDana < 0) {
+      const msg = 'Nominal realisasi dana harus bernilai Rp 0 atau lebih.';
+      setInlineError('proker-action-error', msg);
+      App.showToast(msg, 'error');
+      return;
     }
 
-    State.saveDatabase();
-    State.logAudit('SUBMIT_LPJ', 'Proker', prokerId, { status: 'LPJ_SELESAI', divisi: user.divisi, sisa: nominal });
-    App.util.syncApiSafe('submitDivisiLPJ', { id: prokerId, sisa: nominal, catatan });
+    isSubmittingAction = true;
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = pendingLpjUpload ? 'Mengunggah Berkas LPJ...' : 'Menyimpan LPJ...';
+    }
 
-    App.closeModal('modal-proker-action');
-    App.showToast(nominal > 0
-      ? `LPJ selesai & sisa Rp ${nominal.toLocaleString('id-ID')} otomatis dicatat sebagai BKM Pengembalian!`
-      : 'LPJ Program Kerja berhasil diselesaikan!'
-    );
-    renderProkerWorkspace();
+    let uploadedUrl = /^https?:\/\//i.test(catatan) ? catatan : '';
+    let uploadedFileId = '';
+    try {
+      if (pendingLpjUpload && pendingLpjUpload.base64) {
+        const upRes = await Repo.call('uploadDriveFile', {
+          wilayah_id: proker.tenantId || user.tenantId,
+          category: '04_LPJ_DIVISI',
+          file_name: pendingLpjUpload.fileName,
+          base64_data: pendingLpjUpload.base64,
+          mime_type: pendingLpjUpload.mimeType,
+          is_private: true
+        }, { timeoutMs: 30000 });
 
-    const targetBendahara = App.util.resolveOfficerSafe('bendahara', proker.tenantId || user.tenantId);
-    const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
-      `*LAPORAN PERTANGGUNGJAWABAN (LPJ) & REKONSILIASI KAS PROKER*\n\n` +
-      `Assalamu'alaikum Warahmatullahi Wabarakatuh,\n` +
-      `Yth. ${targetBendahara.name} (${targetBendahara.roleLabel})\n\n` +
-      `Divisi *${proker.divisiNama}* telah menyelesaikan LPJ program kerja:\n` +
-      `• *Nama Program:* ${proker.namaProgram}\n` +
-      `• *Pagu RAB:* Rp ${proker.rabNominal.toLocaleString('id-ID')}\n` +
-      `• *Realisasi Bersih:* Rp ${proker.realisasiDana.toLocaleString('id-ID')}\n` +
-      `• *Sisa Kas Dikembalikan:* Rp ${nominal.toLocaleString('id-ID')}\n` +
-      `• *Pelapor:* ${user.fullName}\n\n` +
-      `Tinjau pembukuan PSAK 409 di Portal Pengurus:\n` +
-      `https://apologetislamindonesia.or.id/portal/#kas\n\n` +
-      `_Pesan otomatis SIAP APII Enterprise v3.1_`;
+        if (!upRes || !upRes.ok) {
+          const upErr = (upRes && upRes.error) ? upRes.error : 'Gagal mengunggah berkas LPJ ke Drive Vault.';
+          setInlineError('proker-action-error', upErr);
+          App.showToast(upErr, 'error');
+          return;
+        }
+        const fMeta = (upRes.data && upRes.data.file) || {};
+        uploadedFileId = fMeta.file_id || '';
+        uploadedUrl = fMeta.url || uploadedFileId || '';
+      }
 
-    App.showWhatsAppRelayModal(targetBendahara.name, targetBendahara.roleLabel, targetBendahara.phone, msg);
+      if (submitBtn) submitBtn.textContent = 'Menyimpan Rekonsiliasi LPJ...';
+      const lpjRes = await Repo.call('submitDivisiLPJ', {
+        program_id: proker.id,
+        realisasi_dana: realisasiDana,
+        lpj_drive_url: uploadedUrl,
+        lpj_file_id: uploadedFileId,
+        file_id: uploadedFileId
+      });
+
+      if (!lpjRes || !lpjRes.ok) {
+        const lpjErr = (lpjRes && lpjRes.error) ? lpjRes.error : 'Gagal menyimpan LPJ program kerja.';
+        setInlineError('proker-action-error', lpjErr);
+        App.showToast(lpjErr, 'error');
+        return;
+      }
+
+      const mod = getProkerHelper();
+      const updatedProg = lpjRes.data && lpjRes.data.program && mod
+        ? mod.upsertProgramInCache(lpjRes.data.program)
+        : proker;
+      const refundTrx = lpjRes.data && lpjRes.data.refund_transaction;
+      if (refundTrx && typeof window !== 'undefined' && window.KasModule && typeof window.KasModule.upsertTransactionInCache === 'function') {
+        window.KasModule.upsertTransactionInCache(refundTrx);
+      }
+
+      const sisaAnggaran = Number(lpjRes.data && lpjRes.data.sisa_anggaran) || 0;
+      pendingLpjUpload = null;
+      App.closeModal('modal-proker-action');
+      renderProkerWorkspace();
+      App.showToast(
+        (lpjRes.data && lpjRes.data.message) || (sisaAnggaran > 0
+          ? `LPJ selesai & sisa Rp ${sisaAnggaran.toLocaleString('id-ID')} otomatis dicatat sebagai BKM Pengembalian!`
+          : 'LPJ Program Kerja berhasil diselesaikan!')
+      );
+
+      const targetBendahara = App.util.resolveOfficerSafe('bendahara', (updatedProg && updatedProg.tenantId) || user.tenantId);
+      const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
+        `*LAPORAN PERTANGGUNGJAWABAN (LPJ) & REKONSILIASI KAS PROKER*\n\n` +
+        `Assalamu'alaikum Warahmatullahi Wabarakatuh,\n` +
+        `Yth. ${targetBendahara.name} (${targetBendahara.roleLabel})\n\n` +
+        `Divisi *${proker.divisiNama}* telah menyelesaikan LPJ program kerja:\n` +
+        `- *Nama Program:* ${proker.namaProgram}\n` +
+        `- *Pagu RAB:* Rp ${Number(proker.rabNominal || 0).toLocaleString('id-ID')}\n` +
+        `- *Realisasi Bersih:* Rp ${realisasiDana.toLocaleString('id-ID')}\n` +
+        `- *Sisa Kas Dikembalikan:* Rp ${sisaAnggaran.toLocaleString('id-ID')}\n` +
+        `- *Pelapor:* ${user.fullName}\n\n` +
+        `Tinjau pembukuan PSAK 409 di Portal Pengurus:\n` +
+        `https://apologetislamindonesia.or.id/portal/#kas`;
+
+      App.showWhatsAppRelayModal(targetBendahara.name, targetBendahara.roleLabel, targetBendahara.phone, msg);
+    } finally {
+      isSubmittingAction = false;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = origBtnText;
+      }
+    }
   }
 
   function setujuiPaguProker(prokerId) {
     if (!Auth.hasPermission('proker:approve')) {
       App.showToast('Akses ditolak: Hanya Ketua yang berwenang menyetujui pagu anggaran RAB program kerja.', 'error');
-      return;
+      return Promise.resolve(null);
     }
+    if (!prokerId || busyProkerIds.has(prokerId)) return Promise.resolve(null);
 
     const user = Auth.getCurrentUser();
-    const db = State.getDb();
-    const proker = db.proker.find(p => p.id === prokerId);
-    if (!proker) return;
+    return (async () => {
+      busyProkerIds.add(prokerId);
+      renderProkerWorkspace();
 
-    proker.status = 'DISETUJUI';
-    proker.catatanKetua = 'Pagu RAB disetujui. Silakan koordinasikan pencairan berkala.';
-    State.saveDatabase();
-    State.logAudit('APPROVE_PROKER_PAGU', 'Proker', prokerId, { rab: proker.rabNominal });
-    App.util.syncApiSafe('approveDivisiProgram', { id: prokerId });
+      let res;
+      try {
+        res = await Repo.call('approveDivisiProgram', {
+          program_id: prokerId,
+          is_approved: true
+        });
+      } finally {
+        busyProkerIds.delete(prokerId);
+      }
 
-    App.showToast(`Pagu RAB ${proker.namaProgram} disetujui!`);
-    renderProkerWorkspace();
+      if (!res || !res.ok) {
+        const errMsg = (res && res.error) ? res.error : 'Gagal menyetujui pagu program kerja.';
+        showWorkspaceInlineError(errMsg);
+        App.showToast(errMsg, 'error');
+        renderProkerWorkspace();
+        return null;
+      }
 
-    const officer = App.util.resolveOfficerSafe('ketua_divisi', proker.tenantId || user.tenantId, proker.divisiKode);
-    const targetRole = `Ketua ${proker.divisiNama}`;
+      const mod = getProkerHelper();
+      const proker = res.data && res.data.program && mod
+        ? mod.upsertProgramInCache(res.data.program)
+        : getCachedProker().find(p => p.id === prokerId);
 
-    const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
-      `*PENGESAHAN PAGU ANGGARAN PROGRAM KERJA DIVISI*\n\n` +
-      `Assalamu'alaikum Warahmatullahi Wabarakatuh,\n` +
-      `Yth. ${officer.name} (${targetRole})\n\n` +
-      `Ketua telah menyetujui pagu anggaran usulan program kerja divisi Anda:\n` +
-      `• *Nama Program:* ${proker.namaProgram}\n` +
-      `• *Pagu RAB Disetujui:* Rp ${proker.rabNominal.toLocaleString('id-ID')}\n` +
-      `• *Kantong Alokasi:* ${proker.kantongSyariah || 'INFAQ_DAKWAH'}\n` +
-      `• *Disahkan Oleh:* ${user.fullName}\n` +
-      `• *Catatan:* ${proker.catatanKetua}\n\n` +
-      `Divisi Anda kini dapat mengajukan permohonan pencairan kas bertahap:\n` +
-      `https://apologetislamindonesia.or.id/portal/#proker\n\n` +
-      `_Pesan otomatis SIAP APII Enterprise v3.1_`;
+      renderProkerWorkspace();
+      App.showToast((res.data && res.data.message) || `Pagu RAB ${(proker && proker.namaProgram) || ''} disetujui!`);
 
-    App.showWhatsAppRelayModal(officer.name, targetRole, officer.phone, msg);
+      if (proker) {
+        const officer = App.util.resolveOfficerSafe('ketua_divisi', proker.tenantId || user.tenantId, proker.divisiKode);
+        const targetRole = `Ketua ${proker.divisiNama}`;
+        const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
+          `*PENGESAHAN PAGU ANGGARAN PROGRAM KERJA DIVISI*\n\n` +
+          `Assalamu'alaikum Warahmatullahi Wabarakatuh,\n` +
+          `Yth. ${officer.name} (${targetRole})\n\n` +
+          `Ketua telah menyetujui pagu anggaran usulan program kerja divisi Anda:\n` +
+          `- *Nama Program:* ${proker.namaProgram}\n` +
+          `- *Pagu RAB Disetujui:* Rp ${Number(proker.rabNominal || 0).toLocaleString('id-ID')}\n` +
+          `- *Kantong Alokasi:* ${proker.kantongSyariah || 'INFAQ_DAKWAH'}\n` +
+          `- *Disahkan Oleh:* ${user.fullName}\n` +
+          `- *Catatan:* ${proker.catatanKetua || '-'}\n\n` +
+          `Divisi Anda kini dapat mengajukan permohonan pencairan kas bertahap:\n` +
+          `https://apologetislamindonesia.or.id/portal/#proker`;
+
+        App.showWhatsAppRelayModal(officer.name, targetRole, officer.phone, msg);
+      }
+      return res;
+    })();
   }
 
   // Template Inspirasi Program Kerja Unggulan Berdasarkan 17 Inovasi APII (ART Pasal 16)
@@ -549,10 +977,9 @@ window.AppWorkspaces.proker = (() => {
     ]
   };
 
-  // Helper konversi angka rupiah ke terbilang bahasa Indonesia
   function angkaTerbilang(angka) {
     const bilangan = ['', 'Satu', 'Dua', 'Tiga', 'Empat', 'Lima', 'Enam', 'Tujuh', 'Delapan', 'Sembilan', 'Sepuluh', 'Sebelas'];
-    let n = Math.abs(parseInt(angka, 10));
+    const n = Math.abs(parseInt(angka, 10));
     if (isNaN(n) || n === 0) return 'Nol Rupiah';
 
     function terbilangHelper(num) {
@@ -568,27 +995,26 @@ window.AppWorkspaces.proker = (() => {
       return 'Lebih dari Satu Triliun';
     }
 
-    const res = terbilangHelper(n).replace(/\s+/g, ' ').trim();
-    return res + ' Rupiah';
+    return terbilangHelper(n).replace(/\s+/g, ' ').trim() + ' Rupiah';
   }
 
   function renderProkerChips(divCode) {
     const container = document.getElementById('proker-form-chips-container');
     if (!container) return;
 
-    const templates = PROKER_TEMPLATES_BY_DIVISI[divCode] || PROKER_TEMPLATES_BY_DIVISI['dakwah'] || [];
+    const templates = PROKER_TEMPLATES_BY_DIVISI[divCode] || PROKER_TEMPLATES_BY_DIVISI.dakwah || [];
     container.innerHTML = templates.map((t, idx) => {
       return `
-        <button type="button" onclick="App.applyProkerTemplate('${divCode}', ${idx})" class="px-2.5 py-1 rounded-lg bg-teal-100/70 hover:bg-teal-200 text-teal-950 text-[11px] font-semibold text-left transition-all border border-teal-300/60 flex items-center gap-1.5">
-          <span class="material-symbols-outlined text-[14px] text-teal-800">bookmark_add</span>
-          <span>${t.nama.length > 45 ? t.nama.substring(0, 42) + '...' : t.nama}</span>
+        <button type="button" onclick="App.applyProkerTemplate('${escapeHtml(divCode)}', ${idx})" class="min-h-[44px] px-3 py-2 rounded-lg bg-teal-100/70 hover:bg-teal-200 text-teal-950 text-[11px] font-semibold text-left transition-all border border-teal-300/60 flex items-center gap-1.5">
+          <span class="material-symbols-outlined text-[14px] text-teal-800" aria-hidden="true">bookmark_add</span>
+          <span>${escapeHtml(t.nama.length > 45 ? t.nama.substring(0, 42) + '...' : t.nama)}</span>
         </button>
       `;
     }).join('');
   }
 
   function applyProkerTemplate(divCode, index) {
-    const templates = PROKER_TEMPLATES_BY_DIVISI[divCode] || PROKER_TEMPLATES_BY_DIVISI['dakwah'] || [];
+    const templates = PROKER_TEMPLATES_BY_DIVISI[divCode] || PROKER_TEMPLATES_BY_DIVISI.dakwah || [];
     const t = templates[index];
     if (!t) return;
 
@@ -661,11 +1087,10 @@ window.AppWorkspaces.proker = (() => {
       if (lockedDiv) lockedDiv.classList.remove('hidden');
       if (lockedDivNama) lockedDivNama.textContent = divObj.name;
     } else {
-      // Superadmin / Ketua: Bisa memilih divisi tujuan
       if (selectDiv) {
         selectDiv.classList.remove('hidden');
         selectDiv.innerHTML = CONFIG.DIVISIONS.map(d =>
-          `<option value="${d.code}">${d.label}</option>`
+          `<option value="${escapeHtml(d.code)}">${escapeHtml(d.label)}</option>`
         ).join('');
         activeDivCode = selectDiv.value || 'dakwah';
       }
@@ -674,16 +1099,14 @@ window.AppWorkspaces.proker = (() => {
 
     if (elPengusul) {
       const tenantLabel = user.tenantId === 'DPP_PUSAT' ? 'DPP APII Pusat' : (user.tenantId || 'DPW');
-      elPengusul.value = `${user.fullName} (${user.role.toUpperCase()} • ${tenantLabel})`;
+      elPengusul.value = `${user.fullName} (${user.role.toUpperCase()} - ${tenantLabel})`;
     }
 
-    // Default target tanggal pelaksanaan 14 hari dari sekarang
     if (elTanggal) {
       const d = new Date(Date.now() + 14 * 86400000);
       elTanggal.value = App.util.formatTanggal(d);
     }
 
-    // Reset Form Fields
     const elNama = document.getElementById('proker-form-nama');
     const elLatar = document.getElementById('proker-form-latar-belakang');
     const elTarget = document.getElementById('proker-form-target');
@@ -693,6 +1116,7 @@ window.AppWorkspaces.proker = (() => {
     if (elLatar) elLatar.value = '';
     if (elTarget) elTarget.value = '';
     if (elDrive) elDrive.value = '';
+    setInlineError('proker-form-error', '');
 
     setProkerRabChip(15000000);
     renderProkerChips(activeDivCode);
@@ -708,106 +1132,128 @@ window.AppWorkspaces.proker = (() => {
   function submitTambahProkerModal() {
     if (!Auth.hasPermission('proker:compose')) {
       App.showToast('Akses ditolak: Hanya Ketua Divisi yang berwenang mengusulkan program kerja divisi.', 'error');
-      return;
+      return Promise.resolve(null);
     }
+    if (isSubmittingProposal) return Promise.resolve(null);
 
     const user = Auth.getCurrentUser();
     let activeDivCode = user.divisi || 'dakwah';
     if (user.role !== 'ketua_divisi') {
       const selectDiv = document.getElementById('proker-form-divisi-select');
-      if (selectDiv) activeDivCode = selectDiv.value;
+      if (selectDiv && selectDiv.value) activeDivCode = selectDiv.value;
     }
 
     const divDef = CONFIG.DIVISIONS.find(d => d.code === activeDivCode) || CONFIG.DIVISIONS[0];
-    const nama = document.getElementById('proker-form-nama')?.value?.trim();
-    const latar = document.getElementById('proker-form-latar-belakang')?.value?.trim();
-    const target = document.getElementById('proker-form-target')?.value?.trim();
+    const nama = document.getElementById('proker-form-nama')?.value?.trim() || '';
+    const latar = document.getElementById('proker-form-latar-belakang')?.value?.trim() || '';
+    const target = document.getElementById('proker-form-target')?.value?.trim() || '';
     const rabStr = document.getElementById('proker-form-rab')?.value?.trim() || '';
     const rab = parseInt(rabStr.replace(/\D/g, ''), 10) || 0;
-    const kantong = document.getElementById('proker-form-kantong')?.value || 'INFAQ_DAKWAH';
+    const kantong = normalizeKantong(document.getElementById('proker-form-kantong')?.value || 'INFAQ_DAKWAH');
     const tanggal = document.getElementById('proker-form-tanggal')?.value?.trim() || App.util.formatTanggal();
-    const driveUrl = document.getElementById('proker-form-drive-url')?.value?.trim() || '#';
+    const driveUrl = document.getElementById('proker-form-drive-url')?.value?.trim() || '';
+
+    setInlineError('proker-form-error', '');
 
     if (!nama) {
-      App.showToast('Harap isi nama program kerja.', 'error');
+      const msg = 'Harap isi nama program kerja.';
+      setInlineError('proker-form-error', msg);
+      App.showToast(msg, 'error');
       document.getElementById('proker-form-nama')?.focus();
-      return;
+      return Promise.resolve(null);
     }
-
     if (!latar) {
-      App.showToast('Harap jelaskan latar belakang & urgensi program.', 'error');
+      const msg = 'Harap jelaskan latar belakang dan urgensi program.';
+      setInlineError('proker-form-error', msg);
+      App.showToast(msg, 'error');
       document.getElementById('proker-form-latar-belakang')?.focus();
-      return;
+      return Promise.resolve(null);
     }
-
     if (!target) {
-      App.showToast('Harap tentukan target sasaran / KPI program.', 'error');
+      const msg = 'Harap tentukan target sasaran atau KPI program.';
+      setInlineError('proker-form-error', msg);
+      App.showToast(msg, 'error');
       document.getElementById('proker-form-target')?.focus();
-      return;
+      return Promise.resolve(null);
     }
-
     if (rab <= 0) {
-      App.showToast('Pagu anggaran RAB harus lebih dari Rp 0.', 'error');
+      const msg = 'Pagu anggaran RAB harus lebih dari Rp 0.';
+      setInlineError('proker-form-error', msg);
+      App.showToast(msg, 'error');
       document.getElementById('proker-form-rab')?.focus();
-      return;
+      return Promise.resolve(null);
     }
 
-    const db = State.getDb();
-    const newProker = {
-      id: 'PRK-' + Math.random().toString(36).substring(2, 7).toUpperCase(),
-      tenantId: user.tenantId,
-      divisiKode: divDef.code,
-      divisiNama: divDef.name,
-      namaProgram: nama,
-      latarBelakang: latar,
-      targetSasaran: target,
-      rabNominal: rab,
-      kantongSyariah: kantong,
-      realisasiDana: 0,
-      tglPelaksanaan: tanggal,
-      status: 'AJUKAN',
-      catatanKetua: 'Menunggu telaah dan otorisasi pagu oleh Ketua.',
-      lpjDriveUrl: driveUrl,
-      statusLpj: 'BELUM_MULAI',
-      createdBy: `${user.fullName} (${divDef.name})`,
-      createdAt: App.util.formatWaktu()
-    };
+    return (async () => {
+      const submitBtn = document.getElementById('btn-submit-tambah-proker');
+      const origHtml = submitBtn ? submitBtn.innerHTML : '';
+      isSubmittingProposal = true;
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Mengirim Proposal...';
+      }
 
-    db.proker.unshift(newProker);
-    State.saveDatabase();
-    State.logAudit('SUBMIT_PROKER', 'Proker', newProker.id, {
-      nama: nama,
-      rab: rab,
-      divisi: divDef.code,
-      kantong: kantong
-    });
+      let res;
+      try {
+        res = await Repo.call('saveDivisiProgram', {
+          wilayah_id: user.tenantId || 'DPP_PUSAT',
+          divisi_kode: divDef.code,
+          nama_program: nama,
+          latar_belakang: latar,
+          target_sasaran: target,
+          rab_nominal: rab,
+          tgl_pelaksanaan: tanggal,
+          kantong_syariah: kantong,
+          lpj_drive_url: driveUrl,
+          status: 'AJUKAN'
+        });
+      } finally {
+        isSubmittingProposal = false;
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = origHtml;
+        }
+      }
 
-    closeTambahProkerModal();
-    App.showToast(`Proposal program kerja ${divDef.name} berhasil diajukan!`);
-    renderProkerWorkspace();
+      if (!res || !res.ok) {
+        const errMsg = (res && res.error) ? res.error : 'Gagal menyimpan usulan program kerja.';
+        setInlineError('proker-form-error', errMsg);
+        App.showToast(errMsg, 'error');
+        return null;
+      }
 
-    // Trigger Smart WhatsApp Relay Modal ke Ketua
-    const targetPejabat = App.util.resolveOfficerSafe('ketua', user.tenantId);
+      const mod = getProkerHelper();
+      const newProker = res.data && res.data.program && mod
+        ? mod.upsertProgramInCache(res.data.program)
+        : null;
 
-    const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
-      `*NOTIFIKASI USULAN PROGRAM KERJA DIVISI BARU*\n\n` +
-      `Assalamu'alaikum Warahmatullahi Wabarakatuh,\n` +
-      `Yth. ${targetPejabat.name} (${targetPejabat.roleLabel || targetPejabat.role})\n\n` +
-      `Divisi *${divDef.name}* telah mengajukan proposal program kerja baru yang memerlukan otorisasi pagu anggaran Anda:\n` +
-      `• *Nama Program:* ${newProker.namaProgram}\n` +
-      `• *Usulan Pagu RAB:* Rp ${newProker.rabNominal.toLocaleString('id-ID')}\n` +
-      `• *Rekomendasi Kantong:* ${newProker.kantongSyariah}\n` +
-      `• *Target Sasaran:* ${newProker.targetSasaran}\n` +
-      `• *Target Pelaksanaan:* ${newProker.tglPelaksanaan}\n` +
-      `• *Pengusul:* ${newProker.createdBy}\n\n` +
-      `Mohon telaah dan berikan persetujuan pagu melalui Portal Pengurus SIAP APII:\n` +
-      `https://apologetislamindonesia.or.id/portal/#proker\n\n` +
-      `_Pesan otomatis SIAP APII Enterprise_`;
+      closeTambahProkerModal();
+      renderProkerWorkspace();
+      App.showToast((res.data && res.data.message) || `Proposal program kerja ${divDef.name} berhasil diajukan!`);
 
-    App.showWhatsAppRelayModal(targetPejabat.name, targetPejabat.roleLabel || targetPejabat.role, targetPejabat.phone, msg);
+      const targetPejabat = App.util.resolveOfficerSafe('ketua', user.tenantId);
+      const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
+        `*NOTIFIKASI USULAN PROGRAM KERJA DIVISI BARU*\n\n` +
+        `Assalamu'alaikum Warahmatullahi Wabarakatuh,\n` +
+        `Yth. ${targetPejabat.name} (${targetPejabat.roleLabel || targetPejabat.role})\n\n` +
+        `Divisi *${divDef.name}* telah mengajukan proposal program kerja baru yang memerlukan otorisasi pagu anggaran Anda:\n` +
+        `- *Nama Program:* ${(newProker && newProker.namaProgram) || nama}\n` +
+        `- *Usulan Pagu RAB:* Rp ${((newProker && newProker.rabNominal) || rab).toLocaleString('id-ID')}\n` +
+        `- *Rekomendasi Kantong:* ${(newProker && newProker.kantongSyariah) || kantong}\n` +
+        `- *Target Sasaran:* ${(newProker && newProker.targetSasaran) || target}\n` +
+        `- *Target Pelaksanaan:* ${(newProker && newProker.tglPelaksanaan) || tanggal}\n` +
+        `- *Pengusul:* ${user.fullName}\n\n` +
+        `Mohon telaah dan berikan persetujuan pagu melalui Portal Pengurus SIAP APII:\n` +
+        `https://apologetislamindonesia.or.id/portal/#proker`;
+
+      App.showWhatsAppRelayModal(targetPejabat.name, targetPejabat.roleLabel || targetPejabat.role, targetPejabat.phone, msg);
+      return res;
+    })();
   }
 
   return {
+    init,
+    resetTransientState,
     render: renderProkerWorkspace,
     ajukanPencairanProker,
     unggahLpjProker,

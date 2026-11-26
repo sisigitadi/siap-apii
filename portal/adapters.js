@@ -17,16 +17,20 @@ const Adapters = (() => {
 
   function isPlainObject(val) {
     if (!val || typeof val !== 'object') return false;
-    if (Array.isArray(val) || val instanceof Date) return false;
+    if (Array.isArray(val) || Object.prototype.toString.call(val) === '[object Date]') return false;
+    if (Object.prototype.toString.call(val) !== '[object Object]') return false;
     const proto = Object.getPrototypeOf(val);
-    return proto === Object.prototype || proto === null;
+    return proto === null || proto === Object.prototype || Object.getPrototypeOf(proto) === null;
   }
 
-  function mapKeys(input, keyMapper, normalizeDates = false) {
+  function mapKeys(input, keyMapper, normalizeDates = false, seen = null) {
     if (Array.isArray(input)) {
-      return input.map(item => mapKeys(item, keyMapper, normalizeDates));
+      const tracker = seen || new WeakSet();
+      if (tracker.has(input)) return [];
+      tracker.add(input);
+      return input.map(item => mapKeys(item, keyMapper, normalizeDates, tracker));
     }
-    if (input instanceof Date) {
+    if (input instanceof Date || Object.prototype.toString.call(input) === '[object Date]') {
       return normalizeDates ? normalizeDateDDMMYYYY(input) : input;
     }
     if (typeof input === 'string') {
@@ -35,10 +39,13 @@ const Adapters = (() => {
     if (!isPlainObject(input)) {
       return input;
     }
+    const tracker = seen || new WeakSet();
+    if (tracker.has(input)) return {};
+    tracker.add(input);
     const out = {};
     Object.keys(input).forEach((k) => {
       const mappedKey = keyMapper(k);
-      out[mappedKey] = mapKeys(input[k], keyMapper, normalizeDates);
+      out[mappedKey] = mapKeys(input[k], keyMapper, normalizeDates, tracker);
     });
     return out;
   }

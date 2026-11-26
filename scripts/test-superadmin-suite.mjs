@@ -34,7 +34,13 @@ const PORTAL_MODULE_FILES = [
   'portal/modules/surat.js',
   'portal/modules/disposisi.js',
   'portal/modules/kas.js',
-  'portal/modules/keanggotaan.js'
+  'portal/modules/proker.js',
+  'portal/modules/keanggotaan.js',
+  'portal/modules/advokasi.js',
+  'portal/modules/muallaf.js',
+  'portal/modules/maktabah.js',
+  'portal/modules/dashboard.js',
+  'portal/modules/sistem.js'
 ];
 const PORTAL_SPLIT_FILES = [
   'portal/app.js',

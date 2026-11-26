@@ -101,7 +101,7 @@ Sesuai instruksi pengguna dan persetujuan **"OKE TERAPKAN"**, modul Pengaturan S
 ---
 
 ## 5. Revisi v3.2.0: Fullstack Server-Authoritative (Portal <-> GAS)
-*Status: DISETUJUI, DALAM PENGERJAAN (26-11-2026)*
+*Status: SELESAI DITERAPKAN & TERVERIFIKASI (26-11-2026)*
 
 1. **Integrasi Fullstack Nyata (Server sebagai Sumber Kebenaran):**
    - Portal Pengurus (`/portal/`) dan Portal Publik (`/public/`) disambungkan penuh ke backend Google Apps Script (`apps-script/*.gs`) dan 28 tabel Google Sheets sebagai sumber kebenaran utama.
