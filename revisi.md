@@ -98,3 +98,28 @@ Sesuai instruksi pengguna dan persetujuan **"OKE TERAPKAN"**, modul Pengaturan S
    - **Standarisasi Touch Target 44×44px:** Seluruh tombol navigasi, select, link footer, form checkbox/radio, dan pin peta memenuhi standar ergonomi sentuh mobile/tablet.
    - **Reflow Responsif 3-State:** Grid ringkasan dashboard, hero CTA, dan topbar drawer bertransisi mulus dari layar ponsel terkecil hingga monitor ultrawide.
 
+---
+
+## 5. Revisi v3.2.0: Fullstack Server-Authoritative (Portal <-> GAS)
+*Status: DISETUJUI, DALAM PENGERJAAN (26-11-2026)*
+
+1. **Integrasi Fullstack Nyata (Server sebagai Sumber Kebenaran):**
+   - Portal Pengurus (`/portal/`) dan Portal Publik (`/public/`) disambungkan penuh ke backend Google Apps Script (`apps-script/*.gs`) dan 28 tabel Google Sheets sebagai sumber kebenaran utama.
+2. **Pemisahan Ketat Mode Demo vs Mode Server:**
+   - `RUNTIME_MODE='demo'` hanya aktif secara eksplisit pada host `siapii.sigitadi.id` atau parameter `?demo=1` (disimpan di `sessionStorage` tab aktif) dengan banner **MODE DEMO** yang jelas. Domain lain berjalan dalam mode `'server'` tanpa fallback diam-diam ke `localStorage`. Bila API tidak tersedia atau gagal jaringan, UI menampilkan status error beserta tombol coba ulang.
+3. **Sinkronisasi Server-Authoritative & Kepatuhan UU PDP:**
+   - Setiap aksi tulis menunggu respons GAS dengan indikator loading/disabled pada tombol. Penomoran resmi (surat, BKM, BKK, NIA, agenda) diterbitkan server via `LockService` dan dikembalikan penuh ke cache memori lokal. Snapshot basis data tidak pernah disimpan ke `localStorage` pada mode server (hanya token sesi yang disimpan).
+4. **Inisialisasi Akun Produksi yang Aman (`setup()` & `seedDevFixtures_()`):**
+   - `setup()` hanya membuat 1 akun Superadmin dengan kata sandi acak yang dicetak di log Apps Script dan wajib ganti sandi saat login pertama. Akun pengurus lain dibuat melalui IAM (`saveUser`) dengan sandi sementara yang juga wajib diganti. Akun fixture berpassword tetap (`Demo123`) hanya di-seed oleh `seedDevFixtures_()` pada dev-server atau test harness.
+5. **Unggahan Berkas Privat ke Google Drive Vault:**
+   - Foto KTP ber-watermark dikompresi di peramban ke WebP (<200KB), foto lain ke WebP (<500KB), dan PDF maksimal 5MB dengan validasi MIME allowlist melalui payload JSON base64. Berkas disimpan privat di Drive Vault dan diakses via aksi server terotentikasi yang memeriksa role serta tenant.
+6. **Cakupan Penuh 10 Workspace + Portal Publik Secara Bertahap:**
+   - Dikerjakan dalam 3 fase: Fase A (fondasi split, kontrak API, auth server, repo layer), Fase B (surat, disposisi, kas, keanggotaan, portal publik), dan Fase C (proker, advokasi, muallaf, maktabah, dashboard, sistem, serta pembaruan dokumentasi).
+7. **Verifikasi Lokal End-to-End & Panduan Deploy Manual:**
+   - Verifikasi otomatis dijalankan melalui GAS VM Bridge (`/api` di `dev-server.mjs`) dan rangkaian tes E2E penuh; deployment Web App Apps Script dilakukan manual oleh pemilik sistem mengikuti panduan di `README.md`.
+8. **Pemecahan Monolith `portal/app.js` per Workspace:**
+   - `portal/app.js` dipecah menjadi shell inti dan modul terpisah di `portal/workspaces/*.js` serta `portal/modules/*.js` tanpa bundler agar modular dan dapat dikerjakan paralel.
+9. **Dokumentasi Siklus Hidup Proyek:**
+   - Rencana Revisi v3.2.0 dicatat terlebih dahulu di `revisi.md` dan `docs/FULLSTACK_V3.2.md`, lalu pada akhir pengerjaan `README.md`, `prd.md` (Bagian D Log Pembaruan Resmi), dan versi `package.json` (`3.2.0`) diperbarui.
+
+
