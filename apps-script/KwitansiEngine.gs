@@ -1,9 +1,9 @@
 /**
- * SIAP APII v3.0.0 Enterprise - KwitansiEngine.gs
+ * SIAP APII v3.3.0 Enterprise - KwitansiEngine.gs
  * Generator Kwitansi Kas Dual-Slip (30% Bonggol : 70% Donatur) & Formula Terbilang Rupiah
  * 
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
- * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
+ * Hak Cipta: Yayasan Apologet Islam Indonesia (APII)
  */
 
 /**

@@ -20,6 +20,36 @@ const A4Lib = (() => {
       .replace(/'/g, '&#39;');
   }
 
+  function sanitizeAssetUrl(rawUrl, fallback = './logo_apii.png') {
+    const clean = String(rawUrl === undefined || rawUrl === null ? '' : rawUrl).trim();
+    if (!clean) return fallback;
+    if (/^\.{1,2}\/[A-Za-z0-9_.\-\/]+$/.test(clean) || /^\/[A-Za-z0-9_.\-\/]+$/.test(clean)) {
+      return clean;
+    }
+    if (/^https:\/\/[^\s"'<>]+$/i.test(clean) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/[^\s"'<>]+$/i.test(clean)) {
+      return clean;
+    }
+    if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(clean)) {
+      return clean.replace(/\s+/g, '');
+    }
+    return fallback;
+  }
+
+  function sanitizeHexColor(val, fallback = '#065f46') {
+    const clean = String(val || '').trim();
+    return /^#[0-9a-fA-F]{6}$/.test(clean) ? clean : fallback;
+  }
+
+  function sanitizeCssFontSize(val, fallback = '12pt') {
+    const clean = String(val || '').trim();
+    return /^\d{1,2}(?:\.\d+)?(?:pt|px)$/.test(clean) ? clean : fallback;
+  }
+
+  function sanitizeCssLineHeight(val, fallback = '1.25') {
+    const clean = String(val || '').trim();
+    return /^\d(?:\.\d+)?$/.test(clean) ? clean : fallback;
+  }
+
   function fmtTanggal(d) {
     if (typeof window !== 'undefined' && window.App && window.App.util && typeof window.App.util.formatTanggal === 'function') {
       return window.App.util.formatTanggal(d);
@@ -46,15 +76,29 @@ const A4Lib = (() => {
     return data;
   }
 
-  function renderWatermarkOverlay(elId, isApproved = false) {
+  function renderWatermarkOverlay(elId, isApproved = false, docStatus = 'DRAFT') {
     const container = document.getElementById(elId);
     if (!container) return;
     container.setAttribute('data-approved', isApproved ? 'true' : 'false');
-    const user = Auth.getCurrentUser();
-    if (!user) return;
+    if (!isApproved) {
+      const st = String(docStatus || 'DRAFT').toUpperCase();
+      const draftLabel = (st === 'REJECTED' || st === 'DRAFT_REVISI')
+        ? 'DRAF - PERLU REVISI'
+        : 'DRAF - MENUNGGU PENGESAHAN';
+      container.style.opacity = '0.12';
+      container.style.pointerEvents = 'none';
+      container.innerHTML = Array.from({ length: 4 }, () =>
+        `<div class="watermark-diagonal-line text-slate-700">${escapeHtml(draftLabel)} &bull; ${escapeHtml(draftLabel)}</div>`
+      ).join('');
+      return;
+    }
+    const user = (typeof Auth !== 'undefined' && typeof Auth.getCurrentUser === 'function') ? Auth.getCurrentUser() : null;
+    const actor = user ? `${user.fullName || 'PENGURUS'} - ${user.id || user.username || 'ID'}` : 'RESMI APII';
     const stamp = fmtWaktu(new Date());
-    const text = `${user.fullName || 'PENGURUS'} - ${user.id || user.username || 'ID'} - ${stamp} - RAHASIA APII`;
+    const text = `${actor} - ${stamp} - DISAHKAN APII`;
     const safeText = escapeHtml(text);
+    container.style.opacity = '';
+    container.style.pointerEvents = 'none';
     container.innerHTML = Array.from({ length: 6 }, () =>
       `<div class="watermark-diagonal-line">${safeText} &bull; ${safeText}</div>`
     ).join('');
@@ -77,13 +121,13 @@ const A4Lib = (() => {
     const fontClass = cfg.fontFamily === 'arial' ? 'font-arial' :
                       cfg.fontFamily === 'calibri' ? 'font-calibri' :
                       cfg.fontFamily === 'amiri' ? 'font-amiri' : 'font-times';
-    const fontSizeStyle = cfg.fontSize ? `font-size: ${escapeHtml(cfg.fontSize)};` : 'font-size: 12pt;';
-    const lineSpacingStyle = cfg.lineSpacing ? `line-height: ${escapeHtml(cfg.lineSpacing)};` : 'line-height: 1.25;';
+    const fontSizeStyle = `font-size: ${sanitizeCssFontSize(cfg.fontSize, '12pt')};`;
+    const lineSpacingStyle = `line-height: ${sanitizeCssLineHeight(cfg.lineSpacing, '1.25')};`;
 
     // Logo settings
-    const logoUrl = escapeHtml(cfg.logoUrl || './logo_apii.png');
-    const logoSecondaryUrl = escapeHtml(cfg.logoSecondaryUrl || './logo_apii.png');
-    const logoSize = Number(cfg.logoSize) || 76;
+    const logoUrl = escapeHtml(sanitizeAssetUrl(cfg.logoUrl, './logo_apii.png'));
+    const logoSecondaryUrl = escapeHtml(sanitizeAssetUrl(cfg.logoSecondaryUrl, './logo_apii.png'));
+    const logoSize = Math.min(120, Math.max(40, Number(cfg.logoSize) || 76));
     const logoLayout = cfg.logoLayout || 'left';
 
     // KOP texts
@@ -92,20 +136,20 @@ const A4Lib = (() => {
       ? 'DEWAN PENGURUS PUSAT'
       : `DEWAN PENGURUS WILAYAH (${String(wilayahMeta?.name || scope).toUpperCase()})`;
     const kopBaris2 = escapeHtml((hasTenantSpecific || scope === 'DPP_PUSAT') ? (cfg.kopBaris2 || defaultBaris2) : defaultBaris2);
-    const kopBaris3 = escapeHtml(cfg.kopBaris3 || 'SK KEMENKUMHAM RI NO. AHU-0014970.AH.01.04.TAHUN 2023');
+    const kopBaris3 = escapeHtml(cfg.kopBaris3 || 'DEWAN PIMPINAN PUSAT (NASIONAL)');
     const kopAlamat = escapeHtml((hasTenantSpecific || scope === 'DPP_PUSAT') ? (cfg.kopAlamat || 'Gedung Pusat Dakwah APII, Jl. Kramat Raya No. 45, Senen, Jakarta Pusat 10450') : (wilayahMeta?.address || cfg.kopAlamat || 'Sekretariat DPW APII'));
     const kopTelepon = escapeHtml(cfg.kopTelepon || wilayahMeta?.phone || '+62 813-5857-5678');
-    const kopEmail = escapeHtml(cfg.kopEmail || 'sekretariat@apologetislamindonesia.or.id');
+    const kopEmail = escapeHtml(cfg.kopEmail || 'sekretariat@apologetislamindonesia.org');
     const kopWebsite = cfg.kopWebsite ? ` | Web: ${escapeHtml(cfg.kopWebsite)}` : '';
 
     // KOP Divider
     let dividerHtml = '';
     switch (cfg.kopDivider) {
       case 'single_emerald':
-        dividerHtml = '<div class="border-b-[3px] border-emerald-800 pb-1 mb-4"></div>';
+        dividerHtml = '<div class="border-b-[3px] border-[#1B1712] pb-1 mb-4"></div>';
         break;
       case 'classic_gold':
-        dividerHtml = '<div class="border-b-2 border-amber-600 pb-1 mb-0.5"></div><div class="h-1 bg-amber-700 mb-4"></div>';
+        dividerHtml = '<div class="border-b-2 border-[#C49A6C] pb-1 mb-0.5"></div><div class="h-1 bg-[#9A3412] mb-4"></div>';
         break;
       case 'thick_simple':
         dividerHtml = '<div class="border-b-4 border-black pb-1 mb-4"></div>';
@@ -126,7 +170,7 @@ const A4Lib = (() => {
           </div>
           <div class="a4-kop-text w-full">
             <h3 id="a4-kop-title" class="a4-kop-title-dept font-extrabold text-base tracking-wide uppercase leading-tight">${kopBaris2}</h3>
-            <h2 class="a4-kop-title-org font-extrabold text-xl tracking-tight text-emerald-950 uppercase leading-tight">${kopBaris1}</h2>
+            <h2 class="a4-kop-title-org font-extrabold text-xl tracking-tight text-[#1B1712] uppercase leading-tight">${kopBaris1}</h2>
             <p class="text-[10px] font-bold mt-0.5">${kopBaris3}</p>
             <p id="a4-kop-address" class="text-[9px] text-gray-700 leading-tight mt-1">${kopAlamat}</p>
             <p id="a4-kop-contact" class="text-[9px] text-gray-700 leading-tight">Telp/WA: ${kopTelepon} | Email: ${kopEmail}${kopWebsite}</p>
@@ -136,17 +180,17 @@ const A4Lib = (() => {
     } else if (logoLayout === 'dual') {
       headerKopHtml = `
         <div class="a4-kop-row a4-kop-dual flex items-center gap-4 pb-2">
-          <div class="a4-kop-logo a4-kop-logo-left bg-white p-1 rounded-lg shrink-0">
+          <div class="a4-kop-logo a4-kop-logo-left bg-white p-1 shrink-0">
             <img src="${logoUrl}" alt="Logo Kiri" style="width: ${logoSize}px; height: ${logoSize}px;" class="object-contain"/>
           </div>
           <div class="a4-kop-text flex-1 text-center">
             <h3 id="a4-kop-title" class="a4-kop-title-dept font-extrabold text-base tracking-wide uppercase leading-tight">${kopBaris2}</h3>
-            <h2 class="a4-kop-title-org font-extrabold text-xl tracking-tight text-emerald-950 uppercase leading-tight">${kopBaris1}</h2>
+            <h2 class="a4-kop-title-org font-extrabold text-xl tracking-tight text-[#1B1712] uppercase leading-tight">${kopBaris1}</h2>
             <p class="text-[10px] font-bold mt-0.5">${kopBaris3}</p>
             <p id="a4-kop-address" class="text-[9px] text-gray-700 leading-tight mt-1">${kopAlamat}</p>
             <p id="a4-kop-contact" class="text-[9px] text-gray-700 leading-tight">Telp/WA: ${kopTelepon} | Email: ${kopEmail}${kopWebsite}</p>
           </div>
-          <div class="a4-kop-logo a4-kop-logo-right bg-white p-1 rounded-lg shrink-0">
+          <div class="a4-kop-logo a4-kop-logo-right bg-white p-1 shrink-0">
             <img src="${logoSecondaryUrl}" alt="Logo Kanan" style="width: ${logoSize}px; height: ${logoSize}px;" class="object-contain"/>
           </div>
         </div>
@@ -156,12 +200,12 @@ const A4Lib = (() => {
         <div class="a4-kop-row flex items-center gap-4 pb-2">
           <div class="a4-kop-text flex-1 text-center">
             <h3 id="a4-kop-title" class="a4-kop-title-dept font-extrabold text-base tracking-wide uppercase leading-tight">${kopBaris2}</h3>
-            <h2 class="a4-kop-title-org font-extrabold text-xl tracking-tight text-emerald-950 uppercase leading-tight">${kopBaris1}</h2>
+            <h2 class="a4-kop-title-org font-extrabold text-xl tracking-tight text-[#1B1712] uppercase leading-tight">${kopBaris1}</h2>
             <p class="text-[10px] font-bold mt-0.5">${kopBaris3}</p>
             <p id="a4-kop-address" class="text-[9px] text-gray-700 leading-tight mt-1">${kopAlamat}</p>
             <p id="a4-kop-contact" class="text-[9px] text-gray-700 leading-tight">Telp/WA: ${kopTelepon} | Email: ${kopEmail}${kopWebsite}</p>
           </div>
-          <div class="a4-kop-logo bg-white p-1 rounded-lg shrink-0">
+          <div class="a4-kop-logo bg-white p-1 shrink-0">
             <img src="${logoUrl}" alt="Logo APII" style="width: ${logoSize}px; height: ${logoSize}px;" class="object-contain"/>
           </div>
         </div>
@@ -184,7 +228,7 @@ const A4Lib = (() => {
     }
 
     // Tanggal & Tempat
-    const kotaSurat = cfg.kotaSurat || wilayahMeta?.city || 'Jakarta';
+    const kotaSurat = cfg.kotaSurat || wilayahMeta?.city || 'Jakarta Pusat';
     const rawMasehi = data?.tanggalMasehi || data?.tanggal || '';
     const tglMasehi = escapeHtml(
       rawMasehi
@@ -200,13 +244,10 @@ const A4Lib = (() => {
     // Data fields
     const defaultNomor = isDemoMode() ? '001/SM-DPP-APII/XI/2026' : 'DRAFT / DITERBITKAN SERVER SAAT DISAHKAN';
     const nomorSurat = escapeHtml(data?.nomorSurat || data?.nomor_surat || defaultNomor);
-    const lampiran = escapeHtml(data?.lampiran || '-');
-    const perihal = escapeHtml(data?.perihal || 'Naskah Surat Dinas Resmi');
-    const tujuan = escapeHtml(data?.tujuan || 'Yth. Seluruh Jajaran Pengurus APII');
-    const rawIsi = String(
-      data?.isiSurat || data?.isi || data?.konten ||
-      'Dengan memohon rahmat dan ridho Allah Subhanahu wa Ta\'ala, bersama surat ini kami sampaikan arahan serta instruksi dinas demi tertib administrasi dakwah berkeadaban.'
-    );
+    const lampiran = escapeHtml(String(data?.lampiran || '').trim() || '-');
+    const perihal = escapeHtml(String(data?.perihal || '').trim() || '[Perihal belum diisi]');
+    const tujuan = escapeHtml(String(data?.tujuan || '').trim() || '[Tujuan belum diisi]');
+    const rawIsi = String(data?.isiSurat || data?.isi || data?.konten || '').trim() || '[Isi naskah surat belum diisi]';
     const isiFormatted = escapeHtml(rawIsi).replace(/\n/g, '<br/>');
 
     const rawHash = String(data?.hashSha256 || data?.hash_sha256 || '').trim();
@@ -229,7 +270,7 @@ const A4Lib = (() => {
 
     // Tanda Tangan & Stempel
     const isDual = cfg.modelTtd !== 'single';
-    const ketuaNama = escapeHtml(cfg.ketuaNama || cfg.ketuaUmum || 'Ust. H. Ahmad Fauzi, Lc., M.A.');
+    const ketuaNama = escapeHtml(cfg.ketuaNama || cfg.ketuaUmum || 'Ustadz Dio Pratama');
     const ketuaJabatan = escapeHtml(cfg.ketuaJabatan || (scope === 'DPP_PUSAT' ? 'Ketua Umum DPP' : 'Ketua DPW'));
     const ketuaNia = escapeHtml(cfg.ketuaNia || 'APII-PUSAT-2026-00001');
 
@@ -237,64 +278,87 @@ const A4Lib = (() => {
     const sekJabatan = escapeHtml(cfg.sekretarisJabatan || (scope === 'DPP_PUSAT' ? 'Sekretaris Umum DPP' : 'Sekretaris DPW'));
     const sekNia = escapeHtml(cfg.sekretarisNia || 'APII-PUSAT-2026-00002');
 
-    // Visual TTD Ketua (Upload File Gambar vs Spesimen Digital)
-    const isApprovedDoc = data?.status === 'APPROVED';
+    // Visual TTD Ketua (Hanya aktif jika status === 'APPROVED')
+    const docStatus = String(data?.status || 'DRAFT').toUpperCase();
+    const isApprovedDoc = docStatus === 'APPROVED';
     const curUser = (typeof Auth !== 'undefined' && typeof Auth.getCurrentUser === 'function' ? Auth.getCurrentUser() : null) || {};
-    const wmText = escapeHtml(`${curUser.fullName || 'PENGURUS'} - ${curUser.id || curUser.username || 'ID'} - ${fmtWaktu()} - RAHASIA APII`);
+    const draftWmText = escapeHtml(
+      (docStatus === 'REJECTED' || docStatus === 'DRAFT_REVISI')
+        ? 'DRAF - PERLU REVISI'
+        : 'DRAF - MENUNGGU PENGESAHAN'
+    );
+    const approvedWmText = escapeHtml(`${curUser.fullName || 'PENGURUS'} - ${curUser.id || curUser.username || 'ID'} - ${fmtWaktu()} - DISAHKAN APII`);
+    const wmText = isApprovedDoc ? approvedWmText : draftWmText;
+    const wmStyle = isApprovedDoc ? 'pointer-events: none;' : 'opacity: 0.12; pointer-events: none;';
     const watermarkHtml = `
-      <div class="watermark-diagonal-overlay" data-approved="${isApprovedDoc ? 'true' : 'false'}" aria-hidden="true">
-        ${Array.from({ length: 6 }, () => `<div class="watermark-diagonal-line">${wmText} &bull; ${wmText}</div>`).join('')}
+      <div class="watermark-diagonal-overlay select-none" data-approved="${isApprovedDoc ? 'true' : 'false'}" style="${wmStyle}" aria-hidden="true">
+        ${Array.from({ length: isApprovedDoc ? 6 : 4 }, () => `<div class="watermark-diagonal-line">${wmText} &bull; ${wmText}</div>`).join('')}
       </div>
     `;
 
-    let ttdKetuaVisual = '';
-    if (cfg.ketuaTtdMode === 'upload' && cfg.ketuaTtdUrl) {
-      const h = Number(cfg.ketuaTtdSize) || 64;
-      ttdKetuaVisual = `<img src="${escapeHtml(cfg.ketuaTtdUrl)}" alt="TTD Ketua" style="height: ${h}px; max-width: 170px;" class="a4-ttd-img object-contain mx-auto mix-blend-multiply select-none" />`;
-    } else if (cfg.spesimenTtdType === 'qr_tte') {
-      ttdKetuaVisual = `
+    const renderTteQr = (payload, label) => {
+      if (typeof window !== 'undefined' && window.QrLib && typeof window.QrLib.toSvg === 'function') {
+        return `
+          <div class="flex flex-col items-center gap-0.5">
+            ${window.QrLib.toSvg(payload, { size: 44, fg: '#1B1712', bg: '#FFFFFF', quietZone: 1, ariaLabel: label })}
+            <span class="text-[8px] font-mono text-[#1B1712] font-bold">${escapeHtml(label)}</span>
+          </div>`;
+      }
+      return `
         <div class="flex flex-col items-center">
-          <span class="material-symbols-outlined text-[32px] text-emerald-800">qr_code_2</span>
-          <span class="text-[8px] font-mono text-emerald-900 font-bold">TTE KETUA RESMI</span>
+          <span class="material-symbols-outlined text-[32px] text-[#1B1712]">qr_code_2</span>
+          <span class="text-[8px] font-mono text-[#1B1712] font-bold">${escapeHtml(label)}</span>
         </div>`;
+    };
+
+    let ttdKetuaVisual = '';
+    if (!isApprovedDoc) {
+      ttdKetuaVisual = '<span class="px-2.5 py-1 border border-dashed border-[#A67C52] text-[10px] text-[#4A3F32] font-semibold italic">Menunggu Pengesahan Ketua</span>';
+    } else if (cfg.ketuaTtdMode === 'upload' && cfg.ketuaTtdUrl) {
+      const h = Math.min(100, Math.max(32, Number(cfg.ketuaTtdSize) || 64));
+      const safeKetuaTtd = sanitizeAssetUrl(cfg.ketuaTtdUrl, '');
+      ttdKetuaVisual = safeKetuaTtd
+        ? `<img src="${escapeHtml(safeKetuaTtd)}" alt="TTD Ketua" style="height: ${h}px; max-width: 170px;" class="a4-ttd-img object-contain mx-auto mix-blend-multiply select-none" />`
+        : '<span class="text-[10px] text-[#1B1712] font-bold italic">[Tanda Tangan Elektronik]</span>';
+    } else if (cfg.spesimenTtdType === 'qr_tte') {
+      ttdKetuaVisual = renderTteQr(`TTE-KETUA|${data.nomorSurat || 'DRAFT'}|${scope}`, 'TTE KETUA RESMI');
     } else if (cfg.spesimenTtdType === 'kombinasi') {
       ttdKetuaVisual = `
         <div class="flex items-center justify-center gap-1">
-          <span class="text-[10px] text-emerald-800 font-bold italic font-serif">${escapeHtml((cfg.ketuaNama || cfg.ketuaUmum || 'Ketua').split(',')[0])}</span>
-          <span class="material-symbols-outlined text-[18px] text-emerald-700">verified_user</span>
+          <span class="text-[10px] text-[#1B1712] font-bold italic font-serif">${escapeHtml((cfg.ketuaNama || cfg.ketuaUmum || 'Ustadz Dio Pratama').split(',')[0])}</span>
+          <span class="material-symbols-outlined text-[18px] text-[#9A3412]">verified_user</span>
         </div>`;
     } else {
-      ttdKetuaVisual = '<span class="text-[10px] text-emerald-800 font-bold italic">[Tanda Tangan Elektronik]</span>';
+      ttdKetuaVisual = '<span class="text-[10px] text-[#1B1712] font-bold italic">[Tanda Tangan Elektronik]</span>';
     }
 
     // Visual TTD Sekretaris
     let ttdSekVisual = '';
     if (cfg.sekretarisTtdMode === 'upload' && cfg.sekretarisTtdUrl) {
-      const h = Number(cfg.sekretarisTtdSize) || 64;
-      ttdSekVisual = `<img src="${escapeHtml(cfg.sekretarisTtdUrl)}" alt="TTD Sekretaris" style="height: ${h}px; max-width: 170px;" class="a4-ttd-img object-contain mx-auto mix-blend-multiply select-none" />`;
+      const h = Math.min(100, Math.max(32, Number(cfg.sekretarisTtdSize) || 64));
+      const safeSekTtd = sanitizeAssetUrl(cfg.sekretarisTtdUrl, '');
+      ttdSekVisual = safeSekTtd
+        ? `<img src="${escapeHtml(safeSekTtd)}" alt="TTD Sekretaris" style="height: ${h}px; max-width: 170px;" class="a4-ttd-img object-contain mx-auto mix-blend-multiply select-none" />`
+        : '<span class="text-[10px] text-[#1B1712] font-bold italic">[Paraf Digital]</span>';
     } else if (cfg.spesimenTtdType === 'qr_tte') {
-      ttdSekVisual = `
-        <div class="flex flex-col items-center">
-          <span class="material-symbols-outlined text-[32px] text-emerald-800">qr_code_2</span>
-          <span class="text-[8px] font-mono text-emerald-900 font-bold">TTE SEKRETARIS</span>
-        </div>`;
+      ttdSekVisual = renderTteQr(`TTE-SEKJEN|${data.nomorSurat || 'DRAFT'}|${scope}`, 'TTE SEKRETARIS');
     } else if (cfg.spesimenTtdType === 'kombinasi') {
       ttdSekVisual = `
         <div class="flex items-center justify-center gap-1">
-          <span class="text-[10px] text-emerald-800 font-bold italic font-serif">${escapeHtml((cfg.sekretarisNama || cfg.sekretarisJenderal || 'Sekretaris').split(',')[0])}</span>
-          <span class="material-symbols-outlined text-[18px] text-emerald-700">verified</span>
+          <span class="text-[10px] text-[#1B1712] font-bold italic font-serif">${escapeHtml((cfg.sekretarisNama || cfg.sekretarisJenderal || 'Sekretaris').split(',')[0])}</span>
+          <span class="material-symbols-outlined text-[18px] text-[#9A3412]">verified</span>
         </div>`;
     } else {
-      ttdSekVisual = '<span class="text-[10px] text-emerald-800 font-bold italic">[Paraf Digital]</span>';
+      ttdSekVisual = '<span class="text-[10px] text-[#1B1712] font-bold italic">[Paraf Digital]</span>';
     }
 
-    // Stempel Digital Basah
+    // Stempel Digital Basah (Hanya dirender saat APPROVED, diposisikan rapi di kiri blok TTD agar tidak menimpa nama Ketua / isi surat)
     let stempelHtml = '';
-    if (cfg.stempelAktif !== false) {
-      const stempelColor = escapeHtml(cfg.stempelWarna || '#065f46');
-      const rotasi = cfg.stempelRotasi !== undefined ? Number(cfg.stempelRotasi) : -12;
-      const size = Number(cfg.stempelSize) || 112;
-      const opacity = (cfg.stempelOpacity !== undefined ? Number(cfg.stempelOpacity) : 85) / 100;
+    if (isApprovedDoc && cfg.stempelAktif !== false) {
+      const stempelColor = sanitizeHexColor(cfg.stempelWarna, '#9A3412');
+      const rotasi = Math.min(45, Math.max(-45, cfg.stempelRotasi !== undefined ? (Number(cfg.stempelRotasi) || 0) : -12));
+      const size = Math.min(92, Math.max(72, Number(cfg.stempelSize) || 92));
+      const opacity = Math.min(1, Math.max(0.1, (cfg.stempelOpacity !== undefined ? (Number(cfg.stempelOpacity) || 85) : 85) / 100));
       const teksLuar = escapeHtml(cfg.stempelTeksLuar || 'YAYASAN APOLOGET ISLAM INDONESIA');
       const teksDalam = escapeHtml(cfg.stempelTeksDalam || (scope === 'DPP_PUSAT' ? 'DEWAN PENGURUS PUSAT' : 'DEWAN PENGURUS WILAYAH'));
 
@@ -302,27 +366,30 @@ const A4Lib = (() => {
       if (cfg.stempelPosisi === 'center') {
         posStyle = `left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(${rotasi}deg);`;
       } else if (cfg.stempelPosisi === 'beside') {
-        posStyle = `left: -70px; top: 0px; transform: rotate(${rotasi}deg);`;
+        posStyle = `left: -20px; top: 50%; transform: translateY(-50%) rotate(${rotasi}deg);`;
+      } else if (cfg.stempelPosisi === 'custom') {
+        const offX = cfg.stempelOffsetX !== undefined ? Number(cfg.stempelOffsetX) : 4;
+        const safeLeft = Math.max(-20, Math.min(offX, 48));
+        posStyle = `left: ${safeLeft}px; top: 50%; transform: translateY(-50%) rotate(${rotasi}deg);`;
       } else {
-        const offX = cfg.stempelOffsetX !== undefined ? Number(cfg.stempelOffsetX) : -24;
-        const offY = cfg.stempelOffsetY !== undefined ? Number(cfg.stempelOffsetY) : 8;
-        posStyle = `left: ${offX}px; top: ${offY}px; transform: rotate(${rotasi}deg);`;
+        posStyle = `left: 4px; top: 50%; transform: translateY(-50%) rotate(${rotasi}deg);`;
       }
 
-      if (cfg.stempelMode === 'upload' && cfg.stempelUrl) {
+      const safeStempelUrl = cfg.stempelMode === 'upload' && cfg.stempelUrl ? sanitizeAssetUrl(cfg.stempelUrl, '') : '';
+      if (safeStempelUrl) {
         stempelHtml = `
-          <div class="a4-stempel-wrap absolute pointer-events-none mix-blend-multiply flex items-center justify-center select-none" style="--stamp-rot: ${rotasi}deg; width: ${size}px; height: ${size}px; opacity: ${opacity}; ${posStyle}">
-            <img src="${escapeHtml(cfg.stempelUrl)}" alt="Stempel Basah Ormas" class="w-full h-full object-contain pointer-events-none" />
+          <div class="a4-stempel-wrap absolute pointer-events-none mix-blend-multiply flex items-center justify-center select-none z-0" style="--stamp-rot: ${rotasi}deg; width: ${size}px; height: ${size}px; opacity: ${opacity}; ${posStyle}">
+            <img src="${escapeHtml(safeStempelUrl)}" alt="Stempel Basah Ormas" class="w-full h-full object-contain pointer-events-none" />
           </div>
         `;
       } else {
         stempelHtml = `
-          <div class="a4-stempel-wrap absolute pointer-events-none mix-blend-multiply flex items-center justify-center select-none" style="--stamp-rot: ${rotasi}deg; width: ${size}px; height: ${size}px; opacity: ${opacity}; ${posStyle}">
-            <div class="a4-stempel-circle w-full h-full rounded-full border-4 border-dashed flex flex-col items-center justify-center p-2 text-center font-extrabold text-[9px] leading-tight" style="border-color: ${stempelColor}; color: ${stempelColor};">
-              <span class="text-[8px] tracking-wider uppercase">${teksLuar}</span>
-              <div class="a4-stempel-line w-16 h-[1px] my-1" style="background-color: ${stempelColor};"></div>
-              <span class="text-[9px] font-black uppercase">${teksDalam}</span>
-              <span class="text-[7px] mt-0.5 font-bold tracking-widest">★ DISAHKAN ★</span>
+          <div class="a4-stempel-wrap absolute pointer-events-none mix-blend-multiply flex items-center justify-center select-none z-0" style="--stamp-rot: ${rotasi}deg; width: ${size}px; height: ${size}px; opacity: ${opacity}; ${posStyle}">
+            <div class="a4-stempel-circle w-full h-full rounded-full border-4 border-dashed flex flex-col items-center justify-center p-1.5 text-center font-extrabold text-[8px] leading-tight" style="border-color: ${stempelColor}; color: ${stempelColor};">
+              <span class="text-[7px] tracking-wider uppercase">${teksLuar}</span>
+              <div class="a4-stempel-line w-12 h-[1px] my-1" style="background-color: ${stempelColor};"></div>
+              <span class="text-[8px] font-black uppercase">${teksDalam}</span>
+              <span class="text-[7px] mt-0.5 font-bold tracking-widest">DISAHKAN</span>
             </div>
           </div>
         `;
@@ -335,21 +402,23 @@ const A4Lib = (() => {
         <div class="a4-sign-grid grid grid-cols-2 gap-4 text-xs mt-10 relative">
           <div class="a4-sign-card text-center">
             <p>${sekJabatan},</p>
-            <div class="a4-sign-box h-20 flex items-center justify-center">
+            <div class="a4-sign-box h-24 flex items-center justify-center my-1">
               ${ttdSekVisual}
             </div>
-            <p class="font-bold underline">${sekNama}</p>
-            <p class="text-[10px] text-gray-600">NIA: ${sekNia}</p>
+            <p class="font-bold underline relative z-10">${sekNama}</p>
+            <p class="text-[10px] text-gray-600 relative z-10">NIA: ${sekNia}</p>
           </div>
 
           <div class="a4-sign-card text-center relative">
             <p>${ketuaJabatan},</p>
-            ${stempelHtml}
-            <div class="a4-sign-box h-20 flex items-center justify-center">
-              ${ttdKetuaVisual}
+            <div class="a4-sign-box a4-sign-box-wrap relative h-24 flex items-center justify-center my-1">
+              ${stempelHtml}
+              <div class="relative z-10 flex items-center justify-center">
+                ${ttdKetuaVisual}
+              </div>
             </div>
-            <p class="font-bold underline">${ketuaNama}</p>
-            <p class="text-[10px] text-gray-600">NIA: ${ketuaNia}</p>
+            <p class="font-bold underline relative z-10">${ketuaNama}</p>
+            <p class="text-[10px] text-gray-600 relative z-10">NIA: ${ketuaNia}</p>
           </div>
         </div>
       `;
@@ -358,12 +427,14 @@ const A4Lib = (() => {
         <div class="a4-sign-single flex justify-end text-xs mt-10 relative">
           <div class="a4-sign-card w-64 text-center relative">
             <p>${ketuaJabatan},</p>
-            ${stempelHtml}
-            <div class="a4-sign-box h-20 flex items-center justify-center">
-              ${ttdKetuaVisual}
+            <div class="a4-sign-box a4-sign-box-wrap relative h-24 flex items-center justify-center my-1">
+              ${stempelHtml}
+              <div class="relative z-10 flex items-center justify-center">
+                ${ttdKetuaVisual}
+              </div>
             </div>
-            <p class="font-bold underline">${ketuaNama}</p>
-            <p class="text-[10px] text-gray-600">NIA: ${ketuaNia}</p>
+            <p class="font-bold underline relative z-10">${ketuaNama}</p>
+            <p class="text-[10px] text-gray-600 relative z-10">NIA: ${ketuaNia}</p>
           </div>
         </div>
       `;
@@ -421,7 +492,7 @@ const A4Lib = (() => {
 
         <!-- Security Hash Footer -->
         <div class="a4-footer-hash mt-10 pt-3 border-t border-gray-300 flex items-center justify-between text-[9px] text-gray-500 gap-2 flex-wrap">
-          <span>Keaslian naskah dapat dicek di: <strong>siap.apologetislamindonesia.or.id/verifikasi</strong></span>
+          <span>Dokumen resmi tercatat dalam arsip digital Yayasan APII.</span>
           <span id="a4-preview-hash" class="font-mono">${hash}</span>
         </div>
         </div>
@@ -438,10 +509,10 @@ const A4Lib = (() => {
     const selectJenis = document.getElementById('composer-jenis');
     const composerNomorDisplay = document.getElementById('composer-nomor-display');
 
-    const perihal = inputPerihal?.value || 'Surat Mandat Delegasi Dialog Teologi';
-    const tujuan = inputTujuan?.value || 'Ust. Dani Ramadhan, M.Ag.';
-    const lampiran = inputLampiran?.value || '1 Berkas TOR';
-    const isi = inputIsi?.value || 'Memberikan mandat penuh kepada nama tertera di atas untuk mewakili Dewan Pengurus Pusat Yayasan Apologet Islam Indonesia dalam forum Dialog Teologi dan Kristologi Komparatif Nasional 2026 di Jakarta Islamic Centre.';
+    const perihal = inputPerihal?.value?.trim() || '[Perihal belum diisi]';
+    const tujuan = inputTujuan?.value?.trim() || '[Tujuan belum diisi]';
+    const lampiran = inputLampiran?.value?.trim() || '-';
+    const isi = inputIsi?.value?.trim() || '[Isi naskah surat belum diisi]';
     const kop = selectKop?.value || 'DPP';
     const jenis = selectJenis?.value || 'SM';
 
@@ -553,12 +624,14 @@ const A4Lib = (() => {
     [inputPerihal, inputTujuan, inputLampiran, inputIsi].forEach((el) => {
       if (el && !el._hasA4Listener) {
         el.addEventListener('input', syncPreview);
+        el.addEventListener('change', syncPreview);
         el._hasA4Listener = true;
       }
     });
     [selectKop, selectJenis].forEach((el) => {
       if (el && !el._hasA4Listener) {
         el.addEventListener('change', syncPreview);
+        el.addEventListener('input', syncPreview);
         el._hasA4Listener = true;
       }
     });

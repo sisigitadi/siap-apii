@@ -38,9 +38,24 @@ const AdvokasiModule = (() => {
     return String(val).trim();
   }
 
+  function extractSuratTugasNo(status, catatanLbh, fallbackCode) {
+    const note = String(catatanLbh || '');
+    const m = note.match(/No\.?\s*([0-9]+(?:\/[A-Za-z0-9-]+)*)/i);
+    if (m && m[1]) return `No. ${m[1]}`;
+    if (status === 'TERBIT_SURAT_TUGAS') {
+      const suffix = String(fallbackCode || '001').split('-').pop() || '001';
+      return `No. ${suffix}/ST-LBH-APII`;
+    }
+    return '';
+  }
+
   function fromServerAdvokasi(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const tenantId = raw.wilayah_id || raw.wilayahId || raw.tenantId || 'DPP_PUSAT';
+    const status = raw.status || 'MENUNGGU_DISPOSISI_LBH';
+    const catatanLbh = raw.catatan_lbh || raw.catatanLbh || '';
+    const suratTugasNo = String(raw.surat_tugas_no || raw.suratTugasNo || '').trim() ||
+      extractSuratTugasNo(status, catatanLbh, raw.tiket_no || raw.tiketNo || raw.id);
     return {
       id: raw.id || '',
       tenantId,
@@ -52,14 +67,19 @@ const AdvokasiModule = (() => {
       kronologi: raw.kronologi || '',
       urgensi: raw.urgensi || 'BIASA',
       buktiUrl: raw.bukti_url || raw.buktiUrl || '',
-      status: raw.status || 'MENUNGGU_DISPOSISI_LBH',
-      catatanLbh: raw.catatan_lbh || raw.catatanLbh || '',
+      status,
+      suratTugasNo,
+      catatanLbh,
       updatedAt: normalizeDateTime(raw.updated_at || raw.updatedAt || '')
     };
   }
 
   function toServerAdvokasi(rec) {
     if (!rec || typeof rec !== 'object') return null;
+    const status = rec.status || 'MENUNGGU_DISPOSISI_LBH';
+    const catatanLbh = rec.catatanLbh || '';
+    const suratTugasNo = String(rec.suratTugasNo || rec.surat_tugas_no || '').trim() ||
+      extractSuratTugasNo(status, catatanLbh, rec.tiketNo || rec.id);
     return {
       id: rec.id || '',
       wilayah_id: rec.tenantId || rec.wilayahId || 'DPP_PUSAT',
@@ -70,8 +90,9 @@ const AdvokasiModule = (() => {
       kronologi: rec.kronologi || '',
       urgensi: rec.urgensi || 'BIASA',
       bukti_url: rec.buktiUrl || '',
-      status: rec.status || 'MENUNGGU_DISPOSISI_LBH',
-      catatan_lbh: rec.catatanLbh || '',
+      status,
+      surat_tugas_no: suratTugasNo,
+      catatan_lbh: catatanLbh,
       updated_at: normalizeDateTime(rec.updatedAt || '')
     };
   }
@@ -170,7 +191,9 @@ const AdvokasiModule = (() => {
   function getAdvokasiList() {
     if (isDemoMode() && typeof State !== 'undefined' && typeof State.getDb === 'function') {
       const db = State.getDb();
-      if (db && Array.isArray(db.advokasi)) return db.advokasi.slice();
+      if (db && Array.isArray(db.advokasi)) {
+        return db.advokasi.map(item => fromServerAdvokasi(item)).filter(Boolean);
+      }
     }
     return cache.advokasi.slice();
   }
@@ -312,15 +335,32 @@ const AdvokasiModule = (() => {
         const tGuard = validateDemoTenant(session, adv.tenantId);
         if (!tGuard.ok) return tGuard;
 
-        adv.status = payload.status || 'TERBIT_SURAT_TUGAS';
-        adv.catatanLbh = payload.catatan_lbh || 'Surat Tugas Pendampingan Advokat resmi diterbitkan dengan kuasa penuh membela da\'i.';
+        const targetStatus = payload.status || 'TERBIT_SURAT_TUGAS';
+        const existingSuratNo = String(adv.suratTugasNo || '').trim() ||
+          extractSuratTugasNo(adv.status, adv.catatanLbh, adv.tiketNo || adv.id);
+        if (targetStatus === 'TERBIT_SURAT_TUGAS' && (adv.status === 'TERBIT_SURAT_TUGAS' || existingSuratNo)) {
+          return {
+            ok: false,
+            code: 'CONFLICT',
+            error: `Surat Tugas Advokat sudah terbit (${existingSuratNo || 'TERBIT_SURAT_TUGAS'}) dan tidak dapat diterbitkan ganda.`
+          };
+        }
+
+        adv.status = targetStatus;
+        if (targetStatus === 'TERBIT_SURAT_TUGAS' || targetStatus === 'PENDAMPINGAN_BERJALAN') {
+          const seq = String((db.advokasi || []).length + 12).padStart(3, '0');
+          const yr = new Date().getFullYear();
+          adv.suratTugasNo = existingSuratNo || `No. ${seq}/ST-LBH-APII/${yr}`;
+        }
+        adv.catatanLbh = payload.catatan_lbh ||
+          `Surat Tugas Pendampingan Advokat (${adv.suratTugasNo || 'LBH APII'}) resmi diterbitkan dengan kuasa penuh membela da'i.`;
         adv.updatedAt = (typeof State !== 'undefined' && typeof State.formatWaktu === 'function')
           ? State.formatWaktu(new Date())
           : normalizeDateTime(new Date());
 
         ctx.saveDb();
         if (typeof State !== 'undefined' && typeof State.logAudit === 'function') {
-          State.logAudit('TERBIT_SURAT_TUGAS_LBH', 'Advokasi', adv.id, { tiket: adv.tiketNo, dai: adv.namaDai });
+          State.logAudit('TERBIT_SURAT_TUGAS_LBH', 'Advokasi', adv.id, { tiket: adv.tiketNo, dai: adv.namaDai, surat_tugas_no: adv.suratTugasNo || '' });
         }
         return {
           ok: true,

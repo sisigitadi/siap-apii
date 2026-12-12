@@ -569,7 +569,7 @@ const SuratModule = (() => {
       const isiSk = `SURAT KEPUTUSAN DEWAN PENGURUS PUSAT APII\n` +
         `TENTANG: ${judul}\n\n` +
         `MENIMBANG:\n${menimbang}\n\n` +
-        `MENGINGAT:\n1. Anggaran Dasar & Anggaran Rumah Tangga (AD/ART) Yayasan APII 16 Bab.\n2. Keputusan Kemenkumham RI No. AHU-0014970.AH.01.04.Tahun 2023.\n\n` +
+        `MENGINGAT:\n1. Anggaran Dasar dan Anggaran Rumah Tangga (AD/ART) Yayasan APII.\n\n` +
         `MEMUTUSKAN:\n${memutuskan}\n\n` +
         `Ditetapkan di: Jakarta\nPada Tanggal: ${tglMasehi} M / ${tglHijriah}`;
 
@@ -624,8 +624,50 @@ const SuratModule = (() => {
   }
 
   function getPreviewNomorSurat(kode, tenantId) {
+    const targetTenant = tenantId || 'DPP_PUSAT';
+    const tenantCode = (targetTenant === 'DPP_PUSAT' || !targetTenant)
+      ? 'DPP-APII'
+      : String(targetTenant).replace(/_/g, '-');
+    let tipeCode = String(kode || 'SM').toUpperCase().trim();
+    if (tipeCode === 'SURAT_MANDAT') tipeCode = 'SM';
+    else if (tipeCode === 'SK_KEPENGURUSAN') tipeCode = 'SK';
+    else if (tipeCode === 'SURAT_UNDANGAN') tipeCode = 'UND';
+    else if (tipeCode === 'SURAT_EDARAN') tipeCode = 'SE';
+    else if (tipeCode === 'SURAT_TUGAS') tipeCode = 'ST';
+    else if (tipeCode === 'SURAT_REKOMENDASI') tipeCode = 'SR';
+
+    const db = (typeof State !== 'undefined' && typeof State.getDb === 'function') ? State.getDb() : null;
+    const suratList = (db && Array.isArray(db.surat)) ? db.surat : [];
+    const now = new Date();
+    const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+    const romanMonth = roman[now.getMonth()] || 'XI';
+    let latestYear = now.getFullYear();
+    let maxSeq = 0;
+
+    suratList.forEach((s) => {
+      const rawNum = String((s && (s.nomorSurat || s.nomor_surat)) || '').trim();
+      if (!rawNum || rawNum.toUpperCase().startsWith('DRAFT')) return;
+      const parts = rawNum.split('/');
+      if (parts.length < 4) return;
+      const middlePart = parts[1] || '';
+      const sameTenant = (s.tenantId && s.tenantId === targetTenant) || middlePart.endsWith(tenantCode);
+      if (!sameTenant) return;
+      const seq = parseInt(parts[0], 10);
+      if (!isNaN(seq) && seq > maxSeq) {
+        maxSeq = seq;
+        const parsedYear = parseInt(parts[3], 10);
+        if (!isNaN(parsedYear) && parsedYear >= 2020) {
+          latestYear = parsedYear;
+        }
+      }
+    });
+
+    if (maxSeq > 0) {
+      const padSeq = String(maxSeq + 1).padStart(3, '0');
+      return `${padSeq}/${tipeCode}-${tenantCode}/${romanMonth}/${latestYear}`;
+    }
     if (isDemoMode() && typeof State !== 'undefined' && typeof State.generateNextNomorSurat === 'function') {
-      return State.generateNextNomorSurat(kode || 'SM', tenantId || 'DPP_PUSAT');
+      return State.generateNextNomorSurat(tipeCode, targetTenant);
     }
     return 'DRAFT / DITERBITKAN SERVER SAAT DISAHKAN';
   }

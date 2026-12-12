@@ -1,9 +1,9 @@
 /**
- * SIAP APII v3.2.0 Enterprise - ShariaGuard.gs
+ * SIAP APII v3.3.0 Enterprise - ShariaGuard.gs
  * Benteng Fiqih Kas & Validasi 4 Kantong Syariah (Zakat, Infaq Dakwah, Wakaf, Amil)
  *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
- * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
+ * Hak Cipta: Yayasan Apologet Islam Indonesia (APII)
  */
 
 var KANTONG_SYARIAH = {
@@ -13,21 +13,40 @@ var KANTONG_SYARIAH = {
   AMIL_OPERASIONAL: 'AMIL_OPERASIONAL'
 };
 
+function matchesWordBoundaryKeyword_(text, keyword) {
+  var escaped = String(keyword || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp('(^|[^a-z0-9])' + escaped + '([^a-z0-9]|$)', 'i').test(String(text || ''));
+}
+
 function validateShariaDisbursement(kantongSyariah, kategoriPengeluaran, keperluanText) {
   var kantong = (kantongSyariah || '').toUpperCase();
   var teks = ((kategoriPengeluaran || '') + ' ' + (keperluanText || '')).toLowerCase();
+  var kataKunciTerlarang = [
+    'makan', 'makanan', 'minum', 'minuman', 'snack', 'bensin', 'bbm', 'pulsa',
+    'honor', 'gaji', 'menggaji', 'listrik', 'atk', 'alat tulis kantor',
+    'konsumsi', 'konsumtif', 'air mineral', 'internet', 'sewa server',
+    'operasional kantor', 'operasional', 'rapat', 'aset umum'
+  ];
 
   if (kantong === KANTONG_SYARIAH.ZAKAT) {
     var kataKunciAshnaf = ['muallaf', 'mualaf', 'fakir', 'miskin', 'santunan', 'bantuan dai', 'fi sabilillah', 'fisabilillah', 'ibnu sabil', 'gharimin', 'riqab', 'ashnaf', 'asnaf'];
     var lolosAshnaf = false;
     for (var i = 0; i < kataKunciAshnaf.length; i++) {
-      if (teks.indexOf(kataKunciAshnaf[i]) !== -1) {
+      if (matchesWordBoundaryKeyword_(teks, kataKunciAshnaf[i])) {
         lolosAshnaf = true;
         break;
       }
     }
 
-    if (!lolosAshnaf) {
+    var terlarangZakat = false;
+    for (var z = 0; z < kataKunciTerlarang.length; z++) {
+      if (matchesWordBoundaryKeyword_(teks, kataKunciTerlarang[z])) {
+        terlarangZakat = true;
+        break;
+      }
+    }
+
+    if (!lolosAshnaf || terlarangZakat) {
       return {
         valid: false,
         code: 'SHARIA_GUARD',
@@ -37,9 +56,8 @@ function validateShariaDisbursement(kantongSyariah, kategoriPengeluaran, keperlu
   }
 
   if (kantong === KANTONG_SYARIAH.WAKAF) {
-    var kataKunciBukanWakaf = ['makan', 'snack', 'bensin', 'pulsa', 'honor', 'gaji', 'listrik', 'atk', 'konsumsi', 'air', 'internet', 'sewa server', 'operasional rutin'];
-    for (var j = 0; j < kataKunciBukanWakaf.length; j++) {
-      if (teks.indexOf(kataKunciBukanWakaf[j]) !== -1) {
+    for (var j = 0; j < kataKunciTerlarang.length; j++) {
+      if (matchesWordBoundaryKeyword_(teks, kataKunciTerlarang[j])) {
         return {
           valid: false,
           code: 'SHARIA_GUARD',

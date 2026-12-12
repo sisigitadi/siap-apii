@@ -1,10 +1,9 @@
 # KERANGKA ACUAN KERJA (KAK) / TERMS OF REFERENCE (TOR)
-## PENGEMBANGAN SISTEM INFORMASI & ADMINISTRASI TERPADU (SIAP APII)
+## PENGEMBANGAN SISTEM INFORMASI ADMINISTRASI PENGURUS APOLOGET ISLAM INDONESIA (SIAP APII)
 
 **Pemberi Tugas:**  
 Yayasan Apologet Islam Indonesia (APII)  
-*SK Kemenkumham RI: Nomor AHU-0014970.AH.01.04.Tahun 2023*  
-Wilayah Kerja: Dewan Pimpinan Pusat (DPP) & Dewan Pimpinan Wilayah (DPW) Jabodetabek
+Wilayah Kerja: Dewan Pimpinan Pusat (DPP) dan Dewan Pimpinan Wilayah (DPW) Jabodetabek
 
 **Pelaksana Pekerjaan:**  
 Sigit Adi Irianto (Freelance Software Engineer)  
@@ -15,14 +14,14 @@ Website: [sigitadi.id](https://sigitadi.id) | WhatsApp: [https://wa.me/628135857
 ### 1. Latar Belakang
 Yayasan Apologet Islam Indonesia (APII) adalah lembaga yang bergerak di bidang sosial, kemasyarakatan, dan keagamaan dakwah Islamiah. Dalam rangka mewujudkan tata kelola organisasi yang akuntabel, transparan, dan modern, APII membutuhkan transformasi digital menyeluruh untuk mengintegrasikan proses persuratan resmi, pembukuan keuangan kas *dual-approval*, pelaporan program kerja 7 divisi, penerbitan Kartu Tanda Anggota (KTA) digital, serta publikasi warta maklumat kepada umat.
 
-Sebelumnya, operasional administrasi berjalan secara parsial melalui aplikasi pesan instan WhatsApp dan spreadsheet terpisah. Hal ini berpotensi menimbulkan kendala seperti nomor surat ganda, pencatatan kas tanpa verifikasi bertingkat, kesulitan verifikasi keaslian dokumen di mata publik, serta risiko kebocoran data pribadi pendaftar (KTP/NIK). Oleh karena itu, diperlukan pengembangan Sistem Informasi & Administrasi Terpadu (SIAP APII) berbasis arsitektur awan nir-server (*serverless cloud architecture*) yang efisien, handal, dan berbiaya operasional terukur.
+Sebelumnya, operasional administrasi berjalan secara parsial melalui aplikasi pesan instan WhatsApp dan spreadsheet terpisah. Hal ini berpotensi menimbulkan kendala seperti nomor surat ganda, pencatatan kas tanpa verifikasi bertingkat, kesulitan verifikasi keaslian dokumen di mata publik, serta risiko kebocoran data pribadi pendaftar (KTP/NIK). Oleh karena itu, diperlukan pengembangan Sistem Informasi Administrasi Pengurus Apologet Islam Indonesia (SIAP APII) berbasis arsitektur awan nir-server (*serverless cloud architecture*) yang efisien, handal, dan berbiaya operasional terukur.
 
 ---
 
 ### 2. Maksud dan Tujuan
 
 #### 2.1 Maksud
-Menyediakan instrumen operasional digital terpadu dwimoda berupa Portal Pengurus (*Private Single Page Application*) dan Portal Publik Adaptif (*Landing Page* & Registrasi Anggota).
+Menyediakan instrumen operasional digital terpadu dwimoda berupa Ruang Kerja Pengurus (*Private Single Page Application*) dan Layanan Publik Adaptif (*Landing Page* berkelanjutan dan Registrasi Anggota).
 
 #### 2.2 Tujuan Spesifik
 1. Menstandarkan tata naskah dinas dan penomoran otomatis surat resmi yayasan dan divisi.
@@ -35,7 +34,7 @@ Menyediakan instrumen operasional digital terpadu dwimoda berupa Portal Pengurus
 
 ### 3. Ruang Lingkup Pekerjaan (Scope of Work)
 
-#### 3.1 Portal Pengurus (Private SPA - 9 Modul Utama)
+#### 3.1 Ruang Kerja Pengurus (Private SPA - 10 Modul Utama)
 1. **Modul Dashboard & Audit Log:** Ringkasan statistik persuratan, kas, program kerja, dan rekam jejak aktivitas (*tamper-evident audit trail*).
 2. **Modul Persuratan:** Penyusun naskah surat dinas *live preview* ukuran A4, penomoran otomatis dinamis, stempel digital, barcode verifikasi, dan ekspor PDF resmi.
 3. **Modul Keuangan Kas:** Pencatatan arus kas masuk/keluar, *dual-approval* verifikasi (Bendahara dan Ketua), cetak kwitansi, dan rekonsiliasi kas.
@@ -46,7 +45,7 @@ Menyediakan instrumen operasional digital terpadu dwimoda berupa Portal Pengurus
 8. **Modul Vault Arsip Digital:** Penyimpanan dokumen resmi, bukti transfer, dan berkas identitas terenkripsi di Google Drive.
 9. **Modul Pengaturan & Master Data:** Manajemen pengguna (8-Role RBAC), hak akses, konfigurasi wilayah tenant (DPP / DPW), dan parameter instansi.
 
-#### 3.2 Portal Publik Adaptif
+#### 3.2 Layanan Publik Adaptif
 - Tampilan antarmuka responsif bagi masyarakat umum.
 - Portal verifikasi keaslian surat dan status keanggotaan KTA melalui pemindaian QR Code.
 - Formulir pendaftaran anggota baru secara mandiri dengan proteksi *client-side watermarking* KTP sebelum berkas diunggah.
@@ -64,13 +63,13 @@ Sebelum sistem dioperasikan secara penuh, yayasan menyediakan alokasi biaya peng
 
 Rincian elaborasi komponen infrastruktur awal meliputi:
 
-#### 4.1 Nama Domain Resmi Organisasi (`apologetislamindonesia.org`)
+#### 4.1 Nama Domain Resmi Organisasi (TLD `.org`)
 1. **Identitas & Marwah Organisasi Internasional:**  
-   Penggunaan domain internasional tingkat atas (TLD) berakhiran **`*.org`** (yaitu **`apologetislamindonesia.org`**) menegaskan posisi yayasan sebagai organisasi nirlaba dakwah ilmiah dan riset yang berwibawa, kredibel, dan diakui secara global.
+   Penggunaan domain internasional tingkat atas (TLD) berakhiran **`.org`** menegaskan posisi yayasan sebagai organisasi nirlaba dakwah ilmiah dan riset yang berwibawa, kredibel, dan diakui secara global.
 2. **Arsitektur Multi-Tenant Wildcard DNS:**  
    Sistem DNS dikonfigurasi secara hierarkis dan terpusat dengan dukungan Wildcard DNS, sehingga mampu memetakan subdomain dinamis tanpa biaya pendaftaran domain berulang:
-   - **Tingkat Pusat (DPP):** `https://apologetislamindonesia.org` (Portal Publik) dan `https://apologetislamindonesia.org/portal` (Portal Pengurus).
-   - **Tingkat Wilayah Perdana (DPW Jabodetabek):** `https://jabodetabek.apologetislamindonesia.org`.
+   - **Tingkat Pusat (DPP):** Layanan Publik pusat dan aplikasi internal pimpinan DPP.
+   - **Tingkat Wilayah Perdana (DPW Jabodetabek):** Subdomain wilayah DPW Jabodetabek yang terisolasi per tenant.
    - **Kesiapan 38 Provinsi se-Indonesia:** Siap menampung aktivasi seluruh DPW provinsi (misal: Riau, Jabar, Jatim, Jateng) secara instan melalui sistem router aplikasi tanpa perubahan konfigurasi DNS server.
 3. **Konfigurasi Keamanan Email & Proteksi Reputasi Lembaga:**  
    Penyelarasan penuh catatan DNS untuk otentikasi surat dinas elektronik guna mencegah pemalsuan (*anti-phishing*) dan memastikan surat/notifikasi tidak masuk ke folder *spam*:
@@ -89,7 +88,7 @@ Rincian elaborasi komponen infrastruktur awal meliputi:
 
 #### 4.3 Google Workspace Business & Cloud Quotas
 1. **Akun Organisasi Resmi & Kolaborasi Terpadu:**  
-   Penyediaan akun resmi Google Workspace untuk mendukung ekosistem identitas digital pimpinan dan kesekretariatan yayasan (misal: `sekretariat@apologetislamindonesia.org`, `keuangan@apologetislamindonesia.org`).
+   Penyediaan akun resmi Google Workspace untuk mendukung ekosistem identitas digital pimpinan dan kesekretariatan yayasan (misal: `sekretariat@apologetislamindonesia.org`).
 2. **Basis Data Enterprise Google Sheets (Relational Spreadsheet DB):**  
    Penggunaan Google Sheets sebagai basis data *serverless* yang memuat 10 sheet master terproteksi hak akses, dilengkapi WORM (*Write-Once-Read-Many*) *Audit Trail* yang tidak dapat dimanipulasi.
 3. **Mesin Eksekusi Google Apps Script (GAS) Backend:**  
@@ -158,7 +157,7 @@ Untuk menjamin kelancaran implementasi serta ketersediaan anggaran yayasan secar
 | :---: | :--- | :--- | :---: |
 | **I** | **BIAYA PENGADAAN INFRASTRUKTUR TAHUN PERTAMA (UPFRONT COST)** | | |
 | 1 | Langganan Domain Resmi Organisasi (`*.org`) & Web Hosting Cloud CDN | Domain internasional `*.org` + Hosting serverless global CDN high-availability 1 tahun penuh dengan sertifikat SSL/TLS aktif | Rp 3.330.000 |
-| 2 | Langganan Google Workspace Business | Akun resmi organisasi `@apologetislamindonesia.org` 1 tahun, kuota Google Apps Script API, Google Sheets DB, dan penyimpanan Google Drive Vault | Rp 3.062.268 |
+| 2 | Langganan Google Workspace Business | Akun resmi Google Workspace organisasi 1 tahun, kuota Google Apps Script API, Google Sheets DB, dan penyimpanan Google Drive Vault | Rp 3.062.268 |
 | | **Subtotal Biaya Infrastruktur Tahun Pertama** | **Alokasi Pihak Ketiga (1 Tahun Penuh)** | **Rp 6.392.268** |
 | **II** | **BIAYA PEMELIHARAAN (MAINTENANCE FEE) 3 BULAN DI AWAL DEVELOPMENT** | | |
 | 3 | Biaya Pemeliharaan 3 Bulan Awal (Fase Development & Garansi Awal) | Asistensi teknis intensif, pengawalan setup, dan pemeliharaan awal (3 bulan x Rp 1.000.000) | Rp 3.000.000 |
@@ -189,14 +188,14 @@ Pengembangan SIAP APII dilaksanakan dengan metodologi *Rapid Agile Prototyping* 
 1. **Setup Repositori & Pipeline Build:**  
    Inisialisasi repositori Git resmi organisasi Yayasan APII dengan struktur direktori terstandar, skrip pengujian otomatis, dan pipeline deployment ke CDN.
 2. **Penyediaan Domain & Konfigurasi DNS:**  
-   Pendaftaran domain resmi `apologetislamindonesia.org`, konfigurasi Edge DNS, DNSSEC, dan aktivasi sertifikat SSL/TLS.
+   Pendaftaran domain resmi organisasi, konfigurasi Edge DNS, DNSSEC, dan aktivasi sertifikat SSL/TLS.
 3. **Provisioning Google Workspace & Google Sheets Database:**  
    Penyusunan 10 sheet master relasional (`Sheet_Users`, `Sheet_SuratKeluar`, `Sheet_SuratMasuk`, `Sheet_Kas`, `Sheet_Disposisi`, `Sheet_Proker`, `Sheet_KTA`, `Sheet_Advokasi`, `Sheet_Muallaf`, `Sheet_Maktabah`, `Sheet_Settings_Audit`, `Sheet_Sessions`, `Sheet_AuditLogs`) dengan proteksi kolom dan UUID unik.
 4. **Pengembangan Mesin Backend Google Apps Script (GAS):**  
    Penyusunan kode router backend (`Code.gs`) untuk melayani transaksi API terproteksi token SHA-256 FIPS 180-4, manajemen otentikasi sesi multi-perangkat (*Sheet_Sessions*), dan mekanisme *WORM Audit Trail* permanen.
 
 ##### B. Minggu ke-2: Pengembangan Antarmuka Dwi-Portal & Integrasi Logika Fungsional
-1. **Pembangunan 9 Modul Portal Pengurus (Private SPA):**  
+1. **Pembangunan Ruang Kerja Pengurus (Private SPA):**  
    - *Dashboard Eksekutif*: Metrik dinamis dan Action Inbox terpadu.
    - *Persuratan Dinas A4 Live Preview*: Editor naskah dinas, penomoran surat sekuensial otomatis anti-loncat, pembubuhan tanda tangan dan stempel *multiply*, barcode verifikasi, dan ekspor PDF resmi.
    - *Keuangan Kas Syar'i (Dual-Approval)*: Alur verifikasi berjenjang (Bendahara Tahap 1, Ketua Tahap 2), proteksi 4 kantong fiqih kas (*ShariaGuard* anti campur aduk dana Zakat/Wakaf/Infaq/Amil), batas kas tunai (*cash buffer* Rp 2.000.000), dan cetak kwitansi *dual-slip* 2 sisi otomatis.
@@ -206,8 +205,8 @@ Pengembangan SIAP APII dilaksanakan dengan metodologi *Rapid Agile Prototyping* 
    - *Advokasi LBH APII & Muallaf Care*: Crisis intake advokasi dai dan pencatatan bimbingan syahadat resmi.
    - *Maktabah Dalil & Risalah Musyawarah*: Bank argumen apologetika digital dan notulensi musyawarah digital berparaf pimpinan.
    - *Pengaturan Sistem & 8-Role RBAC*: Manajemen akun pengurus, reset sandi darurat, pemutus sesi seketika pengurus demisioner, fitur *Deadlock Breaker* Superadmin berlabel `SUPERADMIN_OVERRIDE`, dan *Tenant Switcher* 0-detik (DPP Pusat & DPW se-Indonesia).
-2. **Pembangunan Portal Publik Adaptif:**  
-   Landing page responsif di `apologetislamindonesia.org` dan `jabodetabek.apologetislamindonesia.org`, formulir pendaftaran anggota mandiri dengan *client-side watermark* KTP otomatis ("VERIFIKASI KTA APII - AMAN UU PDP") sebelum foto terunggah, pusat verifikasi QR keabsahan dokumen/KTA, dan kanal infaq resmi.
+2. **Pembangunan Layanan Publik Adaptif:**  
+   Halaman publik responsif untuk tingkat pusat dan wilayah, formulir pendaftaran anggota mandiri dengan *client-side watermark* KTP otomatis ("VERIFIKASI KTA APII - AMAN UU PDP") sebelum foto terunggah, pusat verifikasi QR keabsahan dokumen/KTA (opsional via kontrol Superadmin), dan kanal infaq resmi.
 3. **Integrasi Mesin Notifikasi Estafet WhatsApp Cerdas (*Smart Relay*):**  
    Pemasangan Action Card WhatsApp pada 20 titik aksi pengurus dengan 5 lapis pengaman keandalan (*E.164 sanitization, idempotency, rate limiting, exponential backoff, failure logging*).
 4. **Pengujian Kode Internal (Unit & Component Test):**  
@@ -241,7 +240,7 @@ Pengembangan SIAP APII dilaksanakan dengan metodologi *Rapid Agile Prototyping* 
    - Penyerahan seluruh kredensial master akun Google Workspace Superadmin, domain registrar, hosting CDN, dan repositori Git kepada Dewan Pembina / Pengurus Harian dalam amplop bersegel dan terenkripsi.
    - Penandatanganan resmi Berita Acara Serah Terima (BAST Final).
 4. **Peluncuran Resmi (Go Live):**  
-   - Pengalihan status sistem ke tahap produksi penuh pada domain `apologetislamindonesia.org` dan `jabodetabek.apologetislamindonesia.org`.
+   - Pengalihan status sistem ke tahap produksi penuh untuk lingkungan DPP Pusat dan DPW Jabodetabek.
    - Sosialisasi publik tautan pendaftaran anggota dan kanal warta maklumat resmi yayasan.
    - Inisiasi masa garansi 12 bulan (dengan penagihan termin maintenance fee berikutnya jatuh tempo pada Bulan ke-4 setelah Go Live).
 
@@ -261,13 +260,13 @@ Sebagai wujud pertanggungjawaban profesional rekayasa perangkat lunak, pelaksana
 3. **Hak Kepemilikan Penuh (100% Owned by Yayasan APII):**  
    Hak kekayaan intelektual atas kode sumber yang dikembangkan diserahkan seutuhnya kepada yayasan tanpa royalti tersembunyi.
 
-#### 7.2 Aplikasi Web SIAP APII Aktif di Domain Produksi (`*.org`)
-1. **Portal Publik Adaptif (`https://apologetislamindonesia.org`):**  
-   Situs publik berkecepatan tinggi yang memuat warta maklumat dakwah, kalender kegiatan, formulir pendaftaran anggota ber-watermark KTP otomatis, pusat verifikasi QR Code surat/KTA publik, dan kanal transparansi donasi/infak resmi.
-2. **Portal Pengurus Private SPA (`https://apologetislamindonesia.org/portal`):**  
-   Aplikasi internal pengurus yang memuat 9 modul operasional terpadu, terlindungi autentikasi sesi aman, mendukung *Tenant Switcher* instan 0-detik antara DPP Pusat dan DPW wilayah, serta menerapkan matriks 8-Role RBAC yang ketat.
-3. **Subdomain Wilayah Perdana (`https://jabodetabek.apologetislamindonesia.org`):**  
-   Portal adaptif tingkat wilayah untuk DPW Jabodetabek dengan kustomisasi konten lokal seragam nasional.
+#### 7.2 Aplikasi Web SIAP APII Aktif di Domain Produksi (`.org`)
+1. **Layanan Publik Adaptif (Pusat DPP):**  
+   Situs publik berkecepatan tinggi yang memuat warta maklumat dakwah, kalender kegiatan, formulir pendaftaran anggota ber-watermark KTP otomatis, pusat verifikasi QR Code surat/KTA publik (terkontrol oleh Superadmin), dan kanal transparansi donasi/infak resmi.
+2. **Ruang Kerja Pengurus Private SPA (Internal):**  
+   Aplikasi internal pengurus yang memuat 10 ruang kerja operasional terpadu, terlindungi autentikasi sesi aman, mendukung *Tenant Switcher* instan 0-detik antara DPP Pusat dan DPW wilayah, serta menerapkan matriks 8-Role RBAC yang ketat.
+3. **Subdomain Wilayah Perdana (DPW Jabodetabek):**  
+   Tampilan publik adaptif tingkat wilayah untuk DPW Jabodetabek dengan kustomisasi konten lokal seragam nasional.
 4. **Kepatuhan Mutlak Keamanan Web & Sertifikat SSL/TLS Aktif:**  
    Penerapan protokol HTTPS penuh dengan enkripsi TLS 1.3, anti-DDoS, PWA Ready (dapat dipasang di layar utama smartphone Android/iPhone), dan nol galat *cross-site scripting*.
 

@@ -2,8 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
   "framework": null,
-  "buildCommand": null,
-  "outputDirectory": ".",
+  "buildCommand": "npm run package:cpanel",
+  "outputDirectory": "dist/cpanel",
   "headers": [
     {
       "source": "/(.*)",
@@ -17,12 +17,29 @@
           "value": "SAMEORIGIN"
         },
         {
-          "key": "X-XSS-Protection",
-          "value": "1; mode=block"
-        },
-        {
           "key": "Referrer-Policy",
           "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=31536000; includeSubDomains; preload"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "geolocation=(), microphone=(), camera=(self)"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://script.google.com https://script.googleusercontent.com; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+        }
+      ]
+    },
+    {
+      "source": "/(.*)/(sw|env)\\.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
         }
       ]
     }
@@ -36,6 +53,16 @@
     {
       "source": "/public",
       "destination": "/public/",
+      "permanent": false
+    },
+    {
+      "source": "/verifikasi",
+      "destination": "/#/verifikasi",
+      "permanent": false
+    },
+    {
+      "source": "/verifikasi/",
+      "destination": "/#/verifikasi",
       "permanent": false
     }
   ],
@@ -55,10 +82,6 @@
     {
       "source": "/public/(.*)",
       "destination": "/public/$1"
-    },
-    {
-      "source": "/verifikasi(.*)",
-      "destination": "/public/index.html"
     },
     {
       "source": "/",

@@ -1,9 +1,9 @@
 /**
- * SIAP APII v3.0.0 Enterprise - TemplateSuratDocs.gs
+ * SIAP APII v3.3.0 Enterprise - TemplateSuratDocs.gs
  * Spesifikasi Layout Virtual A4, KOP Dinamis DPP/DPW & Stempel Basah Transparan Multiply
  * 
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
- * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
+ * Hak Cipta: Yayasan Apologet Islam Indonesia (APII)
  */
 
 /**
@@ -17,11 +17,11 @@ function getKopMetadata(wilayahId) {
     return {
       tingkat: 'DEWAN PIMPINAN PUSAT',
       namaLembaga: 'YAYASAN APOLOGET ISLAM INDONESIA (APII)',
-      legalitas: 'SK Kemenkumham RI: Nomor AHU-0014970.AH.01.04.Tahun 2023',
-      alamat: 'Gedung Dakwah Pusat APII, Jakarta, Indonesia',
-      kontak: 'Email: dpp@apologetislamindonesia.or.id | Website: apologetislamindonesia.or.id',
+      legalitas: 'DEWAN PIMPINAN PUSAT (NASIONAL)',
+      alamat: 'Gedung Pusat Dakwah APII, Jl. Kramat Raya No. 45, Senen, Jakarta Pusat 10450',
+      kontak: 'Email: sekretariat@apologetislamindonesia.org',
       kodeSuratTenant: 'DPP-APII',
-      kotaKop: 'Jakarta'
+      kotaKop: 'Jakarta Pusat'
     };
   } else {
     var namaWilayah = wilayahRow ? wilayahRow[COL_WILAYAH.NAMA] : 'Wilayah';
@@ -30,9 +30,9 @@ function getKopMetadata(wilayahId) {
     return {
       tingkat: 'DEWAN PIMPINAN WILAYAH (' + namaWilayah.toUpperCase() + ')',
       namaLembaga: 'YAYASAN APOLOGET ISLAM INDONESIA (APII)',
-      legalitas: 'SK Kemenkumham RI: Nomor AHU-0014970.AH.01.04.Tahun 2023',
+      legalitas: '',
       alamat: alamatWilayah,
-      kontak: 'Website: ' + (wilayahRow ? wilayahRow[COL_WILAYAH.SLUG] : 'dpw') + '.apologetislamindonesia.or.id',
+      kontak: 'Email: sekretariat@apologetislamindonesia.org',
       kodeSuratTenant: kodeTenant,
       kotaKop: namaWilayah.replace('DPW ', '')
     };
@@ -58,7 +58,6 @@ function getKonsideranSKStruktur(wilayahNama, periodeTahun) {
     ],
     mengingat: [
       'Undang-Undang Republik Indonesia Nomor 28 Tahun 2004 tentang Perubahan atas Undang-Undang Nomor 16 Tahun 2001 tentang Yayasan.',
-      'Keputusan Menteri Hukum dan Hak Asasi Manusia Republik Indonesia Nomor AHU-0014970.AH.01.04.Tahun 2023.',
       'Anggaran Dasar dan Anggaran Rumah Tangga (AD/ART) Yayasan Apologet Islam Indonesia.'
     ],
     memperhatikan: [

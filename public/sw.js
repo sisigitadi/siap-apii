@@ -3,11 +3,14 @@
  * Network-First caching for same-origin assets with offline navigation fallback
  */
 
-const CACHE_NAME = 'apii-public-v3.2.0';
+const CACHE_NAME = 'siap-apii-public-v3.6.0';
 const STATIC_ASSETS = [
   './',
   './index.html',
+  './styles.css',
+  './env.js',
   './config.js',
+  './lib/qr.js',
   './app.js',
   './manifest.json',
   './logo_apii.png'
@@ -16,9 +19,10 @@ const STATIC_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS).catch((err) => {
-        console.warn('PWA cache error:', err);
-      });
+      return cache.addAll(STATIC_ASSETS);
+    }).catch((err) => {
+      console.error('PWA public precache failed:', err);
+      throw err;
     })
   );
   self.skipWaiting();
@@ -47,11 +51,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Skip cross-origin requests (Google Apps Script, Fonts, CDN) and local /api bridge
+  // Skip cross-origin requests (Google Apps Script, Fonts, CDN), local /api bridge, and GAS ?action= calls
   if (url.origin !== self.location.origin) {
     return;
   }
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+    return;
+  }
+  if (url.searchParams.has('action')) {
     return;
   }
 
@@ -67,7 +74,7 @@ self.addEventListener('fetch', (event) => {
         return response;
       })
       .catch(async () => {
-        const cachedResponse = await caches.match(event.request);
+        const cachedResponse = await caches.match(event.request, { ignoreSearch: true });
         if (cachedResponse) {
           return cachedResponse;
         }

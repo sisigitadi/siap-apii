@@ -1,9 +1,9 @@
 /**
- * SIAP APII v3.2.0 Enterprise - Code.gs
+ * SIAP APII v3.3.1 Enterprise - Code.gs
  * Central HTTP Gateway (doGet & doPost) dengan Envelope Baku, Forced Password Gate & Action Router Aman
  *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
- * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
+ * Hak Cipta: Yayasan Apologet Islam Indonesia (APII)
  */
 
 function createJsonResponse_(dataObj) {
@@ -19,17 +19,23 @@ function doGet(e) {
 
     if (action === 'ping') {
       return createJsonResponse_(apiOk_({
-        system: 'SIAP APII v3.2.0 Enterprise',
+        system: 'SIAP APII v3.6.0 Enterprise',
         organisasi: 'Yayasan Apologet Islam Indonesia (APII)',
-        legalitas: 'AHU-0014970.AH.01.04.Tahun 2023',
         status: 'ONLINE',
         timestamp: Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss')
       }));
     }
 
     if (action === 'verifyPublic' || action === 'verifyDocument') {
-      var token = params.token || params.hash || params.id || '';
-      return createJsonResponse_(handleVerifyPublicDoc_(token, params.hash || ''));
+      var vTok = params.token || params.hash || params.id || '';
+      var vBucket = 'pub_get:verifyPublic:' + sha256Hex_(String(vTok || 'anon')).substring(0, 12);
+      if (!checkRateLimit_(vBucket, 60, 600, true).allowed) {
+        return createJsonResponse_(apiErr_('RATE_LIMITED', 'Terlalu banyak permintaan verifikasi. Silakan coba lagi beberapa saat.'));
+      }
+      if (!getPublicPortalConfig_().show_verifikasi) {
+        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan verifikasi dokumen saat ini dinonaktifkan.'));
+      }
+      return createJsonResponse_(handleVerifyPublicDoc_(vTok, params.hash || ''));
     }
 
     if (action === 'getPublicContent') {
@@ -38,14 +44,30 @@ function doGet(e) {
     }
 
     if (action === 'getPublicCauses') {
+      if (!getPublicPortalConfig_().show_infaq) {
+        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan program infaq dan crowdfunding saat ini dinonaktifkan.'));
+      }
       return createJsonResponse_(handleGetPublicCauses_(params.wilayah || ''));
     }
 
     if (action === 'getPublicAgenda') {
+      if (!getPublicPortalConfig_().show_agenda) {
+        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan agenda kegiatan publik saat ini dinonaktifkan.'));
+      }
       return createJsonResponse_(handleGetPublicAgenda_(params.wilayah || 'pusat'));
     }
 
+    if (action === 'getPublicAgendaRsvps') {
+      if (!getPublicPortalConfig_().show_agenda) {
+        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan agenda kegiatan publik saat ini dinonaktifkan.'));
+      }
+      return createJsonResponse_(handleGetPublicAgendaRsvps_(null, params));
+    }
+
     if (action === 'getKasTransparency') {
+      if (!getPublicPortalConfig_().show_infaq) {
+        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan transparansi kas infaq saat ini dinonaktifkan.'));
+      }
       return createJsonResponse_(handleGetKasTransparency_(params.wilayah || ''));
     }
 
@@ -54,9 +76,33 @@ function doGet(e) {
     }
 
     if (action === 'checkConsultation') {
+      if (!getPublicPortalConfig_().show_konsultasi) {
+        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan konsultasi akidah saat ini dinonaktifkan.'));
+      }
       var ticketNo = params.ticket || '';
       var secretToken = params.token || '';
-      return createJsonResponse_(handleCheckConsultation_(ticketNo, secretToken));
+      var consultRl = checkRateLimit_('consult_check:' + String(ticketNo).toLowerCase(), 20, 600, false);
+      if (!consultRl.allowed) {
+        return createJsonResponse_(apiErr_('RATE_LIMITED', 'Terlalu banyak percobaan akses konsultasi. Silakan tunggu 10 menit.'));
+      }
+      var consultRes = handleCheckConsultation_(ticketNo, secretToken);
+      if (!consultRes.ok) {
+        checkRateLimit_('consult_check:' + String(ticketNo).toLowerCase(), 20, 600, true);
+      } else {
+        resetRateLimit_('consult_check:' + String(ticketNo).toLowerCase());
+      }
+      return createJsonResponse_(consultRes);
+    }
+
+    if (action === 'getNationalOverview') {
+      var getSession = validateSession_(params.token || '');
+      if (!getSession.valid) {
+        return createJsonResponse_(apiErr_('AUTH_EXPIRED', getSession.error || 'Sesi pengurus tidak valid.'));
+      }
+      if (getSession.mustChangePassword) {
+        return createJsonResponse_(apiErr_('PASSWORD_CHANGE_REQUIRED', 'Kata sandi sementara wajib diganti terlebih dahulu sebelum mengakses fitur sistem.'));
+      }
+      return createJsonResponse_(handleGetNationalOverview_(getSession));
     }
 
     return createJsonResponse_(apiErr_('NOT_FOUND', 'Aksi GET "' + action + '" tidak dikenali.'));
@@ -69,8 +115,10 @@ function doGet(e) {
 var READ_ONLY_POST_ACTIONS_ = [
   'logout',
   'changePassword',
+  'recordAuditNavigation',
   'getBootstrap',
   'getDashboardStats',
+  'getNationalOverview',
   'getSuratList',
   'getSuratMasukList',
   'getDisposisiList',
@@ -87,13 +135,19 @@ var READ_ONLY_POST_ACTIONS_ = [
   'getMeetingsList',
   'getCausesList',
   'getPublicContentList',
+  'getPublicAgendaRsvps',
   'searchKnowledgeBase',
   'getConsultationsList',
   'getAuditLogs',
   'getSettings',
   'getSettingsAudit',
   'listDriveFiles',
-  'getDriveFile'
+  'getDriveVaultSummary',
+  'getDriveFile',
+  'getUsers',
+  'getUsersList',
+  'getActiveSessions',
+  'getSessions'
 ];
 
 var PASSWORD_CHANGE_EXEMPT_ACTIONS_ = [
@@ -101,6 +155,16 @@ var PASSWORD_CHANGE_EXEMPT_ACTIONS_ = [
   'logout',
   'getBootstrap'
 ];
+
+function assertRouterRoles_(session, allowedRoles) {
+  if (!session || !session.valid) {
+    return apiErr_('AUTH_EXPIRED', 'Sesi pengurus tidak valid.');
+  }
+  if (allowedRoles && allowedRoles.indexOf(session.role) === -1) {
+    return apiErr_('FORBIDDEN_ROLE', 'Akses Ditolak: Peran "' + session.role + '" tidak memiliki otoritas untuk aksi ini.');
+  }
+  return { ok: true };
+}
 
 function doPost(e) {
   try {
@@ -114,56 +178,106 @@ function doPost(e) {
     var token = request.token || '';
     var payload = request.payload || {};
 
-    // 1. Aksi Publik Tanpa Token Sesi
     if (action === 'login') {
       return createJsonResponse_(handleLogin_(payload.username, payload.password, payload.wilayah_id, payload.meta));
     }
     if (action === 'verifyDocument' || action === 'verifyPublic') {
+      var postVerifScope = sha256Hex_(String(payload.token || payload.id || payload.hash || 'anon')).substring(0, 12);
+      if (!checkRateLimit_('pub_post:verifyPublic:' + postVerifScope, 60, 600, true).allowed) {
+        return createJsonResponse_(apiErr_('RATE_LIMITED', 'Terlalu banyak permintaan verifikasi. Silakan coba lagi beberapa saat.'));
+      }
+      if (!getPublicPortalConfig_().show_verifikasi) {
+        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan verifikasi dokumen saat ini dinonaktifkan.'));
+      }
       return createJsonResponse_(handleVerifyPublicDoc_(payload.token || payload.id || '', payload.hash || ''));
     }
     if (action === 'registerMember') {
+      var regScope = sha256Hex_(String(payload.nik || payload.no_wa || payload.email || 'anon')).substring(0, 12);
+      if (!checkRateLimit_('pub_post:registerMember:' + regScope, 20, 600, true).allowed) {
+        return createJsonResponse_(apiErr_('RATE_LIMITED', 'Batas sementara pendaftaran tercapai. Silakan coba lagi nanti.'));
+      }
       return createJsonResponse_(handleRegisterMember_(payload));
     }
     if (action === 'submitAdvokasiIntake') {
+      if (!getPublicPortalConfig_().show_advokasi) {
+        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan pengaduan advokasi publik saat ini dinonaktifkan.'));
+      }
+      var advScope = sha256Hex_(String(payload.kontak || payload.nama_dai || 'anon')).substring(0, 12);
+      if (!checkRateLimit_('pub_post:submitAdvokasiIntake:' + advScope, 20, 600, true).allowed) {
+        return createJsonResponse_(apiErr_('RATE_LIMITED', 'Batas sementara pengajuan advokasi tercapai. Silakan coba lagi nanti.'));
+      }
       return createJsonResponse_(handleSubmitAdvokasiIntake_(payload));
     }
     if (action === 'submitConsultation') {
+      if (!getPublicPortalConfig_().show_konsultasi) {
+        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan konsultasi akidah saat ini dinonaktifkan.'));
+      }
+      var conScope = sha256Hex_(String(payload.pertanyaan || payload.topik || 'anon').substring(0, 80)).substring(0, 12);
+      if (!checkRateLimit_('pub_post:submitConsultation:' + conScope, 20, 600, true).allowed) {
+        return createJsonResponse_(apiErr_('RATE_LIMITED', 'Batas sementara pengajuan konsultasi tercapai. Silakan coba lagi nanti.'));
+      }
       return createJsonResponse_(handleSubmitConsultation_(payload));
     }
     if (action === 'recordVisitor') {
+      var visScope = sha256Hex_(String(payload.ip_hash || payload.user_agent || payload.wilayah_id || 'anon')).substring(0, 12);
+      if (!checkRateLimit_('pub_post:recordVisitor:' + visScope, 60, 600, true).allowed) {
+        return createJsonResponse_(apiOk_({ recorded: false }));
+      }
       return createJsonResponse_(handleRecordVisitor_(payload));
     }
+    if (action === 'recordPublicAgendaRsvp') {
+      if (!getPublicPortalConfig_().show_agenda) {
+        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan RSVP agenda publik saat ini dinonaktifkan.'));
+      }
+      var rsvpScope = sha256Hex_(String(payload.agenda_id || '') + ':' + String(payload.whatsapp || 'anon')).substring(0, 12);
+      if (!checkRateLimit_('pub_post:recordPublicAgendaRsvp:' + rsvpScope, 20, 600, true).allowed) {
+        return createJsonResponse_(apiErr_('RATE_LIMITED', 'Batas sementara pengiriman RSVP tercapai. Silakan coba lagi nanti.'));
+      }
+      return createJsonResponse_(handleRecordPublicAgendaRsvp_(payload));
+    }
+    if (action === 'submitPublicDonationIntent') {
+      if (!getPublicPortalConfig_().show_infaq) {
+        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan konfirmasi donasi dan infaq publik saat ini dinonaktifkan.'));
+      }
+      var donScope = sha256Hex_(String(payload.wilayah_id || '') + ':' + String(payload.donor_name || 'anon')).substring(0, 12);
+      if (!checkRateLimit_('pub_post:submitPublicDonationIntent:' + donScope, 20, 600, true).allowed) {
+        return createJsonResponse_(apiErr_('RATE_LIMITED', 'Batas sementara konfirmasi donasi publik tercapai. Silakan coba lagi beberapa saat.'));
+      }
+      return createJsonResponse_(handleSubmitPublicDonationIntent_(payload));
+    }
 
-    // 2. Validasi Token Sesi untuk Seluruh Aksi Privat Pengurus
     var session = validateSession_(token);
     if (!session.valid) {
       return createJsonResponse_(apiErr_('AUTH_EXPIRED', session.error || 'Sesi pengurus telah kedaluwarsa. Silakan login kembali.'));
     }
 
-    // 2a. Gate Wajib Ganti Kata Sandi Sementara (Decision 4)
     if (session.mustChangePassword && PASSWORD_CHANGE_EXEMPT_ACTIONS_.indexOf(action) === -1) {
-      return createJsonResponse_(apiErr_('PASSWORD_CHANGE_REQUIRED', 'Kata sandi sementara wajib diganti terlebih dahulu sebelum mengakses fitur portal.'));
+      return createJsonResponse_(apiErr_('PASSWORD_CHANGE_REQUIRED', 'Kata sandi sementara wajib diganti terlebih dahulu sebelum mengakses fitur sistem.'));
     }
 
     var currentUserId = session.userId;
     var currentRole = session.role;
 
-    // 2b. Guard Global: Peran Read-Only (pembina & pengawas) DILARANG melakukan mutasi apapun
     if (isReadOnlyRole_(currentRole) && READ_ONLY_POST_ACTIONS_.indexOf(action) === -1) {
       return createJsonResponse_(apiErr_('READ_ONLY_ROLE', 'Akses Ditolak: Peran "' + currentRole + '" bersifat Read-Only dan tidak diizinkan melakukan mutasi (' + action + ').'));
     }
 
-    // 3. Router Berdasarkan Modul Kerja
     switch (action) {
       // Sesi, Bootstrap & Profil Pengurus
       case 'getBootstrap':
         return createJsonResponse_(handleGetBootstrap_(session));
       case 'logout':
-        return createJsonResponse_(handleLogout_(token));
+        return createJsonResponse_(handleLogout_(token, session));
+      case 'recordAuditNavigation':
+        return createJsonResponse_(handleRecordAuditNavigation_(session, payload));
       case 'changePassword':
         return createJsonResponse_(handleChangePassword_(currentUserId, payload.old_password, payload.new_password, token));
       case 'getDashboardStats':
         return createJsonResponse_(handleGetDashboardStats_(session, payload.target_wilayah || payload.wilayah_id));
+      case 'getNationalOverview':
+        return createJsonResponse_(handleGetNationalOverview_(session));
+      case 'escalateToDpp':
+        return createJsonResponse_(handleEscalateToDpp_(session, payload));
 
       // Modul 2: Persuratan Keluar & Naskah Dinas
       case 'getSuratList':
@@ -250,6 +364,8 @@ function doPost(e) {
         return createJsonResponse_(handleGetAssetsList_(session, payload));
       case 'saveAssetLoan':
         return createJsonResponse_(handleSaveAssetLoan_(session, payload));
+      case 'returnAssetLoan':
+        return createJsonResponse_(handleReturnAssetLoan_(session, payload));
       case 'searchKnowledgeBase':
         return createJsonResponse_(handleSearchKnowledgeBase_(session, payload));
       case 'getConsultationsList':
@@ -260,45 +376,113 @@ function doPost(e) {
         return createJsonResponse_(handleGetMeetingsList_(session, payload));
       case 'saveMeetingPlenary':
         return createJsonResponse_(handleSaveMeetingPlenary_(session, payload));
+      case 'parafMeetingPlenary':
+        return createJsonResponse_(handleParafMeetingPlenary_(session, payload));
       case 'getCausesList':
         return createJsonResponse_(handleGetCausesList_(session, payload));
       case 'getPublicContentList':
         return createJsonResponse_(handleGetPublicContentList_(session, payload));
-      case 'savePublicContent':
+      case 'getPublicAgendaRsvps':
+        return createJsonResponse_(handleGetPublicAgendaRsvps_(session, payload));
+      case 'savePublicContent': {
+        var pubSaveGuard = assertRouterRoles_(session, ['superadmin']);
+        if (!pubSaveGuard.ok) return createJsonResponse_(pubSaveGuard);
         return createJsonResponse_(handleSavePublicContent_(session, payload));
+      }
+      case 'updatePublicContent': {
+        var pubUpdGuard = assertRouterRoles_(session, ['superadmin']);
+        if (!pubUpdGuard.ok) return createJsonResponse_(pubUpdGuard);
+        return createJsonResponse_(handleUpdatePublicContent_(session, payload));
+      }
+      case 'deletePublicContent': {
+        var pubDelGuard = assertRouterRoles_(session, ['superadmin']);
+        if (!pubDelGuard.ok) return createJsonResponse_(pubDelGuard);
+        return createJsonResponse_(handleDeletePublicContent_(session, payload));
+      }
 
       // Modul 10: Pengaturan Sistem, Drive Vault, IAM & Superadmin
       case 'listDriveFiles':
         return createJsonResponse_(handleListDriveFiles_(session, payload));
-      case 'uploadDriveFile':
+      case 'getDriveVaultSummary':
+        return createJsonResponse_(handleGetDriveVaultSummary_(session, payload));
+      case 'uploadDriveFile': {
+        var upGuard = assertRouterRoles_(session, ['superadmin']);
+        if (!upGuard.ok) return createJsonResponse_(upGuard);
         return createJsonResponse_(handleUploadDriveFile_(session, payload));
+      }
       case 'getDriveFile':
         return createJsonResponse_(handleGetDriveFile_(session, payload));
-      case 'getUsersList':
+      case 'getUsers':
+      case 'getUsersList': {
+        var usrListGuard = assertRouterRoles_(session, ['superadmin']);
+        if (!usrListGuard.ok) return createJsonResponse_(usrListGuard);
         return createJsonResponse_(handleGetUsersList_(session));
-      case 'saveUser':
+      }
+      case 'saveUser': {
+        var usrSaveGuard = assertRouterRoles_(session, ['superadmin']);
+        if (!usrSaveGuard.ok) return createJsonResponse_(usrSaveGuard);
         return createJsonResponse_(handleSaveUser_(session, payload));
-      case 'resetUserPassword':
+      }
+      case 'toggleUserStatus': {
+        var usrToggleGuard = assertRouterRoles_(session, ['superadmin']);
+        if (!usrToggleGuard.ok) return createJsonResponse_(usrToggleGuard);
+        return createJsonResponse_(handleToggleUserStatus_(session, payload));
+      }
+      case 'resetUserPassword': {
+        var usrResetGuard = assertRouterRoles_(session, ['superadmin']);
+        if (!usrResetGuard.ok) return createJsonResponse_(usrResetGuard);
         return createJsonResponse_(handleResetUserPassword_(session, payload));
+      }
+      case 'saveWilayah':
       case 'addNewTenantWilayah':
-      case 'registerNewWilayah':
+      case 'registerNewWilayah': {
+        var wilSaveGuard = assertRouterRoles_(session, ['superadmin']);
+        if (!wilSaveGuard.ok) return createJsonResponse_(wilSaveGuard);
         return createJsonResponse_(handleRegisterNewWilayah_(session, payload));
-      case 'getAuditLogs':
+      }
+      case 'updateWilayah': {
+        var wilUpdGuard = assertRouterRoles_(session, ['superadmin']);
+        if (!wilUpdGuard.ok) return createJsonResponse_(wilUpdGuard);
+        return createJsonResponse_(handleUpdateWilayah_(session, payload));
+      }
+      case 'deleteWilayah': {
+        var wilDelGuard = assertRouterRoles_(session, ['superadmin']);
+        if (!wilDelGuard.ok) return createJsonResponse_(wilDelGuard);
+        return createJsonResponse_(handleDeleteWilayah_(session, payload));
+      }
+      case 'getAuditLogs': {
+        var audGuard = assertRouterRoles_(session, ['superadmin', 'pengawas', 'pembina']);
+        if (!audGuard.ok) return createJsonResponse_(audGuard);
         return createJsonResponse_(handleGetAuditLogs_(session, payload));
+      }
       case 'getSettings':
         return createJsonResponse_(handleGetSettings_(session));
-      case 'getSettingsAudit':
+      case 'getSettingsAudit': {
+        var setAudGuard = assertRouterRoles_(session, ['superadmin', 'pengawas', 'pembina']);
+        if (!setAudGuard.ok) return createJsonResponse_(setAudGuard);
         return createJsonResponse_(handleGetSettingsAudit_(session, payload));
-      case 'saveSettings':
+      }
+      case 'saveSettings': {
+        var setSaveGuard = assertRouterRoles_(session, ['superadmin']);
+        if (!setSaveGuard.ok) return createJsonResponse_(setSaveGuard);
         return createJsonResponse_(handleSaveSettings_(session, payload));
+      }
       case 'getActiveSessions':
+      case 'getSessions':
         return createJsonResponse_(handleGetActiveSessions_(session));
       case 'revokeSession':
         return createJsonResponse_(handleRevokeSession_(session, payload));
-      case 'getDeadlockQueue':
+      case 'getDeadlockQueue': {
+        var dlqGuard = assertRouterRoles_(session, ['superadmin']);
+        if (!dlqGuard.ok) return createJsonResponse_(dlqGuard);
         return createJsonResponse_(handleGetDeadlockQueue_(session, payload));
-      case 'executeDeadlockBreaker':
+      }
+      case 'executeDeadlockOverride':
+      case 'executeDeadlockBreaker': {
+        var dloGuard = assertRouterRoles_(session, ['superadmin']);
+        if (!dloGuard.ok) return createJsonResponse_(dloGuard);
         return createJsonResponse_(handleExecuteDeadlockBreaker_(session, payload));
+      }
 
       default:
         return createJsonResponse_(apiErr_('NOT_FOUND', 'Aksi POST "' + action + '" tidak dikenali di sistem.'));

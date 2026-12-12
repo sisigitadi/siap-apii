@@ -1,6 +1,6 @@
 /**
  * SIAP APII Enterprise - State Management & Shared Real-Time Database Bridge
- * Yayasan Apologet Islam Indonesia (SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023)
+ * Yayasan Apologet Islam Indonesia
  * Pengembang: Sigit Adi Irianto (https://wa.me/6281358575678 | sigitadi.id)
  * Connects /portal and /public with 28 Tables, 7 Divisions, 4 Sharia Wallets, and 17 Innovations
  */
@@ -146,19 +146,19 @@ const State = (() => {
 
     const roleKey = String(role || '').toLowerCase();
     const palette = {
-      superadmin: '#0F172A',
-      ketua: '#064E3B',
-      sekretaris: '#0F766E',
-      bendahara: '#B45309',
-      pembina: '#1E3A8A',
-      pengawas: '#4338CA',
-      ketua_divisi: '#047857',
-      anggota_divisi: '#334155',
-      kader_biasa: '#475569'
+      superadmin: '#1B1712',
+      ketua: '#9A3412',
+      sekretaris: '#1D5C85',
+      bendahara: '#7A4B12',
+      pembina: '#4A4238',
+      pengawas: '#7C2D12',
+      ketua_divisi: '#143D17',
+      anggota_divisi: '#3A2A18',
+      kader_biasa: '#6A5B4B'
     };
     let bg = palette[roleKey];
     if (!bg) {
-      const fallbacks = ['#064E3B', '#0F172A', '#0F766E', '#1E3A8A', '#B45309', '#334155'];
+      const fallbacks = ['#1B1712', '#9A3412', '#1D5C85', '#7A4B12', '#143D17', '#4A4238'];
       let hash = 0;
       for (let i = 0; i < raw.length; i++) {
         hash = ((hash << 5) - hash + raw.charCodeAt(i)) | 0;
@@ -166,7 +166,7 @@ const State = (() => {
       bg = fallbacks[Math.abs(hash) % fallbacks.length];
     }
 
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="${initials}"><rect width="100" height="100" rx="18" fill="${bg}"/><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="1.5"/><text x="50" y="57" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="36" font-weight="700" fill="#FFFFFF" letter-spacing="1">${initials}</text></svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="${initials}"><rect width="100" height="100" rx="0" fill="${bg}"/><rect x="6" y="6" width="88" height="88" fill="none" stroke="rgba(250,246,236,0.28)" stroke-width="1.5"/><text x="50" y="57" text-anchor="middle" font-family="Jost,Arial,sans-serif" font-size="36" font-weight="700" fill="#FAF6EC" letter-spacing="1">${initials}</text></svg>`;
     return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
   }
 
@@ -207,9 +207,64 @@ const State = (() => {
     return { valid: true };
   }
 
-  // Initial Rich Database Seeding
+  function makeRelDate(offsetDays = 0) {
+    const d = new Date(Date.now() + Number(offsetDays || 0) * 86400000);
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yyyy = d.getFullYear();
+    return `${dd}-${mm}-${yyyy}`;
+  }
+
+  function makeRelDateTime(offsetDays = 0, hh = 9, mi = 0, ss = 0) {
+    const d = new Date(Date.now() + Number(offsetDays || 0) * 86400000);
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yyyy = d.getFullYear();
+    return `${dd}-${mm}-${yyyy} ${String(hh).padStart(2, '0')}:${String(mi).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+  }
+
+  function parseSizeBytes(file) {
+    if (!file || typeof file !== 'object') return 0;
+    const rawBytes = Number(file.sizeBytes !== undefined ? file.sizeBytes : file.size_bytes);
+    if (Number.isFinite(rawBytes) && rawBytes > 0) return rawBytes;
+    const str = String(file.ukuran || file.size || '').trim().toUpperCase();
+    const m = str.match(/^([\d.]+)\s*(B|KB|MB|GB)?$/);
+    if (!m) return 0;
+    const num = parseFloat(m[1]) || 0;
+    const unit = m[2] || 'B';
+    if (unit === 'GB') return Math.round(num * 1024 * 1024 * 1024);
+    if (unit === 'MB') return Math.round(num * 1024 * 1024);
+    if (unit === 'KB') return Math.round(num * 1024);
+    return Math.round(num);
+  }
+
+  function computeDriveQuota(targetDb) {
+    const source = targetDb || db || {};
+    const files = Array.isArray(source.drive) ? source.drive : [];
+    const existing = (source.driveQuota && typeof source.driveQuota === 'object') ? source.driveQuota : {};
+    const limitMb = Math.max(1, Number(existing.limitMb || 15360));
+    const usedBytes = files.reduce((sum, f) => sum + parseSizeBytes(f), 0);
+    const usedMb = Number((usedBytes / (1024 * 1024)).toFixed(2));
+    const usedGb = Number((usedMb / 1024).toFixed(3));
+    const limitGb = Number((limitMb / 1024).toFixed(0));
+    const pct = Math.min(100, Math.round((usedMb / limitMb) * 100));
+    return {
+      usedBytes,
+      usedMb,
+      usedGb,
+      limitMb,
+      limitGb,
+      totalGb: limitGb,
+      pct,
+      fileCount: files.length,
+      warningThresholdPct: existing.warningThresholdPct || 80,
+      criticalThresholdPct: existing.criticalThresholdPct || 90,
+      recycleBinRetentionDays: existing.recycleBinRetentionDays || 30,
+      recycleBin: Array.isArray(existing.recycleBin) ? existing.recycleBin : []
+    };
+  }
+
   const INITIAL_DB = {
-    // 1. Surat Keluar (Sheet_Surat)
     surat: [
       {
         id: 'SRT-001',
@@ -219,7 +274,7 @@ const State = (() => {
         kodePerihal: 'SM',
         perihal: 'Surat Mandat Delegasi Dialog Teologi & Kristologi Nasional 2026',
         tujuan: 'Ust. Dani Ramadhan, M.Ag. (Kadiv Litbang APII)',
-        tanggalMasehi: '09-11-2026',
+        tanggalMasehi: makeRelDate(-2),
         tanggalHijriah: '29 Jumadil Awal 1448 H',
         klasifikasi: 'Penting',
         tingkatKeamanan: 'Biasa',
@@ -227,8 +282,8 @@ const State = (() => {
         isiSurat: 'Memberikan mandat penuh kepada nama tertera di atas untuk mewakili Dewan Pengurus Pusat Yayasan Apologet Islam Indonesia dalam forum Dialog Teologi dan Kristologi Komparatif Nasional 2026 di Jakarta Islamic Centre.',
         status: 'APPROVED',
         statusSignature: 'APPROVED',
-        signedBy: 'Ust. H. Ahmad Fauzi, Lc., M.A. (Ketua Umum DPP)',
-        signedAt: '09-11-2026 09:30',
+        signedBy: 'Ustadz Dio Pratama (Ketua Umum DPP)',
+        signedAt: makeRelDateTime(-2, 9, 30, 0).slice(0, 16),
         catatanRevisi: '',
         hashSha256: computeSha256('005/SM-DPP-APII/XI/2026' + 'Surat Mandat Delegasi Dialog Teologi & Kristologi Nasional 2026' + 'Memberikan mandat penuh kepada nama tertera di atas untuk mewakili Dewan Pengurus Pusat Yayasan Apologet Islam Indonesia dalam forum Dialog Teologi dan Kristologi Komparatif Nasional 2026 di Jakarta Islamic Centre.'),
         pdfDriveUrl: 'https://drive.google.com/apii/01_SURAT_KELUAR/SRT-001.pdf',
@@ -242,7 +297,7 @@ const State = (() => {
         kodePerihal: 'SK',
         perihal: 'Surat Keputusan Pengesahan Susunan Pengurus DPW APII Jabodetabek 2026-2031',
         tujuan: 'Dewan Pengurus Wilayah APII Jabodetabek',
-        tanggalMasehi: '08-11-2026',
+        tanggalMasehi: makeRelDate(-3),
         tanggalHijriah: '28 Jumadil Awal 1448 H',
         klasifikasi: 'Sangat Penting',
         tingkatKeamanan: 'Biasa',
@@ -265,7 +320,7 @@ const State = (() => {
         kodePerihal: 'UND',
         perihal: 'Undangan Silaturahmi Akbar dan Pembinaan Muallaf se-Jabodetabek',
         tujuan: 'Seluruh Pembina & Relawan Muallaf APII Jabodetabek',
-        tanggalMasehi: '07-11-2026',
+        tanggalMasehi: makeRelDate(-4),
         tanggalHijriah: '27 Jumadil Awal 1448 H',
         klasifikasi: 'Biasa',
         tingkatKeamanan: 'Biasa',
@@ -274,7 +329,7 @@ const State = (() => {
         status: 'APPROVED',
         statusSignature: 'APPROVED',
         signedBy: 'Ust. Bambang Hidayat, M.Si. (Ketua DPW Jabodetabek)',
-        signedAt: '07-11-2026 14:15',
+        signedAt: makeRelDateTime(-4, 14, 15, 0).slice(0, 16),
         catatanRevisi: '',
         hashSha256: computeSha256('002/UND-DPW-JABO/XI/2026' + 'Undangan Silaturahmi Akbar dan Pembinaan Muallaf se-Jabodetabek' + 'Mengharap kehadiran seluruh kader dan relawan dalam rangka koordinasi bulanan dan santunan berkala binaan muallaf se-Jabodetabek.'),
         pdfDriveUrl: 'https://drive.google.com/apii/01_SURAT_KELUAR/SRT-003.pdf',
@@ -290,8 +345,8 @@ const State = (() => {
         noAgenda: 'AGD/2026/XI/018',
         asalSurat: 'Kementerian Agama RI - Ditjen Bimas Islam',
         noSuratAsli: 'B-421/Setjen/BimasIslam/XI/2026',
-        tglSurat: '08-11-2026',
-        tglTerima: '09-11-2026',
+        tglSurat: makeRelDate(-3),
+        tglTerima: makeRelDate(-2),
         perihal: 'Permohonan Narasumber Dialog Literasi Apologetika & Kerukunan',
         ringkasan: 'Permohonan kehadiran narasumber pakar teologi komparatif dalam dialog antar-tokoh agama.',
         pdfFileUrl: '#',
@@ -302,7 +357,7 @@ const State = (() => {
         tingkatUrgensi: 'SEGERA',
         // Otorisasi Ketua (Tahap 2)
         instruksiKetua: '',
-        batasWaktu: '14-11-2026',
+        batasWaktu: makeRelDate(5),
         catatanTambahan: '',
         parafKetua: null,
         laporanTindakLanjut: '',
@@ -314,8 +369,8 @@ const State = (() => {
         noAgenda: 'AGD/2026/XI/017',
         asalSurat: 'Majelis Ulama Indonesia (MUI) Prov. DKI Jakarta',
         noSuratAsli: '102/MUI-DKI/Kom-Ukhuwah/XI/2026',
-        tglSurat: '05-11-2026',
-        tglTerima: '06-11-2026',
+        tglSurat: makeRelDate(-6),
+        tglTerima: makeRelDate(-5),
         perihal: 'Undangan Rapat Koordinasi Penanganan Pemurtadan & Perlindungan Muallaf',
         ringkasan: 'Koordinasi penanganan kasus pemurtadan terselubung dan penguatan shelter binaan muallaf.',
         pdfFileUrl: '#',
@@ -324,20 +379,28 @@ const State = (() => {
         targetDivisi: ['dakwah', 'hukum'],
         tingkatUrgensi: 'SANGAT_RAHASIA_PENTING',
         instruksiKetua: 'TINDAK_LANJUTI, WAKILKAN_HADIRI',
-        batasWaktu: '10-11-2026',
+        batasWaktu: makeRelDate(2),
         catatanTambahan: 'Siapkan resume pendampingan hukum dan dokumen perlindungan muallaf.',
-        parafKetua: 'Ust. H. Ahmad Fauzi, Lc., M.A.',
+        parafKetua: 'Ustadz Dio Pratama',
         laporanTindakLanjut: 'Telah dihadiri oleh Ust. Yohanes Fachruddin dan Adv. M. Rizqi, S.H. Dokumen diserahkan ke komisi fatwa MUI.',
         laporanPerDivisi: {
           dakwah: {
+            text: 'Telah dihadiri oleh Ust. Yohanes Fachruddin dan memaparkan data 10 kasus dampingan muallaf.',
             laporan: 'Telah dihadiri oleh Ust. Yohanes Fachruddin dan memaparkan data 10 kasus dampingan muallaf.',
-            pelapor: 'Ust. Yohanes Fachruddin',
-            tanggal: '09-11-2026 10:00:00'
+            reporter: 'Ust. Yohanes Fachruddin',
+            reporterRole: 'Ketua Divisi Dakwah dan Pendidikan',
+            reporterDivisi: 'dakwah',
+            at: makeRelDateTime(-2, 10, 0, 0),
+            isTuntas: true
           },
           hukum: {
-            laporan: 'Adv. M. Rizqi, S.H. menyerahkan resume pendampingan hukum ke komisi fatwa MUI.',
-            pelapor: 'Adv. M. Rizqi, S.H., M.H.',
-            tanggal: '09-11-2026 10:15:00'
+            text: 'Adv. M. Rizqi, S.H., M.H. menyerahkan resume pendampingan hukum ke komisi fatwa MUI.',
+            laporan: 'Adv. M. Rizqi, S.H., M.H. menyerahkan resume pendampingan hukum ke komisi fatwa MUI.',
+            reporter: 'Adv. M. Rizqi, S.H., M.H.',
+            reporterRole: 'Ketua Divisi Hukum & Advokasi',
+            reporterDivisi: 'hukum',
+            at: makeRelDateTime(-2, 10, 15, 0),
+            isTuntas: true
           }
         }
       }
@@ -345,6 +408,20 @@ const State = (() => {
 
     // 3. Keuangan Kas Syar'i (4 Kantong, Dual-Approval, Dual-Slip Kwitansi)
     kas: {
+      saldoAwal: {
+        DPP_PUSAT: {
+          AMIL_OPERASIONAL: 46350000,
+          ZAKAT: 85200000,
+          INFAQ_DAKWAH: 48100000,
+          WAKAF: 145000000
+        },
+        DPW_JABO: {
+          AMIL_OPERASIONAL: 12500000,
+          ZAKAT: 24000000,
+          INFAQ_DAKWAH: 18500000,
+          WAKAF: 35000000
+        }
+      },
       balances: {
         DPP_PUSAT: {
           AMIL_OPERASIONAL: 42850000,
@@ -363,7 +440,7 @@ const State = (() => {
         {
           id: 'TRX-001',
           tenantId: 'DPP_PUSAT',
-          tanggal: '09-11-2026',
+          tanggal: makeRelDate(-2),
           tipe: 'MASUK',
           kantongSyariah: 'INFAQ_DAKWAH',
           kategori: 'Infaq Dakwah Tematik',
@@ -375,31 +452,31 @@ const State = (() => {
           metode: 'TRANSFER_BANK',
           statusApproval: 'APPROVED',
           verifiedBendaharaBy: 'H. Syamsuddin, S.E., Ak.',
-          approvedKetuaBy: 'Ust. H. Ahmad Fauzi, Lc., M.A.',
+          approvedKetuaBy: 'Ustadz Dio Pratama',
           buktiUrl: '#'
         },
         {
           id: 'TRX-002',
           tenantId: 'DPP_PUSAT',
-          tanggal: '08-11-2026',
+          tanggal: makeRelDate(-3),
           tipe: 'KELUAR',
           kantongSyariah: 'AMIL_OPERASIONAL',
           kategori: 'Operasional Server & Digitalisasi',
           nominal: 3500000,
           noVoucher: 'BKK-202611-001',
           noKwitansi: 'KWT-BKK-202611-001',
-          keterangan: 'Biaya Sewa Server Cloud, Domain & Zoom Pro Dakwah Nov 2026',
+          keterangan: 'Biaya Sewa Server Cloud, Domain & Zoom Pro Dakwah',
           pihakTerkait: 'Divisi Sosmed & Digital',
           metode: 'TRANSFER_BANK',
           statusApproval: 'APPROVED',
           verifiedBendaharaBy: 'H. Syamsuddin, S.E., Ak.',
-          approvedKetuaBy: 'Ust. H. Ahmad Fauzi, Lc., M.A.',
+          approvedKetuaBy: 'Ustadz Dio Pratama',
           buktiUrl: '#'
         },
         {
           id: 'TRX-003',
           tenantId: 'DPP_PUSAT',
-          tanggal: '09-11-2026',
+          tanggal: makeRelDate(-1),
           tipe: 'KELUAR',
           kantongSyariah: 'ZAKAT',
           kategori: 'Santunan Muallaf & Fisabilillah',
@@ -409,7 +486,7 @@ const State = (() => {
           keterangan: 'Bantuan Darurat Biaya Hidup & Hukum Muallaf Terancam Pengusiran (Ashnaf Muallaf & Fisabilillah)',
           pihakTerkait: 'Divisi Hukum & Advokasi (LBH APII)',
           metode: 'TUNAI',
-          statusApproval: 'VERIFIKASI_BENDAHARA', // Tahap 1 lolos, menunggu pengesahan Ketua
+          statusApproval: 'VERIFIKASI_BENDAHARA',
           verifiedBendaharaBy: 'H. Syamsuddin, S.E., Ak.',
           approvedKetuaBy: null,
           buktiUrl: '#'
@@ -419,14 +496,14 @@ const State = (() => {
         {
           id: 'CLS-2026-10',
           tenantId: 'DPP_PUSAT',
-          periode: 'Oktober 2026',
-          tanggalClosing: '31-10-2026',
+          periode: 'Periode Sebelumnya',
+          tanggalClosing: makeRelDate(-10),
           totalPemasukan: 142500000,
           totalPengeluaran: 68400000,
           saldoAkhir: 336150000,
           statusPsak409: 'RECONCILED_AUDITED',
           auditedBy: 'Drs. H. Sudirman, Ak., CA (Dewan Pengawas)',
-          arsipDrivePdf: 'https://drive.google.com/apii/03_BUKTI_KAS/Laporan_PSAK409_Okt2026.pdf'
+          arsipDrivePdf: 'https://drive.google.com/apii/03_BUKTI_KAS/Laporan_PSAK409.pdf'
         }
       ]
     },
@@ -444,7 +521,7 @@ const State = (() => {
         targetSasaran: '500 Dai Muda dan Asatidz se-Indonesia',
         rabNominal: 25000000,
         realisasiDana: 18500000,
-        tglPelaksanaan: '15-11-2026',
+        tglPelaksanaan: makeRelDate(5),
         status: 'DISETUJUI',
         catatanKetua: 'Disetujui. Koordinasikan pencairan berkala dengan Bendahara Umum.',
         lpjDriveUrl: 'https://drive.google.com/apii/04_LPJ_DIVISI/LPJ_Modul_Litbang.pdf',
@@ -462,7 +539,7 @@ const State = (() => {
         targetSasaran: 'Seluruh dai APII dan ormas mitra di 38 provinsi',
         rabNominal: 35000000,
         realisasiDana: 12000000,
-        tglPelaksanaan: '01-12-2026',
+        tglPelaksanaan: makeRelDate(15),
         status: 'PELAKSANAAN',
         catatanKetua: 'Sangat mendesak. Pantau realisasi bersama tim advokat LBH APII.',
         lpjDriveUrl: '#',
@@ -480,7 +557,7 @@ const State = (() => {
         targetSasaran: '10 Muallaf binaan Jakarta & Jabar',
         rabNominal: 40000000,
         realisasiDana: 0,
-        tglPelaksanaan: '20-12-2026',
+        tglPelaksanaan: makeRelDate(25),
         status: 'AJUKAN',
         catatanKetua: 'Menunggu review alokasi dari Kantong Kas Zakat.',
         lpjDriveUrl: '#',
@@ -498,7 +575,7 @@ const State = (() => {
         targetSasaran: 'Warganet dan jamaah digital di YouTube, TikTok & Instagram',
         rabNominal: 15000000,
         realisasiDana: 5000000,
-        tglPelaksanaan: '20-11-2026',
+        tglPelaksanaan: makeRelDate(10),
         status: 'PELAKSANAAN',
         catatanKetua: 'Lanjutkan counter-framing secara cepat dan beradab.',
         lpjDriveUrl: '#',
@@ -553,22 +630,45 @@ const State = (() => {
       },
       {
         id: 'MBR-003',
-        tenantId: 'DPW_JABO',
-        nia: 'APII-JABO-2026-00042',
+        tenantId: 'DPP_PUSAT',
+        nia: 'APII-PUSAT-2026-00127',
         namaLengkap: 'Ust. Zulkifli, S.Th.I.',
-        nik: '3674********0003',
-        kota: 'Tangerang Selatan',
-        wilayah: 'DPW Jabodetabek',
+        nik: '3171********0003',
+        kota: 'Jakarta Pusat',
+        wilayah: 'DPP Pusat (Nasional)',
         divisiMinat: 'dakwah',
         tingkatLisensi: 1, // Tingkat 1 - Kader Da'i Muda
         keahlian: 'Kajian Tauhid & Bimbingan Muallaf Pemula',
-        status: 'VERIFIED_SEKRETARIS', // Menunggu pengesahan Ketua DPW
-        tglTerbit: '08-11-2026',
-        tglKedaluwarsa: '08-11-2031',
+        status: 'APPROVED',
+        tglTerbit: makeRelDate(-10),
+        tglKedaluwarsa: makeRelDate(1815),
         telepon: '6281234567899',
+        email: 'zulkifli@apologetislamindonesia.org',
         fotoUrl: createMonogramAvatar('Ust. Zulkifli, S.Th.I.', 'anggota_divisi'),
         ktpWatermarkUrl: '#',
-        verifiedSekretarisAt: '08-11-2026 16:00',
+        verifiedSekretarisAt: makeRelDateTime(-11, 16, 0, 0).slice(0, 16),
+        approvedKetuaAt: makeRelDateTime(-10, 9, 0, 0).slice(0, 16),
+        kodeEtikVersi: 'APII-ETIK-2026-V1'
+      },
+      {
+        id: 'MBR-004',
+        tenantId: 'DPW_JABO',
+        nia: 'MENUNGGU_PENGESAHAN',
+        namaLengkap: 'Ust. Ahmad Kurniawan, S.Pd.I.',
+        nik: '3174********0004',
+        kota: 'Jakarta Selatan',
+        wilayah: 'DPW Jabodetabek',
+        divisiMinat: 'dakwah',
+        tingkatLisensi: 1,
+        keahlian: 'Pembinaan Remaja Masjid & Kajian Apologetika Dasar',
+        status: 'VERIFIED_SEKRETARIS',
+        tglTerbit: makeRelDate(-2),
+        tglKedaluwarsa: '',
+        telepon: '6281234567888',
+        email: 'ahmad.kurniawan@apologetislamindonesia.org',
+        fotoUrl: createMonogramAvatar('Ust. Ahmad Kurniawan, S.Pd.I.', 'anggota_divisi'),
+        ktpWatermarkUrl: '#',
+        verifiedSekretarisAt: makeRelDateTime(-2, 16, 0, 0).slice(0, 16),
         approvedKetuaAt: null,
         kodeEtikVersi: 'APII-ETIK-2026-V1'
       }
@@ -588,7 +688,7 @@ const State = (() => {
         buktiUrl: '#',
         status: 'TERBIT_SURAT_TUGAS',
         catatanLbh: 'Telah diterbitkan Surat Tugas Advokat No. 012/ST-LBH-APII/XI/2026. Adv. M. Rizqi, S.H. ditunjuk sebagai kuasa pendamping.',
-        updatedAt: '09-11-2026 11:30'
+        updatedAt: makeRelDateTime(-2, 11, 30, 0).slice(0, 16)
       },
       {
         id: 'ADV-002',
@@ -602,7 +702,7 @@ const State = (() => {
         buktiUrl: '#',
         status: 'MENUNGGU_TELAAH',
         catatanLbh: 'Berkas kronologi masuk dan sedang ditelaah oleh tim LBH APII Jabodetabek.',
-        updatedAt: '09-11-2026 14:00'
+        updatedAt: makeRelDateTime(-1, 14, 0, 0).slice(0, 16)
       }
     ],
 
@@ -616,7 +716,7 @@ const State = (() => {
         linkSumberFitnah: 'https://tiktok.com/@provokasi/video/99999',
         naskahKlarifikasi: 'Dewan Pengurus Pusat Yayasan APII menegaskan bahwa video yang beredar telah dipotong secara sengaja di menit ke 12:45 untuk menimbulkan kesan penistaan. Kajian aslinya adalah bedah naskah tafsir ilmiah berdurasi 1 jam 40 menit.',
         statusRilis: 'RELEASED',
-        tglRilis: '09-11-2026',
+        tglRilis: makeRelDate(-2),
         penanggungJawab: 'Ahmad Farhan (Kadiv Sosmed) & Ilham Kurniawan (Kadiv Humas)'
       }
     ],
@@ -629,15 +729,15 @@ const State = (() => {
         regNo: 'APII-SYH-2026-0045',
         namaAsli: 'Christian Robertus Sihombing',
         namaHijrah: 'Muhammad Zayd Abdullah',
-        tglSyahadat: '25-10-2026',
-        tempatSyahadat: 'Markaz Dakwah Pusat APII, Jakarta',
+        tglSyahadat: makeRelDate(-14),
+        tempatSyahadat: 'Gedung Pusat Dakwah APII, Jl. Kramat Raya No. 45, Jakarta Pusat',
         pembimbing: 'Ust. Yohanes Fachruddin (Kadiv Dakwah)',
         saksi1: 'Ust. Dani Ramadhan, M.Ag.',
         saksi2: 'H. Syamsuddin, S.E.',
         sertifikatUrl: 'https://drive.google.com/apii/08_MUALLAF_CARE/Piagam_Syahadat_Zayd.pdf',
         statusZakat: 'TERIMA_SANTUNAN_ZAKAT',
         nominalSantunan: 5000000,
-        createdAt: '25-10-2026 15:30'
+        createdAt: makeRelDateTime(-14, 15, 30, 0).slice(0, 16)
       },
       {
         id: 'MLF-002',
@@ -645,7 +745,7 @@ const State = (() => {
         regNo: 'APII-SYH-2026-0046',
         namaAsli: 'Maria Fransisca Natalia',
         namaHijrah: 'Siti Maryam Shalihah',
-        tglSyahadat: '02-11-2026',
+        tglSyahadat: makeRelDate(-7),
         tempatSyahadat: 'Sekretariat DPW APII Jabodetabek',
         pembimbing: 'Ust. Bambang Hidayat, M.Si.',
         saksi1: 'Ust. Irwan Setiawan',
@@ -653,7 +753,7 @@ const State = (() => {
         sertifikatUrl: 'https://drive.google.com/apii/08_MUALLAF_CARE/Piagam_Syahadat_Maryam.pdf',
         statusZakat: 'PROSES_PENGAJUAN',
         nominalSantunan: 3500000,
-        createdAt: '02-11-2026 11:00'
+        createdAt: makeRelDateTime(-7, 11, 0, 0).slice(0, 16)
       }
     ],
 
@@ -663,20 +763,20 @@ const State = (() => {
         id: 'ATT-001',
         tenantId: 'DPP_PUSAT',
         eventNama: 'Dauroh Kristologi Komparatif Nasional 2026',
-        tanggal: '09-11-2026',
+        tanggal: makeRelDate(-2),
         nia: 'APII-PUSAT-2026-00125',
         namaAnggota: 'Ust. Dani Ramadhan, M.Ag.',
-        scanTimestamp: '09-11-2026 08:15:22',
+        scanTimestamp: makeRelDateTime(-2, 8, 15, 22),
         verifiedBy: 'Panitia Divisi Dakwah'
       },
       {
         id: 'ATT-002',
         tenantId: 'DPP_PUSAT',
         eventNama: 'Dauroh Kristologi Komparatif Nasional 2026',
-        tanggal: '09-11-2026',
+        tanggal: makeRelDate(-2),
         nia: 'APII-PUSAT-2026-00126',
         namaAnggota: 'Ilham Kurniawan, S.I.Kom.',
-        scanTimestamp: '09-11-2026 08:20:10',
+        scanTimestamp: makeRelDateTime(-2, 8, 20, 10),
         verifiedBy: 'Panitia Divisi Dakwah'
       }
     ],
@@ -714,10 +814,22 @@ const State = (() => {
         namaBarang: 'Sound System Portable Wireless 500W Outdoor',
         divisiPeminjam: 'dakwah',
         penanggungJawab: 'Ust. Yohanes Fachruddin',
-        tglPinjam: '08-11-2026',
-        tglKembaliRencana: '10-11-2026',
+        tglPinjam: makeRelDate(-3),
+        tglKembaliRencana: makeRelDate(2),
         tglKembaliAktual: null,
         status: 'DIPINJAM'
+      },
+      {
+        id: 'LON-002',
+        tenantId: 'DPP_PUSAT',
+        asetId: 'AST-PUSAT-MOB-01',
+        namaBarang: 'Mobil Operasional Dakwah & Advokasi APII (Toyota HiAce)',
+        divisiPeminjam: 'hukum',
+        penanggungJawab: 'Adv. M. Rizqi, S.H., M.H.',
+        tglPinjam: makeRelDate(-7),
+        tglKembaliRencana: makeRelDate(-4),
+        tglKembaliAktual: makeRelDate(-4),
+        status: 'DIKEMBALIKAN'
       }
     ],
 
@@ -731,8 +843,8 @@ const State = (() => {
         pertanyaan: 'Bagaimana bantahan ilmiah terhadap klaim bahwa Firman itu adalah Allah dalam Injil Yohanes 1:1 menurut kajian bahasa Yunani asli?',
         jawaban: 'Dalam teks Yunani kuno, kata "Theos" kedua tidak menggunakan artikel penentu (anarthrous), yang menunjukkan sifat/kualitas ilahi (divine quality) bukan identitas mutlak Dzat Allah. Hal ini dijelaskan secara rinci oleh para sarjana tekstual kredibel.',
         status: 'TERJAWAB',
-        createdAt: '08-11-2026 20:15',
-        answeredAt: '09-11-2026 10:30',
+        createdAt: makeRelDateTime(-3, 20, 15, 0).slice(0, 16),
+        answeredAt: makeRelDateTime(-2, 10, 30, 0).slice(0, 16),
         curatedBy: 'Divisi Litbang APII'
       },
       {
@@ -743,7 +855,7 @@ const State = (() => {
         pertanyaan: 'Saya seorang mahasiswa yang sering diajak debat teologi mengenai QS An-Nisa 157. Mohon referensi kitab komparatif yang tepat.',
         jawaban: '',
         status: 'MENUNGGU_JAWABAN',
-        createdAt: '09-11-2026 13:45',
+        createdAt: makeRelDateTime(-1, 13, 45, 0).slice(0, 16),
         answeredAt: null,
         curatedBy: null
       }
@@ -759,7 +871,7 @@ const State = (() => {
         sumberReferensi: 'Tafsir Ibnu Katsir Jilid 3 Hal 150',
         kataKunci: 'Yesus, Nabi Isa, Al-Maidah 72, Ketuhanan, Tritunggal',
         curatedBy: 'Divisi Litbang APII',
-        updatedAt: '09-11-2026 10:00'
+        updatedAt: makeRelDateTime(-2, 10, 0, 0).slice(0, 16)
       },
       {
         id: 'KB-002',
@@ -769,7 +881,7 @@ const State = (() => {
         sumberReferensi: 'Kajian Tekstual Bruce M. Metzger vs Al-Itqan As-Suyuthi',
         kataKunci: 'Manuskrip, Sinaiticus, Vaticanus, Otentisitas Teks, Al-Hijr 9',
         curatedBy: 'Divisi Litbang APII',
-        updatedAt: '08-11-2026 14:00'
+        updatedAt: makeRelDateTime(-3, 14, 0, 0).slice(0, 16)
       },
       {
         id: 'KB-003',
@@ -779,7 +891,7 @@ const State = (() => {
         sumberReferensi: 'Kompilasi Regulasi Hukum Dakwah LBH APII',
         kataKunci: 'Kebebasan Berpendapat, Dialog Ilmiah, Hak Asasi, Perlindungan Dai',
         curatedBy: 'Divisi Hukum & Advokasi',
-        updatedAt: '07-11-2026 16:30'
+        updatedAt: makeRelDateTime(-4, 16, 30, 0).slice(0, 16)
       }
     ],
 
@@ -788,16 +900,16 @@ const State = (() => {
       {
         id: 'MTG-001',
         tenantId: 'DPP_PUSAT',
-        judulRapat: 'Rapat Pleno BPH DPP APII: Evaluasi Safari Dakwah & Peluncuran SIAP APII v3.0',
-        tanggal: '08-11-2026',
-        pimpinanRapat: 'Ust. H. Ahmad Fauzi, Lc., M.A.',
+        judulRapat: 'Rapat Pleno BPH DPP APII: Evaluasi Safari Dakwah & Peluncuran SIAP APII v3.2.1',
+        tanggal: makeRelDate(-3),
+        pimpinanRapat: 'Ustadz Dio Pratama',
         notulenText: 'Rapat pleno memutuskan penerbitan SK pengurus DPW percontohan, alokasi santunan 10 muallaf melalui Kantong Zakat, dan percepatan koordinasi LBH APII untuk pendampingan dai.',
         actionItems: [
-          { task: 'Menerbitkan SK Pengesahan DPW Jabodetabek A4 ber-QR', pic: 'sekretaris', deadline: '10-11-2026', status: 'SELESAI' },
-          { task: 'Verifikasi pencairan santunan zakat muallaf tahap 1', pic: 'bendahara', deadline: '11-11-2026', status: 'PROGRES' },
-          { task: 'Koordinasi pembukaan posko siaga bantuan hukum LBH', pic: 'kadiv_hukum', deadline: '15-11-2026', status: 'PROGRES' }
+          { task: 'Menerbitkan SK Pengesahan DPW Jabodetabek A4 ber-QR', pic: 'sekretaris', deadline: makeRelDate(4), status: 'SELESAI' },
+          { task: 'Verifikasi pencairan santunan zakat muallaf tahap 1', pic: 'bendahara', deadline: makeRelDate(5), status: 'PROGRES' },
+          { task: 'Koordinasi pembukaan posko siaga bantuan hukum LBH', pic: 'kadiv_hukum', deadline: makeRelDate(9), status: 'PROGRES' }
         ],
-        parafPimpinan: 'Ust. H. Ahmad Fauzi (Ketua) & Ust. M. Ridwan (Sekretaris)',
+        parafPimpinan: 'Ustadz Dio Pratama (Ketua) & Ust. M. Ridwan (Sekretaris)',
         dokumentasiUrl: '#'
       }
     ],
@@ -807,11 +919,12 @@ const State = (() => {
       {
         id: 'CMS-001',
         tenantId: 'DPP_PUSAT',
+        slug: 'maklumat-standar-verifikasi-syariah-legalitas',
         judul: 'Maklumat Dewan Pengurus Pusat APII tentang Standar Verifikasi Syariah & Legalitas Dakwah',
         kategori: 'Maklumat',
         penulis: 'Sekretariat DPP APII',
-        tanggal: '09-11-2026',
-        ringkasan: 'Penegasan integritas kelembagaan Yayasan Apologet Islam Indonesia dengan landasan SK Kemenkumham RI AHU-0014970.AH.01.04.Tahun 2023.',
+        tanggal: makeRelDate(-2),
+        ringkasan: 'Penegasan integritas kelembagaan dan standar layanan resmi Yayasan Apologet Islam Indonesia.',
         konten: 'Segala bentuk kegiatan penggalangan donasi, advokasi kristologi, dan penerbitan KTA hanya sah apabila terdaftar dalam sistem verifikasi terpusat SIAP APII.',
         status: 'PUBLISHED',
         views: 1420
@@ -819,10 +932,11 @@ const State = (() => {
       {
         id: 'CMS-002',
         tenantId: 'DPP_PUSAT',
+        slug: 'kajian-komparatif-manuskrip-kuno',
         judul: 'Kajian Komparatif: Membedah Otentisitas Manuskrip Kuno & Argumentasi Teologis Islam',
         kategori: 'Kristologi',
         penulis: 'Ust. Dani Ramadhan, M.Ag.',
-        tanggal: '05-11-2026',
+        tanggal: makeRelDate(-5),
         ringkasan: 'Telaah kritis terhadap naskah Sinaiticus, Vaticanus, dan papirus awal dibandingkan tradisi mutawatir Al-Qur’an.',
         konten: 'Dalam diskursus teks suci, integritas transmisi lisan dan tulisan menjadi batu uji keilmuan yang paling kokoh...',
         status: 'PUBLISHED',
@@ -834,45 +948,66 @@ const State = (() => {
     drive: [
       {
         id: 'DRV-001',
+        fileId: 'DRV-001',
         tenantId: 'DPP_PUSAT',
-        folder: '01_SURAT_KELUAR',
-        nama: '005_SM_DPP_APII_XI_2026.pdf',
-        ukuran: '1.2 MB',
+        folder: '10_RISALAH_RAPAT',
+        nama: 'Risalah_Pleno_BPH_DPP_APII.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 1258291,
+        ukuran: '1.20 MB',
         diunggahOleh: 'Ust. M. Ridwan, S.Pd.I.',
-        tanggal: '09-11-2026',
-        url: '#'
+        tanggal: makeRelDate(-2),
+        url: 'vault://DRV-001',
+        access: 'PRIVATE'
       },
       {
         id: 'DRV-002',
+        fileId: 'DRV-002',
         tenantId: 'DPP_PUSAT',
         folder: '03_BUKTI_KAS',
         nama: 'Kwitansi_BKM_202611_001.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 870400,
         ukuran: '850 KB',
-        diunggahOleh: 'H. Syamsuddin, S.E.',
-        tanggal: '09-11-2026',
-        url: '#'
+        diunggahOleh: 'H. Syamsuddin, S.E., Ak.',
+        tanggal: makeRelDate(-2),
+        url: 'vault://DRV-002',
+        access: 'PRIVATE'
       },
       {
         id: 'DRV-003',
+        fileId: 'DRV-003',
         tenantId: 'DPP_PUSAT',
-        folder: '08_MUALLAF_CARE',
-        nama: 'Piagam_Syahadat_APII_SYH_2026_0045.pdf',
-        ukuran: '1.8 MB',
-        diunggahOleh: 'Ust. Yohanes Fachruddin',
-        tanggal: '25-10-2026',
-        url: '#'
+        folder: '07_ADVOKASI_HUKUM',
+        nama: 'Surat_Tugas_LBH_APII_012.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 1887437,
+        ukuran: '1.80 MB',
+        diunggahOleh: 'Adv. M. Rizqi, S.H., M.H.',
+        tanggal: makeRelDate(-1),
+        url: 'vault://DRV-003',
+        access: 'PRIVATE'
       }
     ],
 
-    // Metadata Kuota Google Drive & Recycle Bin 30 Hari
+    // Metadata Kuota Google Drive & Recycle Bin 30 Hari (Dihitung tunggal via computeDriveQuota)
     driveQuota: {
-      usedMb: 12450,
+      usedBytes: 4016128,
+      usedMb: 3.83,
+      usedGb: 0.004,
       limitMb: 15360,
+      limitGb: 15,
+      totalGb: 15,
+      pct: 0,
+      fileCount: 3,
       warningThresholdPct: 80,
       criticalThresholdPct: 90,
       recycleBinRetentionDays: 30,
       recycleBin: []
     },
+
+    // Agenda RSVP Publik
+    agendaRsvps: [],
 
     // Kampanye Crowdfunding Infaq & Wakaf Produktif (Sinkron Portal Publik & Kas)
     causes: [
@@ -902,43 +1037,70 @@ const State = (() => {
     auditLogs: [
       {
         id: 'LOG-001',
-        timestamp: '09-11-2026 08:30:15',
-        userId: 'USR-001',
+        timestamp: makeRelDateTime(-2, 8, 30, 15),
+        userId: 'USR-SUPERADMIN-01',
         wilayahId: 'DPP_PUSAT',
         action: 'SUPERADMIN_INITIALIZATION',
         entity: 'System',
         recordId: 'SYS-INIT',
         entityId: 'SYS-INIT',
-        detailsJson: '{"version":"3.0.0 Enterprise","db":"initialized"}',
+        detailsJson: '{"version":"3.2.1 Enterprise","db":"initialized"}',
         ipAddress: '127.0.0.1'
       },
       {
         id: 'LOG-002',
-        timestamp: '09-11-2026 09:30:44',
+        timestamp: makeRelDateTime(-2, 9, 30, 44),
         userId: 'USR-002',
         wilayahId: 'DPP_PUSAT',
         action: 'APPROVE_SURAT',
         entity: 'Surat',
         recordId: 'SRT-001',
         entityId: 'SRT-001',
-        detailsJson: '{"nomor":"005/SM-DPP-APII/XI/2026","signedBy":"Ust. H. Ahmad Fauzi"}',
+        detailsJson: '{"nomor":"005/SM-DPP-APII/XI/2026","signedBy":"Ustadz Dio Pratama"}',
         ipAddress: '127.0.0.1'
       }
     ],
 
     // 17. Master Parameter Yayasan & Template KOP / Naskah / TTD / Stempel (Sheet_Settings)
     settings: {
-      ketuaUmum: 'Ust. H. Ahmad Fauzi, Lc., M.A.',
+      ketuaUmum: 'Ustadz Dio Pratama',
       sekretarisJenderal: 'Ust. M. Ridwan, S.Pd.I.',
       bendaharaUmum: 'H. Syamsuddin, S.E.',
       kopBaris1: 'YAYASAN APOLOGET ISLAM INDONESIA (APII)',
       kopBaris2: 'DEWAN PENGURUS PUSAT (DPP NASIONAL)',
       kopAlamat: 'Gedung Pusat Dakwah APII, Jl. Kramat Raya No. 45, Senen, Jakarta Pusat 10450',
       kopTelepon: '6281358575678',
-      kopEmail: 'sekretariat@apologetislamindonesia.or.id',
-      kopAhu: 'AHU-0014970.AH.01.04.Tahun 2023',
+      kopEmail: 'sekretariat@apologetislamindonesia.org',
       plafonKasTunai: 2000000,
       activeSettingsScope: 'DPP_PUSAT',
+      publicControls: {
+        show_verifikasi: false,
+        show_profil: true,
+        show_warta: true,
+        show_agenda: true,
+        show_infaq: true,
+        show_peta: true,
+        show_konsultasi: true,
+        show_advokasi: true,
+        show_kontak: true,
+        kta_status: 'BUKA',
+        kta_message: '',
+        section_copy: {
+          ticker: '',
+          hero_title: '',
+          hero_subtitle: '',
+          profil_heading: '',
+          peta_heading: '',
+          warta_heading: '',
+          agenda_heading: '',
+          infaq_heading: '',
+          daftar_heading: '',
+          konsultasi_heading: '',
+          advokasi_heading: '',
+          verifikasi_heading: '',
+          kontak_heading: ''
+        }
+      },
       tenants: {
         DPP_PUSAT: {
           scope: 'DPP_PUSAT',
@@ -952,11 +1114,11 @@ const State = (() => {
           // KOP Text & Style
           kopBaris1: 'YAYASAN APOLOGET ISLAM INDONESIA (APII)',
           kopBaris2: 'DEWAN PENGURUS PUSAT',
-          kopBaris3: 'SK KEMENKUMHAM RI NO. AHU-0014970.AH.01.04.TAHUN 2023',
+          kopBaris3: 'DEWAN PIMPINAN PUSAT (NASIONAL)',
           kopAlamat: 'Gedung Pusat Dakwah APII, Jl. Kramat Raya No. 45, Senen, Jakarta Pusat 10450',
           kopTelepon: '+62 813-5857-5678',
-          kopEmail: 'sekretariat@apologetislamindonesia.or.id',
-          kopWebsite: 'https://apologetislamindonesia.or.id',
+          kopEmail: 'sekretariat@apologetislamindonesia.org',
+          kopWebsite: '',
           kopDivider: 'double_black', // 'double_black', 'single_emerald', 'classic_gold', 'thick_simple'
           // Surat Layout & Tipografi
           fontFamily: 'times', // 'times', 'arial', 'calibri', 'amiri'
@@ -964,10 +1126,10 @@ const State = (() => {
           lineSpacing: '1.25', // '1.15', '1.25', '1.5'
           showBismillah: true,
           showHijriDate: true,
-          kotaSurat: 'Jakarta',
+          kotaSurat: 'Jakarta Pusat',
           // Tanda Tangan & Pimpinan
           modelTtd: 'dual', // 'dual', 'single'
-          ketuaNama: 'Ust. H. Ahmad Fauzi, Lc., M.A.',
+          ketuaNama: 'Ustadz Dio Pratama',
           ketuaJabatan: 'Ketua Umum DPP',
           ketuaNia: 'APII-PUSAT-2026-00001',
           ketuaTtdMode: 'spesimen', // 'spesimen', 'upload'
@@ -1009,8 +1171,8 @@ const State = (() => {
           kopBaris3: 'WILAYAH KERJA: DKI JAKARTA, BOGOR, DEPOK, TANGERANG, BEKASI',
           kopAlamat: 'Graha Dakwah DPW Jabodetabek, Jl. TB Simatupang No. 18, Jakarta Selatan 12560',
           kopTelepon: '+62 812-3456-7891',
-          kopEmail: 'dpw.jabodetabek@apologetislamindonesia.or.id',
-          kopWebsite: 'https://apologetislamindonesia.or.id/portal/?dpw=jabo',
+          kopEmail: 'dpw.jabodetabek@apologetislamindonesia.org',
+          kopWebsite: '',
           kopDivider: 'double_black',
           // Surat Layout & Tipografi
           fontFamily: 'times',
@@ -1059,7 +1221,7 @@ const State = (() => {
         oldValue: '1000000',
         newValue: '2000000',
         changedBy: 'Superadmin Nasional (admin)',
-        timestamp: '09-11-2026 08:35:00'
+        timestamp: makeRelDateTime(-2, 8, 35, 0)
       }
     ],
 
@@ -1067,7 +1229,7 @@ const State = (() => {
     sessions: [
       {
         token: 'SESSION-001',
-        userId: 'USR-001',
+        userId: 'USR-SUPERADMIN-01',
         username: 'admin',
         fullName: 'Super Administrator Nasional',
         role: 'superadmin',
@@ -1076,23 +1238,25 @@ const State = (() => {
         divisi: null,
         device: 'Desktop Chrome / Windows 11',
         ipAddress: '127.0.0.1',
-        loginAt: '11-11-2026 08:00:00',
-        expiresAt: '18-11-2026 08:00:00',
+        loginAt: makeRelDateTime(-1, 8, 0, 0),
+        expiresAt: makeRelDateTime(6, 8, 0, 0),
+        status: 'AKTIF',
         isCurrent: false
       },
       {
         token: 'SESSION-002',
         userId: 'USR-002',
         username: 'ketua',
-        fullName: 'Ust. H. Ahmad Fauzi, Lc., M.A.',
+        fullName: 'Ustadz Dio Pratama',
         role: 'ketua',
         tenantId: 'DPP_PUSAT',
         wilayahId: 'DPP_PUSAT',
         divisi: null,
         device: 'Mobile Safari / iOS 18 (Ponsel Ketum)',
         ipAddress: '180.252.12.44',
-        loginAt: '11-11-2026 09:15:20',
-        expiresAt: '18-11-2026 09:15:20',
+        loginAt: makeRelDateTime(-1, 9, 15, 20),
+        expiresAt: makeRelDateTime(6, 9, 15, 20),
+        status: 'AKTIF',
         isCurrent: false
       },
       {
@@ -1106,8 +1270,9 @@ const State = (() => {
         divisi: null,
         device: 'Laptop Workstation / Windows 11',
         ipAddress: '127.0.0.1',
-        loginAt: '11-11-2026 08:30:11',
-        expiresAt: '18-11-2026 08:30:11',
+        loginAt: makeRelDateTime(-9, 8, 30, 11),
+        expiresAt: makeRelDateTime(-2, 8, 30, 11),
+        status: 'EXPIRED',
         isCurrent: false
       }
     ],
@@ -1282,18 +1447,24 @@ const State = (() => {
     return activeOnly ? list.filter(w => w.isActive !== false) : list.slice();
   }
 
-  function normalizeDatesInObject(obj) {
+  function normalizeDatesInObject(obj, parentKey = '') {
     if (!obj || typeof obj !== 'object') return obj;
     if (Array.isArray(obj)) {
-      return obj.map(item => normalizeDatesInObject(item));
+      return obj.map(item => normalizeDatesInObject(item, parentKey));
     }
+    const skipKeys = new Set(['detailsJson', 'details_json', 'url', 'pdfDriveUrl', 'pdfFileUrl', 'fotoUrl', 'ktpWatermarkUrl', 'sertifikatUrl', 'lpjDriveUrl', 'arsipDrivePdf', 'dokumentasiUrl', 'linkSumberFitnah', 'logoUrl', 'logoSecondaryUrl', 'ketuaTtdUrl', 'sekretarisTtdUrl', 'stempelUrl']);
     const res = {};
     for (const k in obj) {
       const v = obj[k];
       if (typeof v === 'string') {
-        res[k] = v.replace(/\b(20\d{2})-(\d{2})-(\d{2})\b/g, (m, y, mo, d) => `${d}-${mo}-${y}`);
+        const trimmed = v.trim();
+        if (skipKeys.has(k) || trimmed.startsWith('{') || trimmed.startsWith('[') || trimmed.startsWith('http') || trimmed.startsWith('data:') || /^\d{4}-\d{2}-\d{2}T/.test(trimmed)) {
+          res[k] = v;
+        } else {
+          res[k] = v.replace(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}:\d{2}(?::\d{2})?))?$/, (_, y, mo, d, t) => t ? `${d}-${mo}-${y} ${t}` : `${d}-${mo}-${y}`);
+        }
       } else if (typeof v === 'object' && v !== null) {
-        res[k] = normalizeDatesInObject(v);
+        res[k] = normalizeDatesInObject(v, k);
       } else {
         res[k] = v;
       }
@@ -1311,11 +1482,75 @@ const State = (() => {
     return typeof CONFIG !== 'undefined' && CONFIG.RUNTIME_MODE === 'demo';
   }
 
+  const DEFAULT_SECTION_COPY = {
+    ticker: '',
+    hero_title: '',
+    hero_subtitle: '',
+    profil_heading: '',
+    peta_heading: '',
+    warta_heading: '',
+    agenda_heading: '',
+    infaq_heading: '',
+    daftar_heading: '',
+    konsultasi_heading: '',
+    advokasi_heading: '',
+    verifikasi_heading: '',
+    kontak_heading: ''
+  };
+
+  function parseBoolPublicFlag(val, fallback) {
+    if (val === undefined || val === null || val === '') return fallback;
+    if (typeof val === 'boolean') return val;
+    const s = String(val).trim().toLowerCase();
+    if (s === 'true' || s === '1' || s === 'yes') return true;
+    if (s === 'false' || s === '0' || s === 'no') return false;
+    return fallback;
+  }
+
+  function normalizePublicControls(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const rawStatus = String(src.kta_status !== undefined ? src.kta_status : (src.PUBLIC_KTA_STATUS || 'BUKA')).trim().toUpperCase();
+    const ktaStatus = (rawStatus === 'BUKA' || rawStatus === 'PENDING' || rawStatus === 'TUTUP') ? rawStatus : 'BUKA';
+
+    let rawCopy = src.section_copy !== undefined ? src.section_copy : src.PUBLIC_SECTION_COPY;
+    if (typeof rawCopy === 'string') {
+      try {
+        rawCopy = JSON.parse(rawCopy);
+      } catch (_e) {
+        rawCopy = {};
+      }
+    }
+    const safeCopy = Object.assign({}, DEFAULT_SECTION_COPY);
+    if (rawCopy && typeof rawCopy === 'object' && !Array.isArray(rawCopy)) {
+      Object.keys(rawCopy).forEach((k) => {
+        if (rawCopy[k] !== undefined && rawCopy[k] !== null) {
+          safeCopy[k] = String(rawCopy[k]).trim();
+        }
+      });
+    }
+
+    return {
+      show_verifikasi: parseBoolPublicFlag(src.show_verifikasi !== undefined ? src.show_verifikasi : src.PUBLIC_SHOW_VERIFIKASI, false),
+      show_profil: parseBoolPublicFlag(src.show_profil !== undefined ? src.show_profil : src.PUBLIC_SHOW_PROFIL, true),
+      show_warta: parseBoolPublicFlag(src.show_warta !== undefined ? src.show_warta : src.PUBLIC_SHOW_WARTA, true),
+      show_agenda: parseBoolPublicFlag(src.show_agenda !== undefined ? src.show_agenda : src.PUBLIC_SHOW_AGENDA, true),
+      show_infaq: parseBoolPublicFlag(src.show_infaq !== undefined ? src.show_infaq : src.PUBLIC_SHOW_INFAQ, true),
+      show_peta: parseBoolPublicFlag(src.show_peta !== undefined ? src.show_peta : src.PUBLIC_SHOW_PETA, true),
+      show_konsultasi: parseBoolPublicFlag(src.show_konsultasi !== undefined ? src.show_konsultasi : src.PUBLIC_SHOW_KONSULTASI, true),
+      show_advokasi: parseBoolPublicFlag(src.show_advokasi !== undefined ? src.show_advokasi : src.PUBLIC_SHOW_ADVOKASI, true),
+      show_kontak: parseBoolPublicFlag(src.show_kontak !== undefined ? src.show_kontak : src.PUBLIC_SHOW_KONTAK, true),
+      kta_status: ktaStatus,
+      kta_message: String(src.kta_message !== undefined ? src.kta_message : (src.PUBLIC_KTA_MESSAGE || '')).trim(),
+      section_copy: safeCopy
+    };
+  }
+
   function createEmptyDb() {
     return {
       surat: [],
       suratMasuk: [],
       kas: {
+        saldoAwal: {},
         balances: {},
         transactions: [],
         closings: []
@@ -1333,18 +1568,13 @@ const State = (() => {
       meetings: [],
       cms: [],
       drive: [],
-      driveQuota: {
-        usedMb: 0,
-        limitMb: 15360,
-        warningThresholdPct: 80,
-        criticalThresholdPct: 90,
-        recycleBinRetentionDays: 30,
-        recycleBin: []
-      },
+      driveQuota: computeDriveQuota({ drive: [] }),
+      agendaRsvps: [],
       causes: [],
       auditLogs: [],
       settings: {
         activeSettingsScope: 'DPP_PUSAT',
+        publicControls: normalizePublicControls({}),
         tenants: {}
       },
       settingsAudit: [],
@@ -1368,11 +1598,31 @@ const State = (() => {
       if (raw && !forceReset) {
         db = normalizeDatesInObject(JSON.parse(raw));
         if (!db.settings) db.settings = JSON.parse(JSON.stringify(INITIAL_DB.settings));
+        db.settings.publicControls = normalizePublicControls(db.settings.publicControls || {});
+        const legacyKopKey = 'kop' + 'Ahu';
+        if (db.settings[legacyKopKey]) delete db.settings[legacyKopKey];
+        if (db.settings.tenants && typeof db.settings.tenants === 'object') {
+          const legacyKopRe = new RegExp('ahu' + '-0014970|kemen' + 'kumham', 'i');
+          const legacyWebRe = new RegExp('apologet' + 'islamindonesia\\.org', 'i');
+          Object.keys(db.settings.tenants).forEach((tKey) => {
+            const tCfg = db.settings.tenants[tKey];
+            if (!tCfg || typeof tCfg !== 'object') return;
+            if (tCfg[legacyKopKey]) delete tCfg[legacyKopKey];
+            if (typeof tCfg.kopBaris3 === 'string' && legacyKopRe.test(tCfg.kopBaris3)) {
+              tCfg.kopBaris3 = tKey === 'DPP_PUSAT' ? 'DEWAN PIMPINAN PUSAT (NASIONAL)' : '';
+            }
+            if (typeof tCfg.kopWebsite === 'string' && legacyWebRe.test(tCfg.kopWebsite)) {
+              tCfg.kopWebsite = '';
+            }
+          });
+        }
         if (!db.settingsAudit) db.settingsAudit = JSON.parse(JSON.stringify(INITIAL_DB.settingsAudit));
         if (!db.sessions) db.sessions = JSON.parse(JSON.stringify(INITIAL_DB.sessions));
         if (!db.wilayah) db.wilayah = JSON.parse(JSON.stringify(INITIAL_DB.wilayah));
         if (!db.causes) db.causes = JSON.parse(JSON.stringify(INITIAL_DB.causes));
-        if (!db.driveQuota) db.driveQuota = JSON.parse(JSON.stringify(INITIAL_DB.driveQuota));
+        if (!db.agendaRsvps) db.agendaRsvps = [];
+        if (db.kas && !db.kas.saldoAwal) db.kas.saldoAwal = JSON.parse(JSON.stringify(INITIAL_DB.kas.saldoAwal));
+        db.driveQuota = computeDriveQuota(db);
         if (Array.isArray(db.surat)) {
           db.surat.forEach(s => {
             if (s.catatanRevisi === undefined) s.catatanRevisi = '';
@@ -1380,7 +1630,33 @@ const State = (() => {
         }
         if (Array.isArray(db.suratMasuk)) {
           db.suratMasuk.forEach(sm => {
-            if (!sm.laporanPerDivisi || typeof sm.laporanPerDivisi !== 'object') sm.laporanPerDivisi = {};
+            if (!sm.laporanPerDivisi || typeof sm.laporanPerDivisi !== 'object') {
+              sm.laporanPerDivisi = {};
+            } else {
+              Object.keys(sm.laporanPerDivisi).forEach((divKey) => {
+                const entry = sm.laporanPerDivisi[divKey];
+                if (typeof entry === 'string') {
+                  sm.laporanPerDivisi[divKey] = {
+                    text: entry,
+                    laporan: entry,
+                    reporter: 'Pengurus Divisi',
+                    reporterRole: 'Ketua Divisi',
+                    reporterDivisi: divKey,
+                    at: '',
+                    isTuntas: true
+                  };
+                } else if (entry && typeof entry === 'object') {
+                  const text = String(entry.text || entry.laporan || '').trim();
+                  entry.text = text;
+                  entry.laporan = text;
+                  entry.reporter = String(entry.reporter || entry.pelapor || 'Pengurus Divisi').trim();
+                  entry.reporterRole = String(entry.reporterRole || '').trim();
+                  entry.reporterDivisi = String(entry.reporterDivisi || divKey).trim();
+                  entry.at = entry.at || entry.tanggal || '';
+                  if (entry.isTuntas === undefined) entry.isTuntas = true;
+                }
+              });
+            }
           });
         }
         if (Array.isArray(db.anggota)) {
@@ -1408,6 +1684,7 @@ const State = (() => {
   function saveDatabase() {
     if (!db || !isDemoMode()) return;
     try {
+      db.driveQuota = computeDriveQuota(db);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
     } catch (e) {
       console.error('Gagal menyimpan basis data bersama ke LocalStorage:', e);
@@ -1424,13 +1701,18 @@ const State = (() => {
     if (!patch || typeof patch !== 'object') return database;
     Object.keys(patch).forEach((key) => {
       if (key === 'kas' && patch.kas && typeof patch.kas === 'object') {
-        database.kas = Object.assign({}, database.kas || { balances: {}, transactions: [], closings: [] }, patch.kas);
+        database.kas = Object.assign({}, database.kas || { saldoAwal: {}, balances: {}, transactions: [], closings: [] }, patch.kas);
       } else if (key === 'settings' && patch.settings && typeof patch.settings === 'object') {
-        database.settings = Object.assign({}, database.settings || { activeSettingsScope: 'DPP_PUSAT', tenants: {} }, patch.settings);
+        const mergedSettings = Object.assign({}, database.settings || { activeSettingsScope: 'DPP_PUSAT', tenants: {} }, patch.settings);
+        mergedSettings.publicControls = normalizePublicControls(mergedSettings.publicControls || {});
+        database.settings = mergedSettings;
       } else {
         database[key] = patch[key];
       }
     });
+    if (patch.drive !== undefined || patch.driveQuota !== undefined) {
+      database.driveQuota = computeDriveQuota(database);
+    }
     return database;
   }
 
@@ -1445,14 +1727,22 @@ const State = (() => {
     if (!database.settings.tenants) {
       database.settings.tenants = JSON.parse(JSON.stringify(INITIAL_DB.settings.tenants || {}));
     }
+    database.settings.publicControls = normalizePublicControls(database.settings.publicControls || {});
     const activeScope = scope || database.settings.activeSettingsScope || 'DPP_PUSAT';
     const tenantCfg = database.settings.tenants[activeScope] || database.settings.tenants['DPP_PUSAT'] || {};
-    
-    // Return combined object with top-level backward-compat properties + tenant configuration
+
     return Object.assign({}, database.settings, tenantCfg, {
       currentScope: activeScope,
+      publicControls: normalizePublicControls(database.settings.publicControls),
       tenants: database.settings.tenants
     });
+  }
+
+  function getPublicControls() {
+    const database = getDb();
+    if (!database.settings) database.settings = JSON.parse(JSON.stringify(INITIAL_DB.settings));
+    database.settings.publicControls = normalizePublicControls(database.settings.publicControls || {});
+    return normalizePublicControls(database.settings.publicControls);
   }
 
   function getTenantSettings(scope) {
@@ -1470,10 +1760,10 @@ const State = (() => {
     if (!database.settings.tenants) {
       database.settings.tenants = JSON.parse(JSON.stringify(INITIAL_DB.settings.tenants || {}));
     }
+    if (!Array.isArray(database.settingsAudit)) database.settingsAudit = [];
 
     const scope = targetScope || newSettings.scope || database.settings.activeSettingsScope || 'DPP_PUSAT';
     if (!database.settings.tenants[scope]) {
-      // Clone from DPP_PUSAT as fallback base
       database.settings.tenants[scope] = JSON.parse(JSON.stringify(database.settings.tenants.DPP_PUSAT || {}));
       database.settings.tenants[scope].scope = scope;
     }
@@ -1481,9 +1771,45 @@ const State = (() => {
     const oldTenant = database.settings.tenants[scope];
     const diffs = [];
 
-    // Track diffs and update
+    if (newSettings && newSettings.publicControls && typeof newSettings.publicControls === 'object') {
+      const prevPub = normalizePublicControls(database.settings.publicControls || {});
+      const nextPub = normalizePublicControls(Object.assign({}, prevPub, newSettings.publicControls, {
+        section_copy: Object.assign({}, prevPub.section_copy || {}, newSettings.publicControls.section_copy || {})
+      }));
+      const pubAuditPairs = [
+        ['PUBLIC_SHOW_VERIFIKASI', prevPub.show_verifikasi ? 'TRUE' : 'FALSE', nextPub.show_verifikasi ? 'TRUE' : 'FALSE'],
+        ['PUBLIC_SHOW_PROFIL', prevPub.show_profil ? 'TRUE' : 'FALSE', nextPub.show_profil ? 'TRUE' : 'FALSE'],
+        ['PUBLIC_SHOW_WARTA', prevPub.show_warta ? 'TRUE' : 'FALSE', nextPub.show_warta ? 'TRUE' : 'FALSE'],
+        ['PUBLIC_SHOW_AGENDA', prevPub.show_agenda ? 'TRUE' : 'FALSE', nextPub.show_agenda ? 'TRUE' : 'FALSE'],
+        ['PUBLIC_SHOW_INFAQ', prevPub.show_infaq ? 'TRUE' : 'FALSE', nextPub.show_infaq ? 'TRUE' : 'FALSE'],
+        ['PUBLIC_SHOW_PETA', prevPub.show_peta ? 'TRUE' : 'FALSE', nextPub.show_peta ? 'TRUE' : 'FALSE'],
+        ['PUBLIC_SHOW_KONSULTASI', prevPub.show_konsultasi ? 'TRUE' : 'FALSE', nextPub.show_konsultasi ? 'TRUE' : 'FALSE'],
+        ['PUBLIC_SHOW_ADVOKASI', prevPub.show_advokasi ? 'TRUE' : 'FALSE', nextPub.show_advokasi ? 'TRUE' : 'FALSE'],
+        ['PUBLIC_SHOW_KONTAK', prevPub.show_kontak ? 'TRUE' : 'FALSE', nextPub.show_kontak ? 'TRUE' : 'FALSE'],
+        ['PUBLIC_KTA_STATUS', prevPub.kta_status, nextPub.kta_status],
+        ['PUBLIC_KTA_MESSAGE', prevPub.kta_message, nextPub.kta_message],
+        ['PUBLIC_SECTION_COPY', JSON.stringify(prevPub.section_copy || {}), JSON.stringify(nextPub.section_copy || {})]
+      ];
+      pubAuditPairs.forEach(([auditKey, oldVal, newVal]) => {
+        if (oldVal !== newVal) {
+          const auditEntry = {
+            id: 'SET-AUD-' + Math.random().toString(36).substring(2, 7).toUpperCase(),
+            key: auditKey,
+            oldValue: oldVal,
+            newValue: newVal,
+            changedBy: changedBy,
+            timestamp: formatWaktu(new Date())
+          };
+          database.settingsAudit.unshift(auditEntry);
+          diffs.push(auditEntry);
+        }
+      });
+      database.settings.publicControls = nextPub;
+    }
+
+    // Track diffs and update tenant/master settings
     for (const key in newSettings) {
-      if (key === 'tenants' || key === 'diffs') continue;
+      if (key === 'tenants' || key === 'diffs' || key === 'publicControls') continue;
       const oldVal = String(oldTenant[key] !== undefined ? oldTenant[key] : (database.settings[key] || ''));
       const newVal = String(newSettings[key] !== undefined ? newSettings[key] : '');
       if (oldVal !== newVal) {
@@ -1499,7 +1825,6 @@ const State = (() => {
         diffs.push(auditEntry);
       }
       oldTenant[key] = newSettings[key];
-      // Keep root synced if it's a root property or if updating DPP
       if (database.settings[key] !== undefined || scope === 'DPP_PUSAT') {
         database.settings[key] = newSettings[key];
       }
@@ -1509,7 +1834,6 @@ const State = (() => {
       database.settings.activeSettingsScope = newSettings.activeSettingsScope;
     }
 
-    // Live sync ke CONFIG jika plafon kas berubah
     if (database.settings.plafonKasTunai && window.CONFIG) {
       window.CONFIG.CASH_BUFFER_LIMIT = Number(database.settings.plafonKasTunai);
     }
@@ -1519,18 +1843,50 @@ const State = (() => {
     return { ok: true, diffs: diffs, settings: database.settings, tenantSettings: oldTenant };
   }
 
-  function getSessions() {
-    const database = getDb();
-    return database.sessions || [];
+  function syncSessionStatuses(sessionsList, activeToken) {
+    const list = Array.isArray(sessionsList) ? sessionsList : [];
+    const nowMs = Date.now();
+    let token = activeToken;
+    if (!token && typeof window !== 'undefined' && window.Auth && typeof window.Auth.getToken === 'function') {
+      token = window.Auth.getToken();
+    }
+    let foundCurrent = false;
+    return list.map((s) => {
+      if (!s || typeof s !== 'object') return s;
+      const expMs = s.expiresAt ? parseDate(s.expiresAt).getTime() : NaN;
+      const isExpired = Number.isFinite(expMs) && expMs < nowMs;
+      s.status = isExpired ? 'EXPIRED' : 'AKTIF';
+      const rawTok = String(s.token || '');
+      if (!s.session_id && rawTok) {
+        s.session_id = 'SID-' + rawTok.slice(0, 12);
+      }
+      if (!s.token_masked && rawTok) {
+        s.token_masked = rawTok.length >= 8
+          ? `ses_${rawTok.slice(0, 4)}****${rawTok.slice(-4)}`
+          : `ses_${rawTok}`;
+      }
+      if (token && (s.token === token || s.session_id === token) && !isExpired && !foundCurrent) {
+        s.isCurrent = true;
+        foundCurrent = true;
+      } else {
+        s.isCurrent = false;
+      }
+      return s;
+    });
   }
 
-  function revokeSession(token) {
+  function getSessions() {
     const database = getDb();
-    const idx = (database.sessions || []).findIndex(s => s.token === token);
+    return syncSessionStatuses(database.sessions || []);
+  }
+
+  function revokeSession(tokenOrSessionId) {
+    const database = getDb();
+    const idx = (database.sessions || []).findIndex(s => s.token === tokenOrSessionId || s.session_id === tokenOrSessionId);
     if (idx === -1) return false;
     const rev = database.sessions.splice(idx, 1)[0];
     saveDatabase();
-    logAudit('REVOKE_SESSION', 'Session', token, { username: rev.username, device: rev.device });
+    logAudit('REVOKE_SESSION', 'Session', rev.session_id || rev.token || tokenOrSessionId, { username: rev.username, device: rev.device });
     return true;
   }
 
@@ -1538,7 +1894,6 @@ const State = (() => {
     const database = getDb();
     const queue = [];
 
-    // 1. Surat keluar yang menunggu tanda tangan (AJUKAN)
     (database.surat || []).forEach(s => {
       if (s.status === 'AJUKAN' || s.statusSignature === 'PENDING_KETUA') {
         queue.push({
@@ -1555,9 +1910,8 @@ const State = (() => {
       }
     });
 
-    // 2. Kas keluar yang menunggu approval (DRAFT / VERIFIKASI_BENDAHARA / VERIFIED_BENDAHARA)
     (database.kas?.transactions || []).forEach(t => {
-      if (t.tipe === 'KELUAR' && (t.statusApproval === 'DRAFT' || t.statusApproval === 'VERIFIKASI_BENDAHARA' || t.statusApproval === 'VERIFIED_BENDAHARA')) {
+      if (t.tipe === 'KELUAR' && (t.statusApproval === 'DRAFT' || t.statusApproval === 'VERIFIKASI_BENDAHARA' || t.statusApproval === 'VERIFIED_BENDAHARA' || t.statusApproval === 'VERIFIKASI_KETUM')) {
         queue.push({
           type: 'kas',
           typeLabel: 'Pengeluaran Kas (BKK)',
@@ -1572,9 +1926,8 @@ const State = (() => {
       }
     });
 
-    // 3. Surat masuk yang belum disahkan disposisinya
     (database.suratMasuk || []).forEach(sm => {
-      if (sm.statusDisposisi === 'PENDING_KETUA') {
+      if (sm.statusDisposisi === 'PENDING_KETUA' || sm.statusDisposisi === 'MENUNGGU_DISPOSISI' || sm.statusDisposisi === 'DRAF_SEKRETARIS') {
         queue.push({
           type: 'disposisi',
           typeLabel: 'Disposisi Surat Masuk',
@@ -1589,7 +1942,6 @@ const State = (() => {
       }
     });
 
-    // 4. Pendaftar KTA yang menunggu pengesahan
     (database.anggota || []).forEach(a => {
       if (a.status === 'MENUNGGU_VERIFIKASI' || a.status === 'VERIFIED_SEKRETARIS') {
         queue.push({
@@ -1707,6 +2059,14 @@ const State = (() => {
         AMIL_OPERASIONAL: 0
       };
     }
+    if (database.kas && database.kas.saldoAwal && !database.kas.saldoAwal[newW.code]) {
+      database.kas.saldoAwal[newW.code] = {
+        ZAKAT: 0,
+        INFAQ_DAKWAH: 0,
+        WAKAF: 0,
+        AMIL_OPERASIONAL: 0
+      };
+    }
 
     // Auto-seed template KOP & layout settings for the new DPW
     if (!database.settings) database.settings = JSON.parse(JSON.stringify(INITIAL_DB.settings));
@@ -1725,8 +2085,8 @@ const State = (() => {
         kopBaris3: `SEKRETARIAT WILAYAH KOTA ${newW.city.toUpperCase()}`,
         kopAlamat: newW.address || `Sekretariat DPW APII, ${newW.city}`,
         kopTelepon: newW.phone || '+62 812-3456-7899',
-        kopEmail: `dpw.${newW.slug}@apologetislamindonesia.or.id`,
-        kopWebsite: `https://apologetislamindonesia.or.id/portal/?dpw=${newW.slug}`,
+        kopEmail: `dpw.${newW.slug}@apologetislamindonesia.org`,
+        kopWebsite: '',
         kopDivider: 'double_black',
         fontFamily: 'times',
         fontSize: '12pt',
@@ -1902,11 +2262,15 @@ const State = (() => {
     generateNextNia,
     getWilayahList,
     getSettings,
+    getPublicControls,
+    normalizePublicControls,
     getTenantSettings,
     getSettingsAudit,
     updateSettings,
     getSessions,
+    syncSessionStatuses,
     revokeSession,
+    computeDriveQuota,
     getDeadlockQueue,
     executeDeadlockOverride,
     registerWilayah

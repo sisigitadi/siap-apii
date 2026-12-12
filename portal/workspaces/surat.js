@@ -7,6 +7,7 @@ window.AppWorkspaces = window.AppWorkspaces || {};
 
 window.AppWorkspaces.surat = (() => {
   let editingSuratId = null;
+  let activeFocusRecordId = null;
   let isSubmittingComposer = false;
   let isSubmittingReject = false;
   let isSubmittingSk = false;
@@ -59,7 +60,7 @@ window.AppWorkspaces.surat = (() => {
       banner = document.createElement('div');
       banner.id = containerId;
       banner.setAttribute('role', 'alert');
-      banner.className = defaultClass || 'hidden p-3.5 rounded-xl bg-[#FEF2F2] border border-red-300 text-[#991B1B] text-xs font-medium flex flex-wrap items-center justify-between gap-2';
+      banner.className = defaultClass || 'hidden p-3.5 rounded-xl bg-error-container border border-tertiary/35 text-on-error-container text-xs font-medium flex flex-wrap items-center justify-between gap-2';
       anchorEl.parentNode.insertBefore(banner, anchorEl);
     }
     return banner;
@@ -71,7 +72,7 @@ window.AppWorkspaces.surat = (() => {
     const banner = ensureInlineBanner(
       'surat-action-error-banner',
       anchor,
-      'p-3.5 rounded-xl bg-[#FEF2F2] border border-red-300 text-[#991B1B] text-xs font-medium flex flex-wrap items-center justify-between gap-2'
+      'p-3.5 rounded-xl bg-error-container border border-tertiary/35 text-on-error-container text-xs font-medium flex flex-wrap items-center justify-between gap-2'
     );
     if (!banner) return;
     if (!message) {
@@ -82,10 +83,10 @@ window.AppWorkspaces.surat = (() => {
     banner.classList.remove('hidden');
     banner.innerHTML = `
       <div class="flex items-start gap-2 min-w-0">
-        <span class="material-symbols-outlined text-[18px] text-[#991B1B] shrink-0" aria-hidden="true">error</span>
+        <span class="material-symbols-outlined text-[18px] text-on-error-container shrink-0" aria-hidden="true">error</span>
         <span class="leading-snug">${escapeHtml(message)}</span>
       </div>
-      <button type="button" id="btn-dismiss-surat-error" class="min-h-[44px] px-3 py-1.5 rounded-lg bg-white border border-red-300 text-[#991B1B] hover:bg-red-50 font-bold text-xs">
+      <button type="button" id="btn-dismiss-surat-error" class="min-h-[44px] px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-tertiary/35 text-on-error-container hover:bg-error-container font-bold text-xs">
         Tutup
       </button>
     `;
@@ -207,17 +208,15 @@ window.AppWorkspaces.surat = (() => {
     // Trigger Smart WhatsApp Relay Modal ke Ketua via Auth.resolveOfficerContact
     const targetPejabat = App.util.resolveOfficerSafe('ketua', targetTenant);
     const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
-      `*NOTIFIKASI ESTAFET SURAT DINAS MASUK*\n\n` +
+      `*NOTIFIKASI PENGAJUAN SURAT DINAS*\n\n` +
       `Assalamu'alaikum Warahmatullahi Wabarakatuh,\n` +
       `Yth. ${targetPejabat.name} (${targetPejabat.roleLabel})\n\n` +
-      `Naskah dinas baru telah diajukan dan membutuhkan persetujuan / tanda tangan elektronik Anda:\n` +
+      `Naskah dinas baru menunggu persetujuan dan tanda tangan elektronik Anda:\n` +
       `* Nomor Surat: ${nomorDisplay}\n` +
       `* Perihal: ${(savedSurat && savedSurat.perihal) || perihal}\n` +
       `* Tujuan: ${(savedSurat && savedSurat.tujuan) || tujuan}\n` +
       `* Diajukan Oleh: ${user.fullName}\n\n` +
-      `Silakan telaah dan sahkan melalui Portal Pengurus SIAP APII:\n` +
-      `https://apologetislamindonesia.or.id/portal/#surat\n\n` +
-      `_Pesan otomatis SIAP APII Enterprise v3.2_`;
+      `Silakan tinjau dan sahkan pada menu Persuratan di SIAP APII (ID: ${(savedSurat && savedSurat.id) || nomorDisplay}).`;
 
     App.showWhatsAppRelayModal(targetPejabat.name, targetPejabat.roleLabel, targetPejabat.phone, msg);
   }
@@ -243,7 +242,7 @@ window.AppWorkspaces.surat = (() => {
       const refreshBtn = document.createElement('button');
       refreshBtn.type = 'button';
       refreshBtn.id = 'btn-surat-refresh';
-      refreshBtn.className = 'min-h-[44px] px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors';
+      refreshBtn.className = 'min-h-[44px] px-4 py-2 rounded-xl border border-surface-container-highest bg-surface-container-lowest hover:bg-surface-container text-on-surface font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors';
       refreshBtn.innerHTML = '<span class="material-symbols-outlined text-[16px]" aria-hidden="true">refresh</span><span>Muat Ulang</span>';
       refreshBtn.addEventListener('click', reloadSuratWorkspace);
       headerActions.insertBefore(refreshBtn, btnSk);
@@ -270,20 +269,20 @@ window.AppWorkspaces.surat = (() => {
     }
     if (suratTitle) {
       suratTitle.textContent = canCompose
-        ? 'Persuratan Dinas & Generator SK 1-Klik'
-        : (user.role === 'ketua' ? 'Pengesahan Surat Dinas Resmi (Ketua)' : 'Inspeksi Arsip Persuratan Dinas');
+        ? 'Persuratan Dinas & Generator SK'
+        : (user.role === 'ketua' ? 'Pengesahan Surat Dinas' : 'Arsip Persuratan Dinas');
     }
     if (suratSubtitle) {
       suratSubtitle.textContent = canCompose
-        ? 'Format kertas A4, KOP resmi berstempel digital, penomoran terpusat server, dan Auto-Hijri Kemenag RI.'
-        : 'Tinjau pratinjau naskah A4 resmi yang diajukan Sekretariat, lalu berikan pengesahan TTE dan stempel basah digital atau kembalikan revisi.';
+        ? 'Format A4, KOP berstempel digital, penomoran otomatis, dan kalender Hijriah.'
+        : 'Periksa draf naskah A4 dari Sekretariat, lalu sahkan atau kembalikan untuk revisi.';
     }
     if (execBanner && execBannerText) {
       if (!canCompose) {
         execBanner.classList.remove('hidden');
         execBannerText.innerHTML = user.role === 'ketua'
-          ? '<strong>Fokus Kewenangan Ketua (PRD Bab 2.2):</strong> Penyusunan draf dan Generator SK merupakan tugas Sekretaris. Anda cukup memeriksa isi naskah pada daftar atau pratinjau lalu klik <strong>Sahkan (TTD)</strong> atau <strong>Tolak / Revisi</strong>.'
-          : '<strong>Mode Audit Persuratan (Read-Only):</strong> Penyusunan naskah hanya oleh Sekretaris dan pengesahan oleh Ketua.';
+          ? '<strong>Tugas Ketua:</strong> Periksa naskah pada daftar atau pratinjau, lalu klik <strong>Sahkan (TTD)</strong> atau <strong>Tolak / Revisi</strong>.'
+          : '<strong>Mode Hanya-Baca:</strong> Penyusunan naskah oleh Sekretaris dan pengesahan oleh Ketua.';
       } else {
         execBanner.classList.add('hidden');
       }
@@ -307,7 +306,7 @@ window.AppWorkspaces.surat = (() => {
     if (composerNotice && composerNoticeText) {
       if (!canCompose) {
         composerNotice.classList.remove('hidden');
-        composerNoticeText.innerHTML = `<strong>Mode Otorisasi / Audit (PRD Bab 2.2):</strong> Penyusunan naskah dinas adalah wewenang eksklusif <strong>Sekretaris Umum / Sekretaris DPW</strong>. Peran Anda (<strong>${escapeHtml(CONFIG.ROLES[user.role]?.label || user.role)}</strong>) bertindak memeriksa, mengesahkan (Ketua), atau auditor (Pengawas).`;
+        composerNoticeText.innerHTML = `<strong>Info Wewenang:</strong> Penyusunan naskah hanya oleh <strong>Sekretaris</strong>. Peran Anda (<strong>${escapeHtml(CONFIG.ROLES[user.role]?.label || user.role)}</strong>) dapat memeriksa atau mengesahkan naskah.`;
       } else {
         composerNotice.classList.add('hidden');
       }
@@ -329,9 +328,9 @@ window.AppWorkspaces.surat = (() => {
     if (repoStatus.state === 'loading' && visibleSurat.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="6" class="p-6 text-center text-xs text-slate-700" role="status" aria-live="polite">
-            <div class="inline-flex items-center gap-2 font-semibold text-slate-800">
-              <span class="material-symbols-outlined text-[18px] text-[#064E3B]" aria-hidden="true">hourglass_top</span>
+          <td colspan="6" class="p-6 text-center text-xs text-on-surface-variant" role="status" aria-live="polite">
+            <div class="inline-flex items-center gap-2 font-semibold text-on-surface">
+              <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">hourglass_top</span>
               <span>Memuat daftar naskah surat dinas dari server...</span>
             </div>
           </td>
@@ -342,13 +341,13 @@ window.AppWorkspaces.surat = (() => {
       tbody.innerHTML = `
         <tr>
           <td colspan="6" class="p-6 text-center">
-            <div class="max-w-md mx-auto p-4 rounded-xl bg-[#FEF2F2] border border-red-300 text-[#991B1B] flex flex-col items-center gap-3" role="alert">
+            <div class="max-w-md mx-auto p-4 rounded-xl bg-error-container border border-tertiary/35 text-on-error-container flex flex-col items-center gap-3" role="alert">
               <div class="flex items-center gap-2 text-xs font-bold">
                 <span class="material-symbols-outlined text-[20px]" aria-hidden="true">cloud_off</span>
                 <span>Gagal Memuat Persuratan Dinas</span>
               </div>
-              <p class="text-xs text-[#991B1B] leading-relaxed">${escapeHtml(errText)}</p>
-              <button type="button" id="btn-surat-retry" class="min-h-[44px] px-4 py-2 rounded-lg bg-[#064E3B] hover:bg-[#003527] text-white font-bold text-xs">
+              <p class="text-xs text-on-error-container leading-relaxed">${escapeHtml(errText)}</p>
+              <button type="button" id="btn-surat-retry" class="min-h-[44px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-white font-bold text-xs">
                 Muat Ulang
               </button>
             </div>
@@ -364,10 +363,10 @@ window.AppWorkspaces.surat = (() => {
       tbody.innerHTML = `
         <tr>
           <td colspan="6" class="p-6 text-center">
-            <div class="max-w-md mx-auto flex flex-col items-center gap-3 text-slate-700">
-              <span class="material-symbols-outlined text-[28px] text-slate-500" aria-hidden="true">mail_outline</span>
+            <div class="max-w-md mx-auto flex flex-col items-center gap-3 text-on-surface-variant">
+              <span class="material-symbols-outlined text-[28px] text-on-surface-variant" aria-hidden="true">mail_outline</span>
               <p class="text-xs leading-relaxed">${escapeHtml(emptyReason)}</p>
-              <button type="button" id="btn-surat-empty-reload" class="min-h-[44px] px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs">
+              <button type="button" id="btn-surat-empty-reload" class="min-h-[44px] px-4 py-2 rounded-lg border border-surface-container-highest bg-surface-container-lowest hover:bg-surface-container text-on-surface font-semibold text-xs">
                 Muat Ulang
               </button>
             </div>
@@ -390,9 +389,9 @@ window.AppWorkspaces.surat = (() => {
         } else if (s.status === 'AJUKAN' || s.status === 'PENDING_KETUA') {
           statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">MENUNGGU PENGESAHAN</span>';
         } else if (s.status === 'REJECTED' || s.status === 'DRAFT_REVISI') {
-          statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-900">PERLU REVISI</span>';
+          statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-on-error-container">PERLU REVISI</span>';
         } else {
-          statusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-800">${escapeHtml(s.status)}</span>`;
+          statusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-surface-container text-on-surface">${escapeHtml(s.status)}</span>`;
         }
 
         const safeId = escapeHtml(s.id);
@@ -403,7 +402,7 @@ window.AppWorkspaces.surat = (() => {
         if ((s.status === 'REJECTED' || s.status === 'DRAFT_REVISI') && canCompose) {
           actionsHtml = `
             <div class="flex flex-wrap items-center justify-end gap-1.5">
-              <button type="button" onclick="App.previewSuratA4('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-slate-200 hover:bg-slate-300 text-xs font-semibold text-slate-900">
+              <button type="button" onclick="App.previewSuratA4('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface">
                 Lihat A4
               </button>
               <button type="button" ${disabledAttr} onclick="App.revisiSurat('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-amber-700 text-white text-xs font-semibold hover:bg-amber-800${busyCls}">
@@ -414,13 +413,13 @@ window.AppWorkspaces.surat = (() => {
         } else if ((s.status === 'AJUKAN' || s.status === 'PENDING_KETUA') && Auth.hasPermission('surat:approve')) {
           actionsHtml = `
             <div class="flex flex-wrap items-center justify-end gap-1.5">
-              <button type="button" onclick="App.previewSuratA4('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-slate-200 hover:bg-slate-300 text-xs font-semibold text-slate-900">
+              <button type="button" onclick="App.previewSuratA4('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface">
                 Lihat A4
               </button>
-              <button type="button" ${disabledAttr} onclick="App.approveSurat('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-[#064E3B] text-white text-xs font-bold hover:bg-[#003527]${busyCls}">
+              <button type="button" ${disabledAttr} onclick="App.approveSurat('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-primary text-white text-xs font-bold hover:bg-primary-container${busyCls}">
                 ${isRowBusy ? 'Mengesahkan...' : 'Sahkan (TTD)'}
               </button>
-              <button type="button" ${disabledAttr} onclick="App.rejectSurat('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-red-700 text-white text-xs font-semibold hover:bg-red-800${busyCls}">
+              <button type="button" ${disabledAttr} onclick="App.rejectSurat('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-tertiary text-white text-xs font-semibold hover:bg-tertiary${busyCls}">
                 Tolak / Revisi
               </button>
             </div>
@@ -429,32 +428,46 @@ window.AppWorkspaces.surat = (() => {
           actionsHtml = `
             <div class="flex flex-wrap items-center justify-end gap-1.5">
               <span class="whitespace-nowrap px-2.5 py-1 rounded bg-amber-50 text-amber-900 border border-amber-200 text-[11px] font-semibold">Menunggu TTD Ketua</span>
-              <button type="button" onclick="App.previewSuratA4('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-slate-200 hover:bg-slate-300 text-xs font-semibold text-slate-900">
+              <button type="button" onclick="App.previewSuratA4('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface">
                 Lihat A4
               </button>
             </div>
           `;
         } else {
           actionsHtml = `
-            <button type="button" onclick="App.previewSuratA4('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-slate-200 hover:bg-slate-300 text-xs font-semibold text-slate-900">
+            <button type="button" onclick="App.previewSuratA4('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface">
               Lihat Naskah A4
             </button>
           `;
         }
 
+        const canEscalateDpp = Boolean(!Auth.isReadOnly() && user.tenantId && user.tenantId !== 'DPP_PUSAT' && ['ketua', 'sekretaris'].includes(user.role));
+        const escalateBtn = canEscalateDpp
+          ? `<button type="button" data-surat-escalate="${safeId}" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded border border-surface-container-highest bg-surface-container-low hover:bg-surface-container text-on-surface text-xs font-semibold">Eskalasi DPP</button>`
+          : '';
+        if (escalateBtn) {
+          actionsHtml = `<div class="inline-flex flex-wrap items-center justify-end gap-1.5">${actionsHtml}${escalateBtn}</div>`;
+        }
+
         const revisiNoteHtml = s.catatanRevisi
-          ? `<p class="text-[11px] text-red-800 mt-0.5">Catatan Ketua: ${escapeHtml(s.catatanRevisi)}</p>`
+          ? `<p class="text-[11px] text-on-error-container mt-0.5">Catatan Ketua: ${escapeHtml(s.catatanRevisi)}</p>`
+          : '';
+        const suratStepIdx = s.status === 'APPROVED' ? 3 : ((s.status === 'AJUKAN' || s.status === 'PENDING_KETUA') ? 2 : 1);
+        const suratNext = suratStepIdx === 1 ? 'Sekretaris' : (suratStepIdx === 2 ? 'Ketua' : 'Selesai');
+        const suratStepperHtml = (typeof App !== 'undefined' && App.util && typeof App.util.renderWorkflowStepper === 'function' && s.status !== 'REJECTED')
+          ? `<div class="mt-1">${App.util.renderWorkflowStepper(['Konsep', 'TTD Ketua', 'Sah & Arsip'], suratStepIdx, suratNext)}</div>`
           : '';
 
         rowsHtml += `
-          <tr class="border-b border-slate-200 hover:bg-slate-50 transition-colors">
-            <td class="whitespace-nowrap tabular-nums px-4 py-3 font-mono font-bold text-xs text-slate-900">${escapeHtml(s.nomorSurat)}</td>
-            <td class="px-4 py-3 font-medium text-xs text-slate-900 min-w-[180px] max-w-xs">
+          <tr id="surat-row-${safeId}" data-record-id="${safeId}" class="border-b border-surface-container hover:bg-surface-container-low transition-colors">
+            <td class="whitespace-nowrap tabular-nums px-4 py-3 font-mono font-bold text-xs text-on-surface">${escapeHtml(s.nomorSurat)}</td>
+            <td class="px-4 py-3 font-medium text-xs text-on-surface min-w-[200px] max-w-xs">
               <div class="truncate">${escapeHtml(s.perihal)}</div>
               ${revisiNoteHtml}
+              ${suratStepperHtml}
             </td>
-            <td class="px-4 py-3 text-xs text-slate-700 min-w-[140px]">${escapeHtml(s.tujuan)}</td>
-            <td class="whitespace-nowrap tabular-nums px-4 py-3 text-xs text-slate-700">${escapeHtml(App.util.formatTanggalDisplay(s.tanggalMasehi))}</td>
+            <td class="px-4 py-3 text-xs text-on-surface-variant min-w-[140px]">${escapeHtml(s.tujuan)}</td>
+            <td class="whitespace-nowrap tabular-nums px-4 py-3 text-xs text-on-surface-variant">${escapeHtml(App.util.formatTanggalDisplay(s.tanggalMasehi))}</td>
             <td class="whitespace-nowrap px-4 py-3 text-center">${statusBadge}</td>
             <td class="px-4 py-3 text-right">${actionsHtml}</td>
           </tr>
@@ -464,9 +477,30 @@ window.AppWorkspaces.surat = (() => {
       tbody.innerHTML = rowsHtml;
     }
 
+    if (typeof A4Lib !== 'undefined' && typeof A4Lib.syncPreview === 'function' && !editingSuratId) {
+      A4Lib.syncPreview();
+    }
+
+    const focusTarget = (typeof App !== 'undefined' && App.util && typeof App.util.consumeFocusTarget === 'function')
+      ? App.util.consumeFocusTarget('surat')
+      : null;
+    if (focusTarget && focusTarget.recordId) {
+      activeFocusRecordId = focusTarget.recordId;
+    }
+
+    if (typeof A4Lib !== 'undefined' && typeof A4Lib.setupA4Composer === 'function') {
+      A4Lib.setupA4Composer();
+    }
+
+    const focusedSurat = activeFocusRecordId
+      ? visibleSurat.find(s => s.id === activeFocusRecordId || s.nomorSurat === activeFocusRecordId)
+      : null;
+
     const printableSheet = document.getElementById('printable-a4-sheet');
     if (printableSheet && typeof A4Lib !== 'undefined') {
-      if (!canCompose && visibleSurat.length > 0) {
+      if (focusedSurat) {
+        printableSheet.innerHTML = A4Lib.buildA4DocumentHtml(focusedSurat, focusedSurat.tenantId);
+      } else if (!canCompose && visibleSurat.length > 0) {
         const targetSurat = visibleSurat.find(s => s.status === 'AJUKAN' || s.status === 'PENDING_KETUA') || visibleSurat[0];
         printableSheet.innerHTML = A4Lib.buildA4DocumentHtml(targetSurat, targetSurat.tenantId);
       } else {
@@ -475,6 +509,17 @@ window.AppWorkspaces.surat = (() => {
           selectKop.value = (user?.tenantId && user.tenantId !== 'DPP_PUSAT') ? 'DPW' : 'DPP';
         }
         A4Lib.syncPreview();
+      }
+    }
+
+    if (focusedSurat) {
+      const rowEl = document.getElementById(`surat-row-${focusedSurat.id}`) ||
+        document.querySelector(`#surat-table-body tr[data-record-id="${focusedSurat.id}"]`);
+      if (rowEl && typeof App !== 'undefined' && App.util && typeof App.util.highlightFocusElement === 'function') {
+        App.util.highlightFocusElement(rowEl);
+      }
+      if (repoStatus.state !== 'loading') {
+        activeFocusRecordId = null;
       }
     }
   }
@@ -523,13 +568,13 @@ window.AppWorkspaces.surat = (() => {
 
     const targetPejabat = App.util.resolveOfficerSafe('sekretaris', approvedSurat.tenantId);
     const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
-      `*PEMBERITAHUAN SURAT DINAS TELAH DISAHKAN*\n\n` +
-      `Naskah dinas resmi telah ditandatangani dan dibubuhi stempel digital basah oleh ${user.fullName}:\n` +
+      `*SURAT DINAS TELAH DISAHKAN*\n\n` +
+      `Naskah dinas resmi telah ditandatangani dan distempel digital oleh ${user.fullName}:\n` +
       `* Nomor: ${approvedSurat.nomorSurat}\n` +
       `* Perihal: ${approvedSurat.perihal}\n` +
-      `* Status: SAH & TERVERIFIKASI DI VAULT DRIVE (01_SURAT_KELUAR)\n\n` +
-      `Tautan verifikasi publik:\n` +
-      `https://apologetislamindonesia.or.id/public/#/verifikasi?token=${encodeURIComponent(approvedSurat.nomorSurat)}`;
+      `* Status: SAH (Arsip 01_SURAT_KELUAR)\n` +
+      `* Kode Dokumen: ${approvedSurat.nomorSurat}\n\n` +
+      `Silakan unduh atau cetak arsip resmi melalui menu Persuratan di SIAP APII.`;
 
     App.showWhatsAppRelayModal(targetPejabat.name, targetPejabat.roleLabel, targetPejabat.phone, msg);
   }
@@ -615,17 +660,15 @@ window.AppWorkspaces.surat = (() => {
 
     const targetSekretaris = App.util.resolveOfficerSafe('sekretaris', rejectedSurat.tenantId);
     const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
-      `*NOTIFIKASI REVISI NASKAH SURAT DINAS*\n\n` +
+      `*REVISI NASKAH SURAT DINAS*\n\n` +
       `Assalamu'alaikum Warahmatullahi Wabarakatuh,\n` +
       `Yth. ${targetSekretaris.name} (${targetSekretaris.roleLabel})\n\n` +
-      `Ketua telah menelaah naskah surat dinas berikut dan mengembalikan draf untuk diperbaiki:\n` +
+      `Ketua mengembalikan draf surat berikut untuk diperbaiki:\n` +
       `* Nomor Surat: ${rejectedSurat.nomorSurat}\n` +
       `* Perihal: ${rejectedSurat.perihal}\n` +
       `* Catatan Revisi: "${catatan}"\n` +
       `* Penelaah: ${user.fullName}\n\n` +
-      `Silakan periksa dan ajukan ulang melalui Portal Pengurus SIAP APII:\n` +
-      `https://apologetislamindonesia.or.id/portal/#surat\n\n` +
-      `_Pesan otomatis SIAP APII Enterprise v3.2_`;
+      `Silakan perbaiki dan ajukan ulang melalui menu Persuratan di SIAP APII (ID: ${rejectedSurat.id}).`;
 
     App.showWhatsAppRelayModal(targetSekretaris.name, targetSekretaris.roleLabel, targetSekretaris.phone, msg);
     return true;
@@ -678,6 +721,7 @@ window.AppWorkspaces.surat = (() => {
     const inputLampiran = document.getElementById('composer-lampiran');
     const inputIsi = document.getElementById('composer-isi');
     const selectKop = document.getElementById('composer-kop');
+    const selectJenis = document.getElementById('composer-jenis');
     const composerNomor = document.getElementById('composer-nomor-display');
 
     if (inputPerihal) inputPerihal.value = surat.perihal || '';
@@ -685,6 +729,7 @@ window.AppWorkspaces.surat = (() => {
     if (inputLampiran) inputLampiran.value = surat.lampiran || '-';
     if (inputIsi) inputIsi.value = surat.isiSurat || '';
     if (selectKop) selectKop.value = (surat.tenantId === 'DPP_PUSAT') ? 'DPP' : 'DPW';
+    if (selectJenis && surat.kodePerihal) selectJenis.value = surat.kodePerihal;
     if (composerNomor) composerNomor.textContent = surat.nomorSurat || 'DRAFT / BELUM DITERBITKAN';
 
     const printableSheet = document.getElementById('printable-a4-sheet');
@@ -698,9 +743,7 @@ window.AppWorkspaces.surat = (() => {
     }
   }
 
-  // =========================================================================
-  // ONE-CLICK SK GENERATOR
-  // =========================================================================
+  // One-click SK Kepengurusan generator
   function openSkGeneratorModal() {
     if (!Auth.hasPermission('sk:generate')) {
       App.showToast('Akses ditolak: Hanya Sekretaris Umum atau Sekretaris DPW yang berwenang menerbitkan SK Kepengurusan.', 'error');
@@ -834,25 +877,87 @@ window.AppWorkspaces.surat = (() => {
     const targetKetum = App.util.resolveOfficerSafe('ketua', targetTenant);
     const hashPreview = (newSk && newSk.hashSha256) ? `${newSk.hashSha256.substring(0, 16)}...` : 'Diterbitkan server saat disahkan';
     const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
-      `*PENGAJUAN OTORISASI SURAT KEPUTUSAN (SK) BARU*\n\n` +
+      `*PENGAJUAN SK KEPENGURUSAN BARU*\n\n` +
       `Assalamu'alaikum Warahmatullahi Wabarakatuh,\n` +
       `Yth. ${targetKetum.name} (${targetKetum.roleLabel})\n\n` +
-      `Draf Surat Keputusan (SK) 1-Klik telah disiapkan oleh ${user.fullName} dan menunggu pengesahan Dual-TTD Anda:\n` +
+      `Draf SK berikut disiapkan oleh ${user.fullName} dan menunggu pengesahan:\n` +
       `* Nomor SK: ${nomorDisplay}\n` +
       `* Tentang: ${(newSk && newSk.perihal) || judul}\n` +
-      `* Status: MENUNGGU PENGESAHAN KETUA (AJUKAN)\n` +
-      `* Integritas SHA-256: ${hashPreview}\n\n` +
-      `Silakan tinjau dan bubuhkan TTD Elektronik di Portal Pengurus:\n` +
-      `https://apologetislamindonesia.or.id/portal/#surat\n\n` +
-      `_Pesan otomatis SIAP APII Enterprise v3.2_`;
+      `* Status: MENUNGGU PENGESAHAN KETUA\n` +
+      `* SHA-256: ${hashPreview}\n\n` +
+      `Silakan tinjau dan bubuhkan tanda tangan elektronik pada menu Persuratan di SIAP APII.`;
 
     App.showWhatsAppRelayModal(targetKetum.name, targetKetum.roleLabel, targetKetum.phone, msg);
+  }
+
+  async function escalateSuratToDpp(suratId, btnEl) {
+    const user = Auth.getCurrentUser();
+    if (!user || !user.tenantId || user.tenantId === 'DPP_PUSAT') return;
+    const surat = getCachedSuratList().find(s => s.id === suratId);
+    if (!surat) return;
+
+    const run = async () => {
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Mengirim...'; }
+      try {
+        const res = await Repo.call('escalateToDpp', {
+          entity: 'surat',
+          record_id: surat.id,
+          alasan: `Eskalasi koordinasi surat dari ${user.tenantId}: ${surat.nomorSurat || surat.perihal}`
+        });
+        if (!res || !res.ok) {
+          App.showToast((res && res.error) || 'Gagal melakukan eskalasi surat ke DPP Pusat.', 'error');
+          return;
+        }
+        const noAgenda = (res.data && res.data.no_agenda) || '';
+        const dispId = (res.data && res.data.disposisi_id) || surat.id;
+        App.showToast(`Surat dieskalasi ke DPP Pusat (${noAgenda || dispId})!`);
+        const dppKetua = App.util.resolveOfficerSafe('ketua', 'DPP_PUSAT');
+        const msg = `*ESKALASI SURAT WILAYAH KE DPP PUSAT*\n\n` +
+          `Dari: ${user.fullName} (${user.tenantId})\n` +
+          `Surat: ${surat.nomorSurat} - ${surat.perihal}\n` +
+          `No. Agenda DPP: ${noAgenda || '-'}\n` +
+          `ID Disposisi: ${dispId}\n\n` +
+          `Silakan buka menu Disposisi di SIAP APII untuk menindaklanjuti.`;
+        App.showWhatsAppRelayModal(dppKetua.name, dppKetua.roleLabel || 'Ketua Umum DPP', dppKetua.phone, msg);
+      } finally {
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = 'Eskalasi DPP'; }
+      }
+    };
+
+    if (typeof App !== 'undefined' && typeof App.openConfirmDialog === 'function') {
+      App.openConfirmDialog(
+        'Konfirmasi Eskalasi ke DPP Pusat',
+        `Naskah "${surat.nomorSurat || surat.perihal}" akan dieskalasikan ke antrean Disposisi DPP Pusat. Lanjutkan?`,
+        run
+      );
+    } else {
+      await run();
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    const bindSuratEscalate = () => {
+      const ws = document.getElementById('workspace-surat');
+      if (ws && (!ws.dataset || ws.dataset.boundSuratEscalate !== '1')) {
+        if (ws.dataset) ws.dataset.boundSuratEscalate = '1';
+        ws.addEventListener('click', (e) => {
+          const btn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-surat-escalate]') : null;
+          if (btn) {
+            const sid = btn.getAttribute('data-surat-escalate');
+            if (sid) escalateSuratToDpp(sid, btn);
+          }
+        });
+      }
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindSuratEscalate);
+    else bindSuratEscalate();
   }
 
   return {
     render: renderSuratWorkspace,
     resetTransientState: () => {
       editingSuratId = null;
+      activeFocusRecordId = null;
       isSubmittingComposer = false;
       isSubmittingReject = false;
       isSubmittingSk = false;

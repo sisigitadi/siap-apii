@@ -1,9 +1,9 @@
-# PANDUAN EKSEKUTIF & PENJELASAN SISTEM SIAP APII v3.1.0
+# PANDUAN EKSEKUTIF & PENJELASAN SISTEM SIAP APII v3.6.0
 
-### Solusi Terpadu Tata Kelola Digital, Keuangan Syar'i, Persuratan Dinas, & Ekosistem Dakwah
+### Sistem Informasi Administrasi Pengurus Apologet Islam Indonesia (Tata Kelola Digital, Keuangan Syar'i, Persuratan Dinas, & Ekosistem Dakwah)
 
 **Yayasan Apologet Islam Indonesia (APII)**  
-*SK Kemenkumham RI: Nomor AHU-0014970.AH.01.04.Tahun 2023 \| Kepatuhan UU PDP No. 27 Tahun 2022*
+*Kepatuhan UU PDP No. 27 Tahun 2022 \| Tata Kelola Resmi Digital*
 
 *Pengembang Sistem:* **Sigit Adi Irianto (Freelance Software Engineer)** \| [https\://wa.me/6281358575678](https://wa.me/6281358575678) \| [sigitadi.id](https://sigitadi.id)
 
@@ -13,7 +13,7 @@
 
 Dokumen ini disusun khusus bagi jajaran **Dewan Pembina, Dewan Pengawas, Pengurus Harian (BPH) Pusat (DPP), Pengurus Wilayah (DPW), serta mitra strategis Yayasan Apologet Islam Indonesia (APII)**.
 
-Tujuan dokumen ini adalah memberikan gambaran utuh, transparan, dan mudah dipahami mengenai **cara kerja (logika), alur operasional, serta manfaat nyata dari sistem informasi SIAP APII**, tanpa membingungkan pembaca dengan bahasa pemrograman yang rumit.
+Tujuan dokumen ini adalah memberikan gambaran utuh, transparan, dan mudah dipahami mengenai **cara kerja (logika), alur operasional, serta manfaat nyata dari SIAP APII (Sistem Informasi & Administrasi Pengurus Apologet Islam Indonesia)**, tanpa membingungkan pembaca dengan bahasa pemrograman yang rumit.
 
 Dengan membaca panduan ini, Bapak/Ibu pimpinan akan memahami bagaimana sistem ini menjaga martabat organisasi, melindungi dana umat secara syar'i, mempercepat birokrasi persuratan, dan melindungi para da'i di garis depan dakwah.
 
@@ -25,7 +25,7 @@ Yayasan APII adalah wadah perjuangan dakwah ilmiah, riset komparasi agama, dan p
 
 [https\://drive.google.com/file/d/1VR\_3fTnl39-MTEkLOd\_I\_7wF5zkXxAVE/view?usp=drive\_link](https://drive.google.com/file/d/1VR_3fTnl39-MTEkLOd_I_7wF5zkXxAVE/view?usp=drive_link)
 
-### Empat Risiko Fatal Pengelolaan Manual yang Diatasi SIAP APII:
+### Empat Risiko Fatal Pengelolaan Manual yang Diatasi SIAP APII
 
 1. **Risiko Tabrakan & Lompatan Nomor Surat Dinas:**  
    Ketika surat dibuat di dokumen Word terpisah, sangat sering terjadi dua sekretaris mengeluarkan nomor surat yang sama, atau ada nomor yang terlewat. Di mata instansi pemerintah, kepolisian, atau ormas lain, hal ini menurunkan wibawa hukum yayasan.  
@@ -61,11 +61,11 @@ Salah satu keunggulan terbesar SIAP APII adalah kemampuannya menampung seluruh D
   - Portal Pengurus Pusat: `https://apologetislamindonesia.org/portal`  
 - **Wilayah (DPW Pilot & Tahap Persiapan se-Indonesia):**  
   - **DPW Jabodetabek (Pilot Wilayah Perdana - Aktif):**  
-    * Halaman Publik: `https://jabodetabek.apologetislamindonesia.org`  
-    * Portal Pengurus: `https://jabodetabek.apologetislamindonesia.org/portal`  
+    - Halaman Publik: `https://jabodetabek.apologetislamindonesia.org`  
+    - Portal Pengurus: `https://jabodetabek.apologetislamindonesia.org/portal`  
   - **DPW Wilayah Lainnya (Riau, Jawa Barat, Jawa Tengah, Jawa Timur, Sumatera Utara, dsb.):**  
-    * *Status: Dalam tahap persiapan pembentukan struktur kepengurusan daerah & penerbitan SK Mandat DPP.*  
-    * *Subdomain dan link portal resmi masing-masing provinsi akan diaktifkan secara bertahap begitu pengurus wilayah resmi dilantik melalui SK DPP.*  
+    - *Status: Dalam tahap persiapan pembentukan struktur kepengurusan daerah & penerbitan SK Mandat DPP.*  
+    - *Subdomain dan link portal resmi masing-masing provinsi akan diaktifkan secara bertahap begitu pengurus wilayah resmi dilantik melalui SK DPP.*  
   - *(Arsitektur Wildcard DNS telah siap menampung 38 DPW provinsi tanpa ubah kode).*
 
 ### B. Apakah Tampilan Publik DPW Sama atau Bisa Dikustomisasi?
@@ -477,7 +477,7 @@ Anggaran pengembangan dan operasional tahun pertama disusun secara transparan, m
 | 3 | Biaya Pemeliharaan 3 Bulan Awal (Fase Development & Garansi Awal) | Pendampingan teknis intensif, pengawalan setup, dan garansi awal (3 bulan x Rp 1.000.000) | Rp 3.000.000 |
 | | **Subtotal Biaya Pemeliharaan 3 Bulan di Awal Development** | **Alokasi 3 Bulan Pertama** | **Rp 3.000.000** |
 | | **TOTAL PEMBAYARAN KOMITMEN AWAL (Infrastruktur 1 Thn + Maintenance 3 Bln Awal)** | **Total yang Dibayarkan di Muka pada Awal Pengembangan** | **Rp 9.392.268** |
-| **III**| **SISA BIAYA PEMELIHARAAN TAHUN PERTAMA (DITAGIHKAN PASCA GO LIVE)** | | |
+| **III** | **SISA BIAYA PEMELIHARAAN TAHUN PERTAMA (DITAGIHKAN PASCA GO LIVE)** | | |
 | 4 | Biaya Pemeliharaan Sisa 9 Bulan (Bulan ke-4 s.d. Bulan ke-12) | Pemeliharaan sistem, bug fixing, pembaruan keamanan, dan dukungan SLA.<br/>*Penagihan termin pertama pasca Go Live baru dimulai pada **Bulan ke-4 setelah Go Live** (Termin I: Bln 4-6 @Rp 3jt, Termin II: Bln 7-9 @Rp 3jt, Termin III: Bln 10-12 @Rp 3jt)* | Rp 9.000.000 |
 | | **Subtotal Sisa Biaya Pemeliharaan Pasca Go Live (9 Bulan)** | **Ditagihkan Berkala per Kuartal Mulai Bulan ke-4** | **Rp 9.000.000** |
 | | **TOTAL KESELURUHAN BIAYA TAHUN PERTAMA (I + II + III)** | **Infrastruktur 1 Tahun + Maintenance Penuh 12 Bulan** | **Rp 18.392.268** |
@@ -486,11 +486,11 @@ Anggaran pengembangan dan operasional tahun pertama disusun secara transparan, m
 
 Pengembangan sistem dirancang terstruktur dan selesai dalam waktu singkat, yaitu **4 (empat) minggu**, tanpa mengganggu jalannya kegiatan dakwah harian:
 
-* **Tahap I: Persiapan Fondasi & Pembangunan Sistem (Minggu ke-1 & ke-2)**  
+- **Tahap I: Persiapan Fondasi & Pembangunan Sistem (Minggu ke-1 & ke-2)**  
   Menyiapkan domain resmi `apologetislamindonesia.org`, membangun brankas data Google Sheets dan Drive Vault, serta merakit seluruh 9 modul Portal Pengurus (persuratan A4 live preview, kas dual-approval, KTA digital, disposisi) dan Portal Publik mandiri ber-watermark KTP otomatis.
-* **Tahap II: Pemindahan Data & Simulasi Bersama Pengurus / UAT (Minggu ke-3)**  
+- **Tahap II: Pemindahan Data & Simulasi Bersama Pengurus / UAT (Minggu ke-3)**  
   Memindahkan data keanggotaan lama, merapikan buku kas dan inventaris ke dalam sistem baru, serta melakukan simulasi uji coba (*User Acceptance Testing*) bersama jajaran BPH (Ketua, Sekretaris, Bendahara) untuk memastikan seluruh fitur berjalan lancar sesuai kebutuhan organisasi.
-* **Tahap III: Pelatihan Pengguna, Serah Terima Kunci Master, & Peluncuran Resmi (Minggu ke-4)**  
+- **Tahap III: Pelatihan Pengguna, Serah Terima Kunci Master, & Peluncuran Resmi (Minggu ke-4)**  
   Menyelenggarakan bimbingan teknis (*Bimtek*) khusus per jabatan (pelatihan Ketua untuk pengesahan surat & kas, Sekretaris untuk administrasi A4, Bendahara untuk kwitansi & kas 4 kantong, Divisi untuk proposal & LPJ). Dilanjutkan penyerahan buku panduan (*User Manual*), alih kredensial master akun resmi, penandatanganan BAST Final, dan peluncuran resmi portal ke publik.
 
 ### E. Enam Hasil Kerja Nyata yang Diterima Yayasan (Deliverables)
@@ -510,10 +510,10 @@ Sebagai hasil akhir dari pelaksanaan pekerjaan ini, Yayasan APII menerima 6 aset
 
 Dengan mengadopsi sistem **SIAP APII v3.1.0**, Yayasan Apologet Islam Indonesia tidak hanya memodernisasi tata kelola kantornya, tetapi juga:
 
-* **Menegakkan Wibawa Kelembagaan:** Persuratan resmi, KTA digital, dan SK kepengurusan tampil profesional setara lembaga negara.  
-* **Menjaga Kehormatan & Amanah Umat:** Kas keuangan transparan, dual-approval, 4 kantong fiqih kas, dan bebas dari fitnah pengelolaan dana.  
-* **Mempererat Ukhuwah & Kelancaran Kerja:** Estafet WhatsApp pintar menghilangkan kebiasaan saling tunggu dan mempercepat eksekusi program dakwah.  
-* **Mempersatukan Dakwah Sabang Sampai Merauke:** Seluruh DPW se-Indonesia terintegrasi dalam satu sistem komando nasional yang rapi dan terukur.
+- **Menegakkan Wibawa Kelembagaan:** Persuratan resmi, KTA digital, dan SK kepengurusan tampil profesional setara lembaga negara.  
+- **Menjaga Kehormatan & Amanah Umat:** Kas keuangan transparan, dual-approval, 4 kantong fiqih kas, dan bebas dari fitnah pengelolaan dana.  
+- **Mempererat Ukhuwah & Kelancaran Kerja:** Estafet WhatsApp pintar menghilangkan kebiasaan saling tunggu dan mempercepat eksekusi program dakwah.  
+- **Mempersatukan Dakwah Sabang Sampai Merauke:** Seluruh DPW se-Indonesia terintegrasi dalam satu sistem komando nasional yang rapi dan terukur.
 
 Dokumen ini menjadi bukti komitmen bersama untuk mewujudkan tata kelola dakwah apologetika Islam yang **akuntabel, syar'i, modern, dan berkepastian hukum**.
 

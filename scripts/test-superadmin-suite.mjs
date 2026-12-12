@@ -28,6 +28,7 @@ const PORTAL_WORKSPACE_FILES = [
   'portal/workspaces/advokasi.js',
   'portal/workspaces/muallaf.js',
   'portal/workspaces/maktabah.js',
+  'portal/workspaces/audit.js',
   'portal/workspaces/sistem.js'
 ];
 const PORTAL_MODULE_FILES = [
@@ -343,7 +344,8 @@ const loginRes = await Auth.login('kader_ahmad', 'Demo123');
 assert.strictEqual(loginRes.ok, false, 'Cadre login must fail');
 assert.strictEqual(loginRes.isKaderNonPengurus, true, 'isKaderNonPengurus flag must be true');
 assert.ok(loginRes.error.includes('Akses Ditolak'), 'Error message must specify access denied');
-assert.ok(loginRes.error.includes('Portal Publik'), 'Error must guide to Portal Publik');
+assert.ok(loginRes.error.includes('halaman utama') || loginRes.error.includes('KTA Digital'), 'Error must guide non-pengurus to public homepage');
+assert.ok(!/Portal Publik|Portal Pengurus/i.test(loginRes.error), 'Error must not use legacy Portal Publik / Portal Pengurus wording');
 
 // Attempt quick role switch loginAsUser
 let blockedModalTriggered = false;
@@ -357,7 +359,7 @@ window.App = {
 const switchRes = await Auth.loginAsUser('kader_ahmad');
 assert.strictEqual(switchRes, null, 'loginAsUser must reject cadre and return null');
 assert.strictEqual(blockedModalTriggered, true, 'App.showKaderAccessDeniedModal must be triggered');
-console.log('[PASS] Non-pengurus cadres strictly blocked from Portal Pengurus and guided to Portal Publik');
+console.log('[PASS] Non-pengurus cadres strictly blocked from Ruang Kerja Pengurus and guided to public homepage');
 
 // --- TEST 9: Active Regional Scope: Only DPP Pusat & DPW Jabodetabek Active ---
 console.log('\n--- TEST 9: Active Regional Scope (DPP Pusat & DPW Jabodetabek) ---');
@@ -379,24 +381,35 @@ console.log('[PASS] Active regional scope verified: Only DPP Pusat & DPW Jabodet
 
 // --- TEST 10: Strict Segregation of Duties (SoD) & Role Workspace Authorization Matrix ---
 console.log('\n--- TEST 10: Strict Segregation of Duties (SoD) & Role Workspace Authorization Matrix ---');
-const allWorkspaces = ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'muallaf', 'maktabah', 'sistem'];
+const allWorkspaces = ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'muallaf', 'maktabah', 'audit', 'sistem'];
 
-// 10.1 Superadmin Nasional: Akses mutlak ke seluruh 10 workspace
+// 10.1 Superadmin Nasional: Akses mutlak ke seluruh 11 workspace (termasuk audit & sistem)
 await Auth.loginAsUser('admin');
 allWorkspaces.forEach(ws => {
   assert.strictEqual(Auth.canAccessWorkspace(ws), true, `Superadmin must have access to ${ws}`);
 });
-console.log('[PASS] Superadmin: Full access to all 10 workspaces verified');
+console.log('[PASS] Superadmin: Full access to all workspaces (including audit & sistem) verified');
 
-// 10.2 Ketua Umum DPP: Fokus 6 workspace otorisasi eksekutif (bebas dari operasional divisi/maktabah/sistem teknis)
+// 10.2 Ketua Umum DPP: Fokus 8 workspace otorisasi eksekutif (F-35: termasuk advokasi & maktabah; bebas dari muallaf/audit/sistem)
 await Auth.loginAsUser('ketua');
-['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan'].forEach(ws => {
+['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'maktabah'].forEach(ws => {
   assert.strictEqual(Auth.canAccessWorkspace(ws), true, `Ketua must access executive workspace ${ws}`);
 });
-['advokasi', 'muallaf', 'maktabah', 'sistem'].forEach(ws => {
+['muallaf', 'audit', 'sistem'].forEach(ws => {
   assert.strictEqual(Auth.canAccessWorkspace(ws), false, `Ketua must NOT access operational/admin workspace ${ws}`);
 });
-console.log('[PASS] Ketua: Simplified 6 executive approval workspaces allowed; advokasi/muallaf/maktabah/sistem blocked');
+console.log('[PASS] Ketua: 8 executive workspaces allowed (incl. advokasi & maktabah); muallaf/audit/sistem blocked');
+
+// 10.2b Dewan Pengawas & Pembina: Akses #audit read-only, TANPA #sistem (F-02)
+await Auth.loginAsUser('pengawas');
+['dashboard', 'surat', 'kas', 'proker', 'maktabah', 'audit'].forEach(ws => {
+  assert.strictEqual(Auth.canAccessWorkspace(ws), true, `Pengawas must access ${ws}`);
+});
+assert.strictEqual(Auth.canAccessWorkspace('sistem'), false, 'Pengawas must NOT access sistem (F-02)');
+await Auth.loginAsUser('pembina');
+assert.strictEqual(Auth.canAccessWorkspace('audit'), true, 'Pembina must access audit');
+assert.strictEqual(Auth.canAccessWorkspace('sistem'), false, 'Pembina must NOT access sistem');
+console.log('[PASS] Pengawas & Pembina: #audit read-only allowed; #sistem blocked (F-02)');
 
 // 10.3 Sekretaris Umum DPP: 5 workspace (SoD: Kas Syar\'i & Sistem terkunci)
 await Auth.loginAsUser('sekretaris');
@@ -466,31 +479,31 @@ function simulateSidebarNav(user) {
   return { visibleCount, hiddenCount, visibilityMap };
 }
 
-// Bendahara: 3 Visible, 7 Hidden
+// Bendahara: 3 Visible, 8 Hidden
 await Auth.loginAsUser('bendahara');
 const bendaharaNav = simulateSidebarNav(Auth.getCurrentUser());
 assert.strictEqual(bendaharaNav.visibleCount, 3, 'Bendahara must have exactly 3 visible sidebar items');
-assert.strictEqual(bendaharaNav.hiddenCount, 7, 'Bendahara must have 7 hidden sidebar items');
+assert.strictEqual(bendaharaNav.hiddenCount, 8, 'Bendahara must have 8 hidden sidebar items');
 assert.strictEqual(bendaharaNav.visibilityMap['kas'], 'VISIBLE');
 assert.strictEqual(bendaharaNav.visibilityMap['surat'], 'HIDDEN');
 assert.strictEqual(bendaharaNav.visibilityMap['disposisi'], 'HIDDEN');
 assert.strictEqual(bendaharaNav.visibilityMap['keanggotaan'], 'HIDDEN');
 
-// Sekretaris: 5 Visible, 5 Hidden
+// Sekretaris: 5 Visible, 6 Hidden
 await Auth.loginAsUser('sekretaris');
 const sekretarisNav = simulateSidebarNav(Auth.getCurrentUser());
 assert.strictEqual(sekretarisNav.visibleCount, 5, 'Sekretaris must have exactly 5 visible sidebar items');
-assert.strictEqual(sekretarisNav.hiddenCount, 5, 'Sekretaris must have 5 hidden sidebar items');
+assert.strictEqual(sekretarisNav.hiddenCount, 6, 'Sekretaris must have 6 hidden sidebar items');
 assert.strictEqual(sekretarisNav.visibilityMap['surat'], 'VISIBLE');
 assert.strictEqual(sekretarisNav.visibilityMap['disposisi'], 'VISIBLE');
 assert.strictEqual(sekretarisNav.visibilityMap['keanggotaan'], 'VISIBLE');
 assert.strictEqual(sekretarisNav.visibilityMap['kas'], 'HIDDEN');
 
-// Kadiv Humas: 4 Visible, 6 Hidden
+// Kadiv Humas: 4 Visible, 7 Hidden
 await Auth.loginAsUser('kadiv_humas');
 const humasNav = simulateSidebarNav(Auth.getCurrentUser());
 assert.strictEqual(humasNav.visibleCount, 4, 'Kadiv Humas must have 4 visible sidebar items');
-assert.strictEqual(humasNav.hiddenCount, 6, 'Kadiv Humas must have 6 hidden sidebar items');
+assert.strictEqual(humasNav.hiddenCount, 7, 'Kadiv Humas must have 7 hidden sidebar items');
 assert.strictEqual(humasNav.visibilityMap['advokasi'], 'HIDDEN');
 assert.strictEqual(humasNav.visibilityMap['muallaf'], 'HIDDEN');
 
@@ -1031,7 +1044,8 @@ console.log('[PASS] Full code verification: image compressor, thumbnail sync, an
 function createGasVmRuntime() {
   const gsCode = fs.readFileSync('build/dist_Code.gs', 'utf8');
   const sheets = new Map();
-  const scriptProps = new Map();
+  const scriptProps = new Map([['ALLOW_DEV_SEED', 'TRUE']]);
+  const cacheBucket = new Map();
   const driveFiles = new Map();
   const driveAudit = [];
   const logs = [];
@@ -1184,6 +1198,18 @@ function createGasVmRuntime() {
         deleteProperty: (k) => scriptProps.delete(k)
       })
     },
+    CacheService: {
+      getScriptCache: () => ({
+        get: (k) => {
+          const e = cacheBucket.get(String(k));
+          if (!e) return null;
+          if (Date.now() > e.exp) { cacheBucket.delete(String(k)); return null; }
+          return e.val;
+        },
+        put: (k, v, sec = 600) => cacheBucket.set(String(k), { val: String(v ?? ''), exp: Date.now() + Math.max(1, Number(sec) || 600) * 1000 }),
+        remove: (k) => cacheBucket.delete(String(k))
+      })
+    },
     LockService: {
       getScriptLock: () => ({
         waitLock: () => { lockCount++; },
@@ -1209,7 +1235,13 @@ function createGasVmRuntime() {
         return Array.from(buf, b => (b > 127 ? b - 256 : b));
       },
       base64Decode(b64) {
-        return Array.from(Buffer.from(String(b64), 'base64'));
+        return Array.from(Buffer.from(String(b64 || ''), 'base64'));
+      },
+      base64Encode(data) {
+        if (Array.isArray(data)) {
+          return Buffer.from(data.map((b) => (b < 0 ? b + 256 : b))).toString('base64');
+        }
+        return Buffer.from(String(data || ''), 'utf8').toString('base64');
       },
       newBlob(bytesOrStr, mime, name) {
         const buf = Array.isArray(bytesOrStr) ? Buffer.from(bytesOrStr) : Buffer.from(String(bytesOrStr), 'utf8');
@@ -1252,15 +1284,21 @@ function createGasVmRuntime() {
       getFolderById(id) {
         if (!rootFolders.has(id)) throw new Error('Folder not found: ' + id);
         return rootFolders.get(id);
-      }
+      },
+      getFileById(id) {
+        if (!driveFiles.has(id)) throw new Error('File not found: ' + id);
+        return driveFiles.get(id);
+      },
+      getStorageUsed: () => 0,
+      getStorageLimit: () => 15 * 1024 * 1024 * 1024
     },
     Logger: { log: (m) => logs.push(String(m)) },
-    console, Date, Math, JSON, Array, Object, RegExp, String, Number, Boolean, Error
+    console, Date, Math, JSON, Array, Object, RegExp, String, Number, Boolean, Error, Intl
   };
 
   vm.createContext(sandbox);
   vm.runInContext(gsCode, sandbox, { filename: 'build/dist_Code.gs' });
-  sandbox.setup();
+  const setupResult = sandbox.setup();
   if (typeof sandbox.seedDevFixtures_ === 'function') {
     sandbox.seedDevFixtures_();
   }
@@ -1281,13 +1319,13 @@ function createGasVmRuntime() {
     return (res.data && res.data.token) ? res.data.token : res.token;
   }
 
-  return { sandbox, sheets, driveAudit, logs, getLockCount: () => lockCount, post, get, login };
+  return { sandbox, sheets, driveAudit, driveFiles, scriptProps, setupResult, logs, getLockCount: () => lockCount, post, get, login };
 }
 
 console.log('\n--- TEST 18: GAS Backend VM Execution — Core Bug Fixes [B-01..B-06] ---');
 {
   const gas = createGasVmRuntime();
-  const { sandbox, sheets, post, get, login } = gas;
+  const { sandbox, sheets, scriptProps, setupResult, logs, post, get, login } = gas;
 
   // [B-01] dbUpdate: 3-arg object filter + 4-arg numeric column key
   const okObjUpdate = sandbox.dbUpdate('Sheet_Users', { username: 'ketua' }, { fullname: 'Ketum B01 ObjectFilter' });
@@ -1300,14 +1338,25 @@ console.log('\n--- TEST 18: GAS Backend VM Execution — Core Bug Fixes [B-01..B
   ketuaRow = sandbox.dbFindOne('Sheet_Users', { username: 'ketua' });
   assert.strictEqual(ketuaRow[3], 'Ketum B01 NumericKey', '[B-01] Numeric key { 3: ... } must update col index 3');
 
-  // [B-02] dbDelete 2-arg filterObj & 3-arg col/val + handleRevokeSession_ no crash
+  // [B-02] dbDelete 2-arg filterObj & 3-arg col/val + SHA-256 session_id masking & revocation
   const adminToken = login('admin');
   const tempToken = login('bendahara');
   const tempToken2 = login('sekretaris');
-  const revokeRes = post('revokeSession', adminToken, { token: tempToken });
-  assert.ok(revokeRes.ok, `[B-02] handleRevokeSession_ must succeed without crash: ${revokeRes.error}`);
-  assert.strictEqual(sandbox.dbFindOne('Sheet_Sessions', { token: tempToken }), null, '[B-02] Revoked token must be deleted from Sheet_Sessions');
-  const del3 = sandbox.dbDelete('Sheet_Sessions', 'token', tempToken2);
+  const tempTokenHash = sandbox.sha256Hex_(tempToken);
+  const tempToken2Hash = sandbox.sha256Hex_(tempToken2);
+  const tempSessionId = tempTokenHash.slice(0, 16);
+
+  const sessListRes = post('getActiveSessions', adminToken, {});
+  assert.ok(sessListRes.ok && Array.isArray(sessListRes.data?.sessions), '[B-02] getActiveSessions must return sessions array');
+  const serializedSess = JSON.stringify(sessListRes.data.sessions);
+  assert.ok(!serializedSess.includes(tempToken) && !serializedSess.includes(adminToken), '[B-02] getActiveSessions must NEVER expose raw plaintext tokens');
+  const bendSessItem = sessListRes.data.sessions.find(s => s.session_id === tempSessionId);
+  assert.ok(bendSessItem && typeof bendSessItem.token_masked === 'string' && bendSessItem.token_masked.startsWith('ses_'), '[B-02] Session must expose opaque session_id + token_masked');
+
+  const revokeRes = post('revokeSession', adminToken, { session_id: tempSessionId });
+  assert.ok(revokeRes.ok, `[B-02] handleRevokeSession_ by session_id must succeed: ${revokeRes.error}`);
+  assert.strictEqual(sandbox.dbFindOne('Sheet_Sessions', { token: tempTokenHash }), null, '[B-02] Revoked SHA-256 session must be deleted from Sheet_Sessions');
+  const del3 = sandbox.dbDelete('Sheet_Sessions', 'token', tempToken2Hash);
   assert.strictEqual(del3, true, '[B-02] dbDelete 3-arg must succeed');
 
   // [B-03] Keuangan column indices + ShariaGuard
@@ -1362,22 +1411,81 @@ console.log('\n--- TEST 18: GAS Backend VM Execution — Core Bug Fixes [B-01..B
   assert.ok(post('getActiveSessions', sekToken, {}).ok, '[B-05] sekretaris can view active sessions');
   assert.strictEqual(post('getActiveSessions', bendaharaToken, {}).ok, false, '[B-05] bendahara must be denied active sessions');
 
-  // [B-06] Keanggotaan default DPW_JABO & canonical NIA (APII-JABO-...)
+  // [B-06] Keanggotaan default DPW_JABO & canonical NIA (APII-JABO-...) + UU PDP consent + F-11 strict tenant
   const regMember = post('registerMember', '', {
-    nama: 'Kader Uji B06', nik: '3174010101900077', no_wa: '6281199887766', email: 'b06@apii.test'
+    nama: 'Kader Uji B06', nik: '3174010101900077', no_wa: '6281199887766', email: 'b06@apii.test',
+    pdp_consent_accepted: true, pdp_consent_version: 'v1.0'
   });
   const pendaftarId = regMember.data && regMember.data.pendaftar && regMember.data.pendaftar.id;
-  assert.ok(regMember.ok && pendaftarId, '[B-06] Public registerMember without wilayah_id must succeed');
+  assert.ok(regMember.ok && pendaftarId, '[B-06] Public registerMember without wilayah_id must succeed when pdp_consent_accepted is true');
   const pendRow = sandbox.dbFindOne('Sheet_Pendaftar', { id: pendaftarId });
   assert.strictEqual(pendRow[sandbox.COL_PENDAFTAR.WILAYAH_ID], 'DPW_JABO', '[B-06] Default wilayah_id must be DPW_JABO');
 
-  const sekVerKta = post('verifyPendaftarSekretaris', sekToken, { pendaftar_id: pendaftarId, is_lolos: true });
-  assert.ok(sekVerKta.ok, `[B-06] verifyPendaftarSekretaris must succeed: ${sekVerKta.error}`);
-  const ketAppKta = post('approveAnggotaKetua', ketumToken, { pendaftar_id: pendaftarId, tingkat_lisensi: '1' });
+  const sekJaboToken = login('sekretaris_jabo');
+  const ketJaboToken = login('ketua_jabo');
+  const crossSekVer = post('verifyPendaftarSekretaris', sekToken, { pendaftar_id: pendaftarId, is_lolos: true });
+  assert.strictEqual(crossSekVer.ok, false, '[F-11] DPP Sekretaris must be blocked from verifying DPW_JABO pendaftar');
+  const sekVerKta = post('verifyPendaftarSekretaris', sekJaboToken, { pendaftar_id: pendaftarId, is_lolos: true });
+  assert.ok(sekVerKta.ok, `[B-06] verifyPendaftarSekretaris (DPW_JABO) must succeed: ${sekVerKta.error}`);
+  const ketAppKta = post('approveAnggotaKetua', ketJaboToken, { pendaftar_id: pendaftarId, tingkat_lisensi: '1' });
   const issuedNia = ketAppKta.data && ketAppKta.data.nia;
-  assert.ok(ketAppKta.ok, `[B-06] approveAnggotaKetua must succeed: ${ketAppKta.error}`);
+  assert.ok(ketAppKta.ok, `[B-06] approveAnggotaKetua (DPW_JABO) must succeed: ${ketAppKta.error}`);
   assert.ok(/^APII-JABO-\d{4}-\d{5}$/.test(issuedNia), `[B-06] Issued NIA must match APII-JABO-YYYY-NNNNN, got ${issuedNia}`);
   console.log('[PASS] Test 18: GAS VM verified [B-01..B-06] (dbUpdate, dbDelete, Keuangan cols, Consultation SHA-256, Sessions RBAC, DPW_JABO NIA)');
+
+  // Negative Security Regression Suite (v3.3.0)
+  // 1) seedDevFixtures_ refusal without ALLOW_DEV_SEED === 'TRUE'
+  scriptProps.delete('ALLOW_DEV_SEED');
+  assert.throws(() => sandbox.seedDevFixtures_(), /FORBIDDEN|ALLOW_DEV_SEED/i, '[SEC-1] seedDevFixtures_ must refuse when ALLOW_DEV_SEED !== TRUE');
+  scriptProps.set('ALLOW_DEV_SEED', 'TRUE');
+
+  // 2) setup() does not leak plaintext bootstrap password in Logger.log
+  assert.ok(setupResult && setupResult.ok && setupResult.data && setupResult.data.temp_password, '[SEC-2] setup() must return temp_password cleanly in envelope');
+  assert.ok(!logs.join('\n').includes(setupResult.data.temp_password), '[SEC-2] setup() must NOT log plaintext superadmin password to Logger.log');
+
+  // 3) ketua/sekretaris cannot see or revoke superadmin sessions
+  const adminSessId = sandbox.sha256Hex_(adminToken).slice(0, 16);
+  const ketSessList = post('getActiveSessions', ketumToken, {});
+  assert.ok(ketSessList.ok && !ketSessList.data.sessions.some(s => s.role === 'superadmin' || s.session_id === adminSessId), '[SEC-3] ketua must NOT see superadmin active sessions');
+  const ketRevokeAdmin = post('revokeSession', ketumToken, { session_id: adminSessId });
+  assert.strictEqual(ketRevokeAdmin.ok, false, '[SEC-3] ketua must be blocked from revoking superadmin session');
+
+  // 4) DriveVault IDOR: out-of-vault fileId + sensitive-folder RBAC
+  const rogueFolder = sandbox.DriveApp.createFolder('OUTSIDE_ROGUE_FOLDER');
+  const rogueFile = rogueFolder.createFile(sandbox.Utilities.newBlob('%PDF-1.4\nrogue', 'application/pdf', 'rogue.pdf'));
+  const rogueRead = post('getDriveFile', adminToken, { file_id: rogueFile.getId() });
+  assert.strictEqual(rogueRead.ok, false, '[SEC-4] Out-of-vault Drive fileId must be denied even for superadmin');
+
+  const smallPngB64Sec = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const kasVaultUp = post('uploadDriveFile', adminToken, {
+    wilayah_id: 'DPP_PUSAT', category: '03_BUKTI_KAS', file_name: 'bukti_rahasia.png', mime_type: 'image/png', base64_data: smallPngB64Sec
+  });
+  assert.ok(kasVaultUp.ok && kasVaultUp.data?.file?.file_id, '[SEC-4] Setup private 03_BUKTI_KAS file');
+  const dakReadKas = post('getDriveFile', dakwahToken, { file_id: kasVaultUp.data.file.file_id });
+  assert.strictEqual(dakReadKas.ok, false, '[SEC-4] Non-BPH kadiv_dakwah must be denied 03_BUKTI_KAS Drive file');
+
+  // 5) Kas strict state machine + Maker-Checker SoD
+  const ketSelfBkk = post('ajukanKasKeluar', ketumToken, {
+    nominal: 250000, kantong_syariah: 'INFAQ_DAKWAH', kategori: 'Program', keterangan: 'Honor penceramah uji SoD', bukti_url: 'https://drive.google.com/sod'
+  });
+  assert.ok(ketSelfBkk.ok, '[SEC-5] Setup BKK by ketua');
+  const ketBkkId = ketSelfBkk.data.transaction.id;
+  const skipBend = post('approveKasKetua', ketumToken, { keuangan_id: ketBkkId, is_approved: true });
+  assert.strictEqual(skipBend.ok, false, '[SEC-5] approveKasKetua must block VERIFIKASI_BENDAHARA skip without Bendahara verification');
+  const bendVerKetBkk = post('verifyKasBendahara', bendaharaToken, { keuangan_id: ketBkkId, is_verified: true });
+  assert.ok(bendVerKetBkk.ok, '[SEC-5] Bendahara verifies ketua BKK');
+  const selfAppKetBkk = post('approveKasKetua', ketumToken, { keuangan_id: ketBkkId, is_approved: true });
+  assert.strictEqual(selfAppKetBkk.ok, false, '[SEC-5] Maker-checker SoD must block submitter approving own BKK');
+
+  // 6) Formula injection neutralization via public registerMember
+  const formulaReg = post('registerMember', '', {
+    nama: '=CMD("calc")', nik: '3174010101900099', no_wa: '6281199887755', email: 'formula@apii.test',
+    alamat: '+SUM(1,2)', pdp_consent_accepted: true, pdp_consent_version: 'v1.0'
+  });
+  assert.ok(formulaReg.ok && formulaReg.data?.pendaftar?.id, '[SEC-6] registerMember with formula-like text must sanitize rather than store raw formula');
+  const fRow = sandbox.dbFindOne('Sheet_Pendaftar', { id: formulaReg.data.pendaftar.id });
+  assert.ok(String(fRow[sandbox.COL_PENDAFTAR.NAMA]).startsWith("'="), '[SEC-6] Leading "=" must be neutralized with leading quote in Sheet_Pendaftar');
+  console.log('[PASS] Test 18B: Negative security assertions verified (ALLOW_DEV_SEED, no-log password, session masking/isolation, DriveVault IDOR, Kas SoD, formula injection)');
 }
 
 // =========================================================================
@@ -1499,11 +1607,13 @@ console.log('\n--- TEST 19: GAS Backend VM Execution — Security & Concurrency 
   assert.ok(driveAudit.some(d => d.fileName === 'ktp_test.webp' && d.access === 'PRIVATE' && d.permission === 'NONE'), '[S-05] DriveApp.setSharing PRIVATE/NONE called for KTP');
   assert.ok(driveAudit.some(d => d.fileName === 'bukti_kasus.pdf' && d.access === 'PRIVATE' && d.permission === 'NONE'), '[S-05] DriveApp.setSharing PRIVATE/NONE called for Advokasi');
 
-  // [C-01/C-02] Atomic duplicate NIK check + ScriptLock verification
+  // [C-01/C-02] Atomic duplicate NIK check + ScriptLock verification + UU PDP W-04
   assert.ok(getLockCount() > 0, '[C-01] LockService.getScriptLock().waitLock must execute during guarded mutations');
-  const dup1 = post('registerMember', '', { nama: 'Pendaftar Satu', nik: '3174999900001111', no_wa: '6281111111111' });
+  const noConsent = post('registerMember', '', { nama: 'Tanpa Persetujuan', nik: '3174999900001110', no_wa: '6281111111110' });
+  assert.strictEqual(noConsent.ok, false, '[W-04] registerMember without pdp_consent_accepted must fail');
+  const dup1 = post('registerMember', '', { nama: 'Pendaftar Satu', nik: '3174999900001111', no_wa: '6281111111111', pdp_consent_accepted: true, pdp_consent_version: 'v1.0' });
   assert.ok(dup1.ok, '[C-02] First NIK registration succeeds');
-  const dup2 = post('registerMember', '', { nama: 'Pendaftar Duplikat', nik: '3174999900001111', no_wa: '6282222222222' });
+  const dup2 = post('registerMember', '', { nama: 'Pendaftar Duplikat', nik: '3174999900001111', no_wa: '6282222222222', pdp_consent_accepted: true, pdp_consent_version: 'v1.0' });
   assert.strictEqual(dup2.ok, false, '[C-02] Duplicate NIK registration must be rejected atomically');
 
   // [#27 GAS Fixes] Unique UUID user_id on rapid saveUser + rejectSurat endpoint
@@ -1604,8 +1714,8 @@ function createMockDom(initialLocation = {}) {
   };
 
   const loc = {
-    hostname: initialLocation.hostname || 'apologetislamindonesia.or.id',
-    href: initialLocation.href || 'https://apologetislamindonesia.or.id/portal/',
+    hostname: initialLocation.hostname || 'apologetislamindonesia.org',
+    href: initialLocation.href || 'https://apologetislamindonesia.org/portal/',
     hash: initialLocation.hash || '',
     search: initialLocation.search || ''
   };
@@ -1709,11 +1819,17 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
   const PAuth = dom.winObj.Auth;
   const PApp = dom.winObj.App;
 
-  await runCheck('Test 20A.1: Auto-Hijri & FIPS 180-4 SHA-256 parity', () => {
+  await runCheck('Test 20A.1: Auto-Hijri Ummul Qura & FIPS 180-4 SHA-256 parity', () => {
     const h1 = PState.getHijriDate(new Date('2026-11-14T00:00:00Z'));
     const h2 = PState.getHijriDate(new Date('2025-03-05T00:00:00Z'));
+    const h3 = PState.getHijriDate(new Date('2026-03-20T00:00:00Z'));
+    const h4 = PState.getHijriDate(new Date('2026-05-27T00:00:00Z'));
+    const h5 = PState.getHijriDate(new Date('2026-11-09T00:00:00Z'));
     assert.ok(h1 && h2 && h1 !== h2, `Auto-Hijri must compute distinct real dates (${h1} vs ${h2})`);
-    assert.ok(!h2.includes('1448'), `2025 date must NOT return hardcoded 1448 H (got ${h2})`);
+    assert.strictEqual(h2, '5 Ramadhan 1446 H', `2025-03-05 must equal 5 Ramadhan 1446 H, got ${h2}`);
+    assert.strictEqual(h3, '1 Syawwal 1447 H', `2026-03-20 must equal 1 Syawwal 1447 H, got ${h3}`);
+    assert.strictEqual(h4, '10 Dzulhijjah 1447 H', `2026-05-27 must equal 10 Dzulhijjah 1447 H, got ${h4}`);
+    assert.strictEqual(h5, '29 Jumadil Awal 1448 H', `2026-11-09 must equal 29 Jumadil Awal 1448 H, got ${h5}`);
     const nodeSha = crypto.createHash('sha256').update('SIAP-APII-V31').digest('hex');
     assert.strictEqual(PState.computeSha256('SIAP-APII-V31'), nodeSha, 'State.computeSha256 must match exact Node SHA-256');
   });
@@ -1729,7 +1845,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.ok(dlQueue.some(item => item.id === 'TRX-003' && item.type === 'kas'), 'Deadlock queue must include TRX-003 (VERIFIKASI_BENDAHARA)');
   });
 
-  await runCheck('Test 20A.3: approveKtaKetua assigns canonical NIA & WA targets Sekretaris [F-02]', async () => {
+  await runCheck('Test 20A.3: approveKtaKetua assigns canonical NIA & WA targets Sekretaris [F-02, F-11]', async () => {
     const pDb = PState.getDb();
     const targetKta = {
       id: 'ANG-QA-01',
@@ -1739,13 +1855,20 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
       telepon: '6289998887776',
       wilayah: 'DPW Jabodetabek',
       tingkatLisensi: 1,
-      status: 'MENUNGGU_KETUA'
+      status: 'VERIFIED_SEKRETARIS'
     };
     pDb.anggota.unshift(targetKta);
     PState.saveDatabase();
 
-    const ketLogin = await PAuth.login('ketua', 'Demo123');
-    assert.ok(ketLogin.ok, 'Portal login as ketua must succeed');
+    // DPP ketua must be blocked from approving DPW_JABO record (F-11)
+    const dppKetLogin = await PAuth.login('ketua', 'Demo123');
+    assert.ok(dppKetLogin.ok, 'Portal login as ketua must succeed');
+    const crossApp = await PApp.Repo ? null : null;
+    const crossRes = await dom.winObj.Repo.call('approveAnggotaKetua', { pendaftar_id: 'ANG-QA-01', tingkat_lisensi: '1' });
+    assert.strictEqual(crossRes.ok, false, 'DPP ketua must be rejected from approving DPW_JABO KTA (F-11)');
+
+    const ketLogin = await PAuth.login('ketua_jabo', 'Demo123');
+    assert.ok(ketLogin.ok, 'Portal login as ketua_jabo must succeed');
     await PApp.approveKtaKetua('ANG-QA-01');
     const updatedKta = PState.getDb().anggota.find(a => a.id === 'ANG-QA-01');
     assert.strictEqual(updatedKta.status, 'APPROVED', 'approveKtaKetua must transition status to APPROVED');
@@ -1851,15 +1974,18 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.strictEqual(dom.getEl('readonly-role-banner').classList.contains('hidden'), true, 'Bendahara login must immediately hide read-only banner');
     assert.strictEqual(dom.getEl('header-user-name').textContent, swBend.session.user.fullName, 'Header user name must match Bendahara immediately');
 
-    // Switch to Ketua -> simplified executive workspace (surat hides composer panel, hero button reads Pengesahan Surat)
+    // Switch to Ketua -> executive workspaces including advokasi & maktabah (F-35); hides muallaf/audit/sistem
     const swKetua = await PAuth.login('ketua', 'Demo123');
     assert.ok(swKetua.ok && swKetua.session.username === 'ketua', 'Login as ketua must succeed with Demo123');
+    assert.strictEqual(swKetua.session.user.fullName, 'Ustadz Dio Pratama', 'Ketua Umum DPP name must be Ustadz Dio Pratama (G-01)');
     PApp.switchWorkspace('surat');
     assert.strictEqual(dom.getEl('surat-composer-panel').classList.contains('hidden'), true, 'Ketua must NOT see Sekretaris composer form in Persuratan');
     assert.strictEqual(dom.getEl('surat-executive-banner').classList.contains('hidden'), false, 'Ketua must see executive approval banner in Persuratan');
-    assert.strictEqual(PAuth.canAccessWorkspace('advokasi'), false, 'Ketua must not see Divisi Hukum Advokasi');
+    assert.strictEqual(PAuth.canAccessWorkspace('advokasi'), true, 'Ketua MUST access Advokasi monitor (F-35)');
+    assert.strictEqual(PAuth.canAccessWorkspace('maktabah'), true, 'Ketua MUST access Maktabah & Risalah paraf (F-35)');
     assert.strictEqual(PAuth.canAccessWorkspace('muallaf'), false, 'Ketua must not see Divisi Dakwah Muallaf');
-    assert.strictEqual(PAuth.canAccessWorkspace('maktabah'), false, 'Ketua must not see Maktabah/Konsultasi/Risalah');
+    assert.strictEqual(PAuth.canAccessWorkspace('audit'), false, 'Ketua must not see audit workspace');
+    assert.strictEqual(PAuth.canAccessWorkspace('sistem'), false, 'Ketua must not see sistem workspace');
   });
 
   await runCheck('Test 20A.7: Every App.<name> referenced in portal/index.html & portal/workspaces/*.js exists on window.App', () => {
@@ -1905,15 +2031,34 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.ok(shared.surat.length > 0 && shared.anggota.length > 0 && shared.kas.transactions.length > 0 && shared.causes.length > 0, 'Seeded sharedDb must contain core datasets');
   });
 
-  await runCheck('Test 20B.2: ?token= deep-link & strict Verification Hub + Tamper Alert', () => {
+  await runCheck('Test 20B.2: v3.4.0 Default-Hidden Verifikasi + Toggle Enable + ?token= Deep-Link & Tamper Alert', () => {
     const shared = PPub.getSharedDb();
     const validSurat = shared.surat.find(s => s.status === 'APPROVED');
     assert.ok(validSurat, 'Seed sharedDb must contain an APPROVED surat');
+
+    // 1. Default state: show_verifikasi must be false and verification calls must be blocked
+    assert.strictEqual(PPub.getPublicConfig().show_verifikasi, false, 'v3.4.0 default show_verifikasi must be false');
+    PPub.verifySuratByInput(validSurat.nomorSurat);
+    const disabledHtml = dom.getEl('verif-surat-result').innerHTML;
+    assert.ok(disabledHtml.includes('dinonaktifkan'), 'Default-hidden Verifikasi must reject verification when disabled');
+
+    dom.getEl('verif-surat-result').innerHTML = '';
+    dom.fireHashChange(`#/verifikasi?token=${encodeURIComponent(validSurat.nomorSurat)}`);
+    assert.strictEqual(dom.getEl('verif-surat-result').innerHTML, '', 'Default-hidden #/verifikasi deep-link must not run verification while disabled');
+
+    // 2. Superadmin toggles show_verifikasi = true -> deep-link & tamper detection work
+    shared.settings = shared.settings || {};
+    shared.settings.publicControls = Object.assign({}, shared.settings.publicControls || {}, { show_verifikasi: true });
+    dom.storageObj.setItem(storageKey, JSON.stringify(shared));
+    PPub.applyPublicConfigVisibility();
+    assert.strictEqual(PPub.getPublicConfig().show_verifikasi, true, 'Toggling show_verifikasi=true must enable Verification Hub');
+
     dom.fireHashChange(`#/verifikasi?token=${encodeURIComponent(validSurat.nomorSurat)}`);
     const validHtml = dom.getEl('verif-surat-result').innerHTML;
-    assert.ok(validHtml.includes('DOKUMEN RESMI 100% ASLI'), 'Valid ?token= deep link must verify approved surat');
+    assert.ok(validHtml.includes('DOKUMEN RESMI 100% ASLI'), 'Valid ?token= deep link must verify approved surat once enabled');
 
     // Manipulate surat content without updating hash -> Tamper Alert MUST trigger
+    const origPerihal = validSurat.perihal;
     validSurat.perihal = 'PERIHAL TELAH DIMANIPULASI HACKER';
     dom.storageObj.setItem(storageKey, JSON.stringify(shared));
     dom.fireHashChange(`#/verifikasi?token=${encodeURIComponent(validSurat.nomorSurat)}`);
@@ -1922,8 +2067,9 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
       tamperedHtml.includes('PERINGATAN: DOKUMEN TIDAK VALID / TELAH DIMANIPULASI!'),
       'Tampered surat must emit exact Tamper Alert string'
     );
+    validSurat.perihal = origPerihal;
 
-    // Unapproved DRAFT surat must NOT verify as valid
+    // Unapproved AJUKAN surat must NOT verify as valid
     shared.surat.push({
       id: 'SRT-DRAFT-QA',
       nomorSurat: '099/DPP-APII/SK/XI/2026',
@@ -1935,6 +2081,12 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     dom.storageObj.setItem(storageKey, JSON.stringify(shared));
     dom.fireHashChange('#/verifikasi?token=099%2FDPP-APII%2FSK%2FXI%2F2026');
     assert.ok(dom.getEl('verif-surat-result').innerHTML.includes('BELUM DISAHKAN'), 'Unapproved AJUKAN document must be rejected by Verification Hub');
+
+    // 3. Restore default show_verifikasi = false
+    shared.settings.publicControls.show_verifikasi = false;
+    dom.storageObj.setItem(storageKey, JSON.stringify(shared));
+    PPub.applyPublicConfigVisibility();
+    assert.strictEqual(PPub.getPublicConfig().show_verifikasi, false, 'Restoring show_verifikasi=false must disable Verification Hub again');
   });
 
   await runCheck('Test 20B.3: QRIS Donation syncs sharedDb.kas.balances & sharedDb.causes', () => {
@@ -1979,9 +2131,13 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.ok(Number.isFinite(Number(jaboWilayah?.lat)) && Number.isFinite(Number(jaboWilayah?.lng)), 'DPW_JABO must have numeric lat/lng coordinates');
     assert.ok(dom.getEl('geo-google-maps-link').href.includes('google.com/maps'), 'Rendered geo Google Maps link must target google.com/maps');
     const tilesEl = dom.getEl('geo-map-tiles');
-    assert.ok((tilesEl.innerHTML || '').includes('google.com/vt/lyrs=m'), 'Rendered tiles must include Google Maps roadmap tiles');
+    const getTileSources = () => [
+      tilesEl.innerHTML || '',
+      ...(Array.isArray(tilesEl.children) ? tilesEl.children.map(c => c.src || '') : [])
+    ].join(' ');
+    assert.ok(getTileSources().includes('google.com/vt/lyrs=m'), 'Rendered tiles must include Google Maps roadmap tiles');
     PPub.setGeoMapLayer('hybrid');
-    assert.ok((tilesEl.innerHTML || '').includes('google.com/vt/lyrs=y'), 'Switching map layer to hybrid must render lyrs=y satellite hybrid tiles');
+    assert.ok(getTileSources().includes('google.com/vt/lyrs=y'), 'Switching map layer to hybrid must render lyrs=y satellite hybrid tiles');
   });
 }
 
@@ -2028,6 +2184,14 @@ await runCheck('Test 21: Zero alert/prompt/confirm, Unsplash/dummyimage URL, pin
     assert.strictEqual((src.match(badLatexRe) || []).length, 0, `Zero LaTeX arrow violated in ${file}`);
     assert.strictEqual((src.match(badEmDashRe) || []).length, 0, `Zero em-dash violated in ${file}`);
     assert.strictEqual((src.match(badEmojiRe) || []).length, 0, `Zero decorative emojis violated in ${file}`);
+    if (file === 'portal/index.html' || file === 'public/index.html') {
+      assert.ok(!src.includes('cdn.tailwindcss.com'), `${file} must NOT load runtime cdn.tailwindcss.com`);
+      assert.ok(src.includes('./styles.css') && src.includes('./env.js'), `${file} must load static ./styles.css and ./env.js`);
+      assert.ok(src.includes('rel="icon"'), `${file} must declare favicon link`);
+    }
+    if (file === 'public/index.html') {
+      assert.strictEqual((src.match(/\bon(?:click|submit|load|error)\s*=/gi) || []).length, 0, 'public/index.html must have zero inline onclick/onsubmit/onload/onerror handlers');
+    }
   }
 });
 
@@ -2056,6 +2220,100 @@ await runCheck('Test 22: 100% parity across all syncApiSafe, ApiClient.request &
   }
 });
 
+// =========================================================================
+// TEST 23: Global v3.4.0 Compliance Gate (Runtime, Docs & dist/cpanel)
+// =========================================================================
+console.log('\n--- TEST 23: Global v3.4.0 Compliance Gate ---');
+await runCheck('Test 23: Zero SK Kemenkumham/AHU, zero & in system name, zero tenant select dropdowns, zero displayed domain URLs & zero em-dash', () => {
+  function collectTreeFiles(dir, exts) {
+    if (!fs.existsSync(dir)) return [];
+    const out = [];
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = `${dir}/${ent.name}`;
+      if (ent.isDirectory()) {
+        out.push(...collectTreeFiles(full, exts));
+      } else if (!exts || exts.some(ext => ent.name.toLowerCase().endsWith(ext))) {
+        out.push(full);
+      }
+    }
+    return out;
+  }
+
+  const runtimeAll = [
+    ...collectTreeFiles('apps-script', ['.gs']),
+    ...collectTreeFiles('portal', ['.html', '.js', '.css', '.json']),
+    ...collectTreeFiles('public', ['.html', '.js', '.css', '.json']),
+    'build/dist_Code.gs'
+  ].filter(f => fs.existsSync(f));
+
+  const docFiles = [
+    'README.md',
+    'DESIGN.md',
+    'prd.md',
+    'KERANGKA_ACUAN_KERJA_SIAP_APII.md',
+    'PANDUAN_EKSEKUTIF_DAN_FITUR_SIAP_APII.md',
+    'PANDUAN_EKSEKUTIF_DAN_FITUR_SIAP_APII.html',
+    'docs/API_CONTRACT.md',
+    'revisi.md',
+    'package.json',
+    'scripts/generate-html.mjs',
+    'scripts/generate-diagrams.mjs',
+    'scripts/build-apps-script.mjs'
+  ].filter(f => fs.existsSync(f));
+
+  const cpanelFiles = collectTreeFiles('dist/cpanel', ['.html', '.js', '.css', '.json']);
+  assert.ok(cpanelFiles.length > 0, 'dist/cpanel must be built and non-empty');
+
+  const skRe = new RegExp('kemen' + 'kumham|ahu-' + '0014970|kop_' + 'ahu', 'gi');
+  const ampSysNameRe = /Sistem Informasi Administrasi\s*&\s*Pengurus/gi;
+  const domainRe = new RegExp('(?:https?:\\/\\/)?(?:[a-z0-9-]+\\.)*apologetislamindonesia\\.org[^\\s<>"\']*', 'gi');
+  const emailRe = /[a-z0-9._%+-]+@apologetislamindonesia\.org/gi;
+
+  const skHits = [];
+  const ampHits = [];
+  for (const f of [...runtimeAll, ...docFiles, ...cpanelFiles]) {
+    const src = fs.readFileSync(f, 'utf8');
+    const skM = src.match(skRe);
+    if (skM) skHits.push(`${f} (${skM.join(',')})`);
+    const ampM = src.match(ampSysNameRe);
+    if (ampM) ampHits.push(`${f} (${ampM.length}x)`);
+  }
+  assert.strictEqual(skHits.length, 0, `SK Kemenkumham/AHU/KOP_AHU must be absent across runtime, docs & dist/cpanel: ${skHits.join('; ')}`);
+  assert.strictEqual(ampHits.length, 0, `"&" in "Sistem Informasi Administrasi Pengurus" must be absent: ${ampHits.join('; ')}`);
+
+  // 0 #public-tenant-select / #mobile-tenant-select in public/index.html & dist/cpanel/public/index.html
+  for (const pubHtmlPath of ['public/index.html', 'dist/cpanel/public/index.html']) {
+    if (!fs.existsSync(pubHtmlPath)) continue;
+    const pubHtml = fs.readFileSync(pubHtmlPath, 'utf8');
+    assert.strictEqual(/public-tenant-select|mobile-tenant-select/.test(pubHtml), false, `${pubHtmlPath} must not contain #public-tenant-select or #mobile-tenant-select`);
+  }
+
+  // 0 displayed website domain URLs in public/index.html & portal/index.html UI text (excluding email & canonical/href metadata)
+  for (const uiHtmlPath of ['public/index.html', 'portal/index.html', 'dist/cpanel/public/index.html', 'dist/cpanel/portal/index.html']) {
+    if (!fs.existsSync(uiHtmlPath)) continue;
+    const raw = fs.readFileSync(uiHtmlPath, 'utf8');
+    const bodyOnly = raw.replace(/<head[\s\S]*?<\/head>/i, '');
+    const withoutEmails = bodyOnly.replace(emailRe, '');
+    const hits = withoutEmails.match(domainRe) || [];
+    assert.strictEqual(hits.length, 0, `${uiHtmlPath} UI text must not display website domain URLs: ${hits.join(', ')}`);
+  }
+
+  // 0 em dashes in runtime UI/JS (apps-script, portal, public, dist/cpanel)
+  const runtimeUiJs = [
+    ...collectTreeFiles('apps-script', ['.gs']),
+    ...collectTreeFiles('portal', ['.html', '.js']),
+    ...collectTreeFiles('public', ['.html', '.js']),
+    ...collectTreeFiles('dist/cpanel', ['.html', '.js'])
+  ];
+  const emHits = [];
+  for (const f of runtimeUiJs) {
+    const src = fs.readFileSync(f, 'utf8');
+    const m = src.match(/\u2014/g);
+    if (m) emHits.push(`${f} (${m.length}x)`);
+  }
+  assert.strictEqual(emHits.length, 0, `Runtime UI/JS must contain 0 em dashes: ${emHits.join('; ')}`);
+});
+
 console.log('\n================================================================');
 if (suiteFailures.length > 0) {
   console.error(`[FAIL] ${suiteFailures.length} CHECK(S) FAILED:`);
@@ -2063,5 +2321,5 @@ if (suiteFailures.length > 0) {
   console.log('================================================================\n');
   process.exit(1);
 }
-console.log('[PASS] ALL 22 ENTERPRISE, GAS VM, FRONTEND VM, ROUTE PARITY & ANTISLOP SUITES PASSED!');
+console.log('[PASS] ALL 23 ENTERPRISE, GAS VM, FRONTEND VM, ROUTE PARITY, ANTISLOP & v3.4.0 COMPLIANCE SUITES PASSED!');
 console.log('================================================================\n');

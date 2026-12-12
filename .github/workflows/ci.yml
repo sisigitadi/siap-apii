@@ -2,7 +2,7 @@ name: CI Pipeline
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/**]
   pull_request:
     branches: [main]
 
@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   ci:
-    name: Validate & Verify
+    name: Validate, Build & Verify
     runs-on: ubuntu-latest
 
     steps:
@@ -24,33 +24,50 @@ jobs:
         with:
           node-version: 22.x
 
+      - name: Install Dependencies
+        run: npm ci || npm install
+
       - name: Validate Frontend & Tooling JavaScript Syntax
         run: |
           node --check portal/config.js
+          node --check portal/env.js
           node --check portal/state.js
           node --check portal/repo.js
           node --check portal/adapters.js
           node --check portal/demo/core.js
           node --check portal/demo/accounts.js
           for f in portal/modules/*.js; do node --check "$f"; done
+          node --check portal/lib/qr.js
           node --check portal/lib/a4.js
           node --check portal/auth.js
           for f in portal/workspaces/*.js; do node --check "$f"; done
           node --check portal/app.js
           node --check portal/sw.js
           node --check public/config.js
+          node --check public/env.js
+          node --check public/lib/qr.js
           node --check public/app.js
           node --check public/sw.js
           node --check scripts/lib/gas-vm.mjs
           node --check scripts/dev-server.mjs
           node --check scripts/build-apps-script.mjs
+          node --check scripts/build-css.mjs
+          node --check scripts/package-cpanel.mjs
           node --check scripts/generate-html.mjs
           node --check scripts/test-superadmin-suite.mjs
           node --check scripts/test-fullstack-e2e.mjs
+          node --check scripts/test-audit-verification.mjs
 
-      - name: Build Apps Script & Docs
-        run: npm run build
+      - name: Validate JSON Configs
+        run: |
+          node -e "for (const f of ['package.json','vercel.json','public/manifest.json','portal/manifest.json']) JSON.parse(require('fs').readFileSync(f,'utf8'));"
+
+      - name: Build Apps Script, CSS & Docs
+        run: npm run build && npm run package:cpanel
+
+      - name: Verify Package & Security Headers
+        run: |
+          node -e "const fs=require('fs'); const ht=fs.readFileSync('dist/cpanel/.htaccess','utf8'); if(!ht.includes(\"script-src-attr 'unsafe-inline'\")) throw new Error('Missing script-src-attr in .htaccess'); if(!fs.existsSync('dist/cpanel/public/lib/qr.js') || !fs.existsSync('dist/cpanel/portal/lib/qr.js')) throw new Error('Missing lib/qr.js in dist/cpanel');"
 
       - name: Run Automated Test Suites
-        run: npm test
-
+        run: npm test && node scripts/test-audit-verification.mjs

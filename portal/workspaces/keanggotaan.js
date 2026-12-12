@@ -66,6 +66,142 @@ window.AppWorkspaces.keanggotaan = (() => {
     return { state: 'ready', error: null, code: null };
   }
 
+  function isOwnMemberRecord(a, user) {
+    if (!a || !user) return false;
+    const uEmail = String(user.email || '').trim().toLowerCase();
+    const aEmail = String(a.email || '').trim().toLowerCase();
+    if (uEmail && aEmail && uEmail === aEmail) return true;
+    const uPhone = String(user.phone || '').replace(/\D/g, '');
+    const aPhone = String(a.telepon || a.noWa || '').replace(/\D/g, '');
+    if (uPhone && aPhone && uPhone === aPhone) return true;
+    return false;
+  }
+
+  function canMutateMemberTenant(a, user) {
+    if (!user || !a) return false;
+    if (user.role === 'superadmin') return true;
+    const homeTenant = user.homeTenantId || user.tenantId;
+    return !a.tenantId || homeTenant === a.tenantId;
+  }
+
+  function canViewKtpRecord(a, user) {
+    if (!user || !a) return false;
+    if (user.role === 'superadmin') return true;
+    const homeTenant = user.homeTenantId || user.tenantId;
+    if (['ketua', 'sekretaris', 'bendahara'].includes(user.role) && (!a.tenantId || homeTenant === a.tenantId)) {
+      return true;
+    }
+    return isOwnMemberRecord(a, user);
+  }
+
+  function renderKtaStepTracker(a) {
+    const status = String(a.status || 'MENUNGGU_VERIFIKASI').toUpperCase();
+    if (typeof App !== 'undefined' && App.util && typeof App.util.renderWorkflowStepper === 'function' && status !== 'REJECTED') {
+      const stepIdx = status === 'APPROVED' ? 3 : (status === 'VERIFIED_SEKRETARIS' ? 2 : 1);
+      const nextActor = stepIdx === 1 ? 'Sekretaris' : (stepIdx === 2 ? 'Ketua' : 'Aktif');
+      return `<div class="mt-1.5">${App.util.renderWorkflowStepper(['Pendaftaran', 'Verifikasi KTP', 'KTA Aktif'], stepIdx, nextActor)}</div>`;
+    }
+    const isRejected = status === 'REJECTED';
+    const isVerified = status === 'VERIFIED_SEKRETARIS' || status === 'APPROVED';
+    const isApproved = status === 'APPROVED';
+
+    const step1Class = 'bg-[#EAF3E0] text-[#143D17] border-[#1E6B2E]';
+    const step2Class = isRejected
+      ? 'bg-[#FCEAEA] text-[#9A2121] border-[#B3261E]'
+      : (isVerified ? 'bg-[#EAF3E0] text-[#143D17] border-[#1E6B2E]' : 'bg-[#FCF1DF] text-[#7A4B12] border-[#A67C52]');
+    const step3Class = isApproved
+      ? 'bg-[#EAF3E0] text-[#143D17] border-[#1E6B2E]'
+      : (isRejected ? 'bg-[#F2ECDC] text-[#4A4238] border-[#DCD5C2]' : (isVerified ? 'bg-[#FCF1DF] text-[#7A4B12] border-[#A67C52]' : 'bg-[#F2ECDC] text-[#4A4238] border-[#DCD5C2]'));
+
+    const step2Label = isRejected ? '2. Verifikasi KTP: Ditolak' : (isVerified ? '2. Verifikasi KTP: Lolos' : '2. Menunggu Verifikasi Sekretaris');
+    const step3Label = isApproved ? '3. KTA & NIA Sah: Aktif' : (isVerified ? '3. Menunggu Pengesahan Ketua' : '3. Pengesahan Ketua');
+
+    return `
+      <div class="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11px] font-semibold">
+        <span class="px-2 py-0.5 rounded border ${step1Class}">1. Pendaftaran UU PDP</span>
+        <span class="px-2 py-0.5 rounded border ${step2Class}">${escapeHtml(step2Label)}</span>
+        <span class="px-2 py-0.5 rounded border ${step3Class}">${escapeHtml(step3Label)}</span>
+      </div>
+    `;
+  }
+
+  function renderMemberSummaryPanel(visibleAnggota, user) {
+    const ws = document.getElementById('workspace-keanggotaan');
+    if (!ws) return;
+    let summaryEl = document.getElementById('keanggotaan-member-summary');
+    if (!summaryEl) {
+      const tableCard = ws.querySelector('.responsive-table-scroll-wrap')?.closest('.rounded-2xl') || ws.querySelector('table')?.closest('.rounded-2xl');
+      summaryEl = document.createElement('div');
+      summaryEl.id = 'keanggotaan-member-summary';
+      summaryEl.className = 'flex flex-col gap-3';
+      if (tableCard && tableCard.parentNode === ws) {
+        ws.insertBefore(summaryEl, tableCard);
+      } else {
+        ws.appendChild(summaryEl);
+      }
+    }
+
+    const totalCount = visibleAnggota.length;
+    const activeCount = visibleAnggota.filter(a => a.status === 'APPROVED').length;
+    const processCount = visibleAnggota.filter(a => a.status !== 'APPROVED' && a.status !== 'REJECTED' && a.status !== 'INACTIVE').length;
+    const ownRecords = (user && user.role === 'anggota_divisi')
+      ? visibleAnggota.filter(a => isOwnMemberRecord(a, user))
+      : [];
+
+    let html = `
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="p-3.5 rounded-xl bg-surface-container-lowest border border-surface-container flex items-center justify-between shadow-sm">
+          <div>
+            <span class="text-xs font-semibold text-on-surface-variant block">Pendaftar KTA (Aktif &amp; Proses)</span>
+            <strong class="tabular-nums font-display text-lg text-on-surface">${totalCount} Kader</strong>
+          </div>
+          <span class="material-symbols-outlined text-primary text-[26px]" aria-hidden="true">badge</span>
+        </div>
+        <div class="p-3.5 bg-[#EAF3E0] border border-[#1E6B2E] flex items-center justify-between">
+          <div>
+            <span class="text-xs font-semibold text-[#143D17] block">KTA Aktif Resmi</span>
+            <strong class="tabular-nums font-display text-lg text-[#143D17]">${activeCount} Aktif</strong>
+          </div>
+          <span class="material-symbols-outlined text-[#143D17] text-[26px]" aria-hidden="true">verified</span>
+        </div>
+        <div class="p-3.5 bg-[#FCF1DF] border border-[#A67C52] flex items-center justify-between">
+          <div>
+            <span class="text-xs font-semibold text-[#7A4B12] block">Dalam Proses Verifikasi / Pengesahan</span>
+            <strong class="tabular-nums font-display text-lg text-[#7A4B12]">${processCount} Berkas</strong>
+          </div>
+          <span class="material-symbols-outlined text-[#7A4B12] text-[26px]" aria-hidden="true">hourglass_top</span>
+        </div>
+      </div>
+    `;
+
+    if (ownRecords.length > 0) {
+      html += `
+        <div class="p-4 rounded-xl bg-emerald-50/70 border border-emerald-300 flex flex-col gap-2">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">assignment_ind</span>
+            <h3 class="font-display font-bold text-sm text-on-surface">Status Pengajuan KTA Pribadi Anda</h3>
+          </div>
+          ${ownRecords.map(rec => `
+            <div class="p-3 rounded-lg bg-surface-container-lowest border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <p class="text-xs font-bold text-on-surface">${escapeHtml(rec.namaLengkap || '-')} <span class="font-mono text-primary">(${escapeHtml(rec.nia && rec.nia !== 'MENUNGGU_PENGESAHAN' ? rec.nia : 'NIA Menunggu Pengesahan')})</span></p>
+                ${renderKtaStepTracker(rec)}
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                ${rec.status === 'APPROVED'
+                  ? `<button type="button" onclick="App.openKtaModal('${escapeHtml(rec.id)}')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-primary text-white font-bold text-xs hover:bg-primary-container">Lihat KTA Saya</button>`
+                  : `<button type="button" onclick="App.openKtpViewerModal('${escapeHtml(rec.id)}')" class="min-h-[44px] px-3 py-2 rounded-lg border border-surface-container-highest bg-surface-container-lowest hover:bg-surface-container text-on-surface font-semibold text-xs">Berkas KTP Saya</button>`
+                }
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    summaryEl.innerHTML = html;
+  }
+
   function getLicenseBadgeMeta(level) {
     const num = Number(level) || 1;
     const def = (typeof CONFIG !== 'undefined' && Array.isArray(CONFIG.DAI_LICENSES))
@@ -73,9 +209,9 @@ window.AppWorkspaces.keanggotaan = (() => {
       : { level: 1, name: 'Tingkat 1 - Kader Da\'i Muda', badgeColor: '#0284c7' };
     // High-contrast WCAG AA pill classes for table view
     const styleMap = {
-      1: 'bg-[#E0F2FE] text-[#075985] border border-sky-300',
-      2: 'bg-[#D1FAE5] text-[#065F46] border border-emerald-300',
-      3: 'bg-[#FEF3C7] text-[#78350F] border border-amber-300'
+      1: 'bg-[#E7F2F5] text-[#1D5C85] border border-[#6FA8C9]',
+      2: 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]',
+      3: 'bg-[#FCF1DF] text-[#7A4B12] border border-[#A67C52]'
     };
     return {
       level: num,
@@ -109,21 +245,21 @@ window.AppWorkspaces.keanggotaan = (() => {
 
     if (!banner) return;
     if (isLoading) {
-      banner.className = 'p-3.5 rounded-xl bg-slate-100 border border-slate-300 text-slate-900 text-xs font-semibold flex items-center gap-2';
-      banner.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin text-[#064E3B]" aria-hidden="true">progress_activity</span><span>Memuat daftar pendaftaran kader dan data KTA nasional dari server...</span>';
+      banner.className = 'p-3.5 rounded-xl bg-surface-container border border-surface-container-highest text-on-surface text-xs font-semibold flex items-center gap-2';
+      banner.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin text-primary" aria-hidden="true">progress_activity</span><span>Memuat daftar pendaftaran kader dan data KTA nasional dari server...</span>';
       banner.classList.remove('hidden');
       return;
     }
 
     if (status && status.state === 'error') {
-      banner.className = 'p-3.5 rounded-xl bg-[#FEF2F2] border border-red-300 text-[#991B1B] text-xs font-medium flex flex-wrap items-center justify-between gap-3';
+      banner.className = 'p-3.5 rounded-xl bg-error-container border border-tertiary/35 text-on-error-container text-xs font-medium flex flex-wrap items-center justify-between gap-3';
       banner.setAttribute('role', 'alert');
       banner.innerHTML = `
         <div class="flex items-center gap-2">
           <span class="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">error</span>
           <span>${escapeHtml(status.error || 'Gagal memuat data keanggotaan dari server.')}</span>
         </div>
-        <button type="button" data-keanggotaan-action="reload" class="min-h-[44px] px-4 py-2 rounded-lg bg-[#991B1B] hover:bg-red-900 text-white font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#991B1B] focus:ring-offset-2">
+        <button type="button" data-keanggotaan-action="reload" class="min-h-[44px] px-4 py-2 rounded-lg bg-tertiary hover:bg-[#5F210D] text-white font-bold text-xs focus:outline-none focus:ring-2 focus:ring-tertiary focus:ring-offset-2">
           Coba Lagi
         </button>
       `;
@@ -148,6 +284,9 @@ window.AppWorkspaces.keanggotaan = (() => {
       : null;
 
     const visibleAnggota = allAnggota.filter((a) => {
+      if (user && user.role === 'anggota_divisi' && isOwnMemberRecord(a, user)) {
+        return true;
+      }
       if (typeof App !== 'undefined' && App.util && typeof App.util.isScopedRecordVisible === 'function') {
         if (!App.util.isScopedRecordVisible(a.tenantId)) return false;
       }
@@ -157,12 +296,14 @@ window.AppWorkspaces.keanggotaan = (() => {
       return true;
     });
 
+    renderMemberSummaryPanel(visibleAnggota, user);
+
     if (status.state === 'loading' && visibleAnggota.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="6" class="p-6 text-center text-xs text-slate-700">
+          <td colspan="6" class="p-6 text-center text-xs text-on-surface-variant">
             <div class="inline-flex items-center gap-2 font-semibold">
-              <span class="material-symbols-outlined text-[18px] animate-spin text-[#064E3B]" aria-hidden="true">progress_activity</span>
+              <span class="material-symbols-outlined text-[18px] animate-spin text-primary" aria-hidden="true">progress_activity</span>
               <span>Memuat data keanggotaan dan KTA dari server...</span>
             </div>
           </td>
@@ -175,10 +316,10 @@ window.AppWorkspaces.keanggotaan = (() => {
       tbody.innerHTML = `
         <tr>
           <td colspan="6" class="p-6 text-center">
-            <div class="max-w-md mx-auto flex flex-col items-center gap-3 text-xs text-[#991B1B]">
+            <div class="max-w-md mx-auto flex flex-col items-center gap-3 text-xs text-on-error-container">
               <p class="font-bold">Data keanggotaan gagal dimuat</p>
-              <p class="text-slate-700">${escapeHtml(status.error || 'Terjadi kendala saat menghubungi server.')}</p>
-              <button type="button" data-keanggotaan-action="reload" class="min-h-[44px] px-4 py-2 rounded-lg bg-[#064E3B] hover:bg-[#003527] text-white font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#064E3B] focus:ring-offset-2">
+              <p class="text-on-surface-variant">${escapeHtml(status.error || 'Terjadi kendala saat menghubungi server.')}</p>
+              <button type="button" data-keanggotaan-action="reload" class="min-h-[44px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-white font-bold text-xs focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2">
                 Coba Lagi
               </button>
             </div>
@@ -192,10 +333,10 @@ window.AppWorkspaces.keanggotaan = (() => {
       tbody.innerHTML = `
         <tr>
           <td colspan="6" class="p-6 text-center">
-            <div class="max-w-md mx-auto flex flex-col items-center gap-3 text-xs text-slate-700">
-              <p class="font-bold text-slate-900">Belum ada data keanggotaan pada wilayah ini</p>
-              <p>Pendaftaran kader baru dari Portal Publik atau KTA resmi yang telah terbit akan ditampilkan di daftar ini.</p>
-              <button type="button" data-keanggotaan-action="reload" class="min-h-[44px] px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-[#064E3B]">
+            <div class="max-w-md mx-auto flex flex-col items-center gap-3 text-xs text-on-surface-variant">
+              <p class="font-bold text-on-surface">Belum ada data keanggotaan pada wilayah ini</p>
+              <p>Pendaftaran kader baru atau KTA aktif akan tampil di daftar ini.</p>
+              <button type="button" data-keanggotaan-action="reload" class="min-h-[44px] px-4 py-2 rounded-lg border border-surface-container-highest bg-surface-container-lowest hover:bg-surface-container text-on-surface font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-primary">
                 Muat Ulang Data
               </button>
             </div>
@@ -218,99 +359,133 @@ window.AppWorkspaces.keanggotaan = (() => {
 
       let statusBadge = '';
       if (a.status === 'APPROVED') {
-        statusBadge = '<span class="inline-block px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#D1FAE5] text-[#065F46]">KTA AKTIF RESMI</span>';
+        statusBadge = '<span class="inline-block px-2.5 py-1 rounded-[3px] text-[11px] font-mono font-bold bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]">KTA AKTIF RESMI</span>';
       } else if (a.status === 'VERIFIED_SEKRETARIS') {
-        statusBadge = '<span class="inline-block px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#DBEAFE] text-[#1E3A8A]">LOLOS VERIFIKASI SEKRETARIS</span>';
+        statusBadge = '<span class="inline-block px-2.5 py-1 rounded-[3px] text-[11px] font-mono font-bold bg-[#E7F2F5] text-[#1D5C85] border border-[#6FA8C9]">LOLOS VERIFIKASI SEKRETARIS</span>';
       } else if (a.status === 'REJECTED') {
-        statusBadge = '<span class="inline-block px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#FEE2E2] text-[#991B1B]">BERKAS DITOLAK</span>';
+        statusBadge = '<span class="inline-block px-2.5 py-1 rounded-[3px] text-[11px] font-mono font-bold bg-[#FCEAEA] text-[#9A2121] border border-[#B3261E]">BERKAS DITOLAK</span>';
       } else if (a.status === 'INACTIVE') {
-        statusBadge = '<span class="inline-block px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-200 text-slate-800">KTA NONAKTIF</span>';
+        statusBadge = '<span class="inline-block px-2.5 py-1 rounded-[3px] text-[11px] font-mono font-bold bg-[#F2ECDC] text-[#4A4238] border border-[#DCD5C2]">KTA NONAKTIF</span>';
       } else {
-        statusBadge = '<span class="inline-block px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#FEF3C7] text-[#78350F]">MENUNGGU VERIFIKASI</span>';
+        statusBadge = '<span class="inline-block px-2.5 py-1 rounded-[3px] text-[11px] font-mono font-bold bg-[#FCF1DF] text-[#7A4B12] border border-[#A67C52]">MENUNGGU VERIFIKASI</span>';
       }
 
       const isVerifyBusy = busyVerifyIds.has(a.id);
       const isApproveBusy = busyApproveIds.has(a.id);
+      const tenantMutable = canMutateMemberTenant(a, user);
+      const allowKtpView = canViewKtpRecord(a, user);
+      const wilayahAuthorityLabel = a.wilayah || a.tenantId || 'Wilayah Terkait';
+      const isOwnPending = user && user.role === 'anggota_divisi' && isOwnMemberRecord(a, user) && a.status !== 'APPROVED';
 
       let actionsHtml = '';
       if (a.status === 'APPROVED') {
         actionsHtml = `
           <div class="flex flex-wrap items-center justify-end gap-2">
-            <button type="button" onclick="App.openKtpViewerModal('${safeId}')" class="min-h-[44px] px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-300 font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-slate-500">
-              Berkas KTP
-            </button>
-            <button type="button" onclick="App.openKtaModal('${safeId}')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-[#064E3B] text-white font-bold text-xs hover:bg-[#003527] shadow-sm focus:outline-none focus:ring-2 focus:ring-[#064E3B] focus:ring-offset-2">
+            ${allowKtpView ? `
+              <button type="button" onclick="App.openKtpViewerModal('${safeId}')" class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-slate-500">
+                Berkas KTP
+              </button>
+            ` : ''}
+            <button type="button" onclick="App.openKtaModal('${safeId}')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2">
               Lihat KTA CR80 2-Sisi
             </button>
           </div>
         `;
       } else if (a.status === 'VERIFIED_SEKRETARIS') {
-        if (canApprove) {
+        if (canApprove && tenantMutable) {
           const curLevel = Number(a.tingkatLisensi) || 1;
           actionsHtml = `
             <div class="flex flex-wrap items-center justify-end gap-2">
-              <select id="kta-license-select-${safeId}" aria-label="Pilih jenjang lisensi untuk ${safeName}" ${isApproveBusy ? 'disabled' : ''} class="min-h-[44px] px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-900 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#064E3B]">
+              <select id="kta-license-select-${safeId}" aria-label="Pilih jenjang lisensi untuk ${safeName}" ${isApproveBusy ? 'disabled' : ''} class="min-h-[44px] px-2.5 py-2 rounded-lg border border-surface-container-highest bg-surface-container-lowest text-on-surface text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary">
                 <option value="1" ${curLevel === 1 ? 'selected' : ''}>Tingkat 1 (Da'i Muda)</option>
                 <option value="2" ${curLevel === 2 ? 'selected' : ''}>Tingkat 2 (Da'i Madya)</option>
                 <option value="3" ${curLevel === 3 ? 'selected' : ''}>Tingkat 3 (Pakar Senior)</option>
               </select>
-              <button type="button" onclick="App.openKtpViewerModal('${safeId}')" class="min-h-[44px] px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-300 font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-slate-500">
-                Cek KTP
-              </button>
-              <button type="button" id="btn-approve-kta-${safeId}" data-kta-approve-btn="${safeId}" ${isApproveBusy ? 'disabled' : ''} onclick="App.approveKtaKetua('${safeId}')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-[#064E3B] text-white font-bold text-xs hover:bg-[#003527] disabled:opacity-60 disabled:cursor-not-allowed shadow-sm focus:outline-none focus:ring-2 focus:ring-[#064E3B] focus:ring-offset-2">
+              ${allowKtpView ? `
+                <button type="button" onclick="App.openKtpViewerModal('${safeId}')" class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-slate-500">
+                  Cek KTP
+                </button>
+              ` : ''}
+              <button type="button" id="btn-approve-kta-${safeId}" data-kta-approve-btn="${safeId}" ${isApproveBusy ? 'disabled' : ''} onclick="App.approveKtaKetua('${safeId}')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-primary text-white font-bold text-xs hover:bg-primary-container disabled:opacity-60 disabled:cursor-not-allowed shadow-sm focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2">
                 ${isApproveBusy ? 'Mengesahkan...' : 'Sahkan KTA (Ketua)'}
               </button>
             </div>
           `;
+        } else if (canApprove && !tenantMutable) {
+          actionsHtml = `<span class="inline-block px-2.5 py-1 rounded bg-surface-container text-on-surface border border-surface-container-highest text-[11px] font-semibold">Kewenangan ${escapeHtml(wilayahAuthorityLabel)}</span>`;
         } else {
-          actionsHtml = '<span class="inline-block px-2.5 py-1 rounded bg-[#FEF3C7] text-[#78350F] text-[11px] font-semibold">Menunggu Pengesahan Ketua</span>';
+          actionsHtml = `
+            <div class="flex flex-wrap items-center justify-end gap-2">
+              ${allowKtpView ? `
+                <button type="button" onclick="App.openKtpViewerModal('${safeId}')" class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest font-semibold text-xs">
+                  Berkas KTP
+                </button>
+              ` : ''}
+              <span class="inline-block px-2.5 py-1 rounded bg-[#FEF3C7] text-[#78350F] text-[11px] font-semibold">Menunggu Pengesahan Ketua</span>
+            </div>
+          `;
         }
       } else if (a.status === 'REJECTED') {
+        actionsHtml = allowKtpView
+          ? `
+            <div class="flex flex-wrap items-center justify-end gap-2">
+              <button type="button" onclick="App.openKtpViewerModal('${safeId}')" class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-slate-500">
+                Berkas KTP
+              </button>
+            </div>
+          `
+          : '<span class="inline-block px-2.5 py-1 rounded bg-[#FEE2E2] text-on-error-container text-[11px] font-semibold">Berkas Ditolak</span>';
+      } else if (canVerify && tenantMutable) {
         actionsHtml = `
           <div class="flex flex-wrap items-center justify-end gap-2">
-            <button type="button" onclick="App.openKtpViewerModal('${safeId}')" class="min-h-[44px] px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-300 font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-slate-500">
-              Berkas KTP
-            </button>
-          </div>
-        `;
-      } else if (canVerify) {
-        actionsHtml = `
-          <div class="flex flex-wrap items-center justify-end gap-2">
-            <button type="button" ${isVerifyBusy ? 'disabled' : ''} onclick="App.openKtpViewerModal('${safeId}')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-[#1E40AF] text-white font-bold text-xs hover:bg-blue-900 disabled:opacity-60 shadow-sm focus:outline-none focus:ring-2 focus:ring-[#1E40AF] focus:ring-offset-2">
+            <button type="button" ${isVerifyBusy ? 'disabled' : ''} onclick="App.openKtpViewerModal('${safeId}')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-primary text-white font-bold text-xs hover:bg-primary-container disabled:opacity-60 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2">
               ${isVerifyBusy ? 'Memproses...' : 'Tinjau KTP & Verifikasi'}
             </button>
           </div>
         `;
+      } else if (canVerify && !tenantMutable) {
+        actionsHtml = `<span class="inline-block px-2.5 py-1 rounded bg-surface-container text-on-surface border border-surface-container-highest text-[11px] font-semibold">Kewenangan ${escapeHtml(wilayahAuthorityLabel)}</span>`;
       } else {
-        actionsHtml = '<span class="inline-block px-2.5 py-1 rounded bg-[#DBEAFE] text-[#1E3A8A] text-[11px] font-semibold">Menunggu Verifikasi Sekretariat</span>';
+        actionsHtml = `
+          <div class="flex flex-wrap items-center justify-end gap-2">
+            ${allowKtpView ? `
+              <button type="button" onclick="App.openKtpViewerModal('${safeId}')" class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest font-semibold text-xs">
+                Berkas KTP
+              </button>
+            ` : ''}
+            <span class="inline-block px-2.5 py-1 rounded bg-[#DBEAFE] text-[#1E3A8A] text-[11px] font-semibold">Menunggu Verifikasi Sekretariat</span>
+          </div>
+        `;
       }
 
       const licMeta = getLicenseBadgeMeta(a.tingkatLisensi);
-      const hasValidPhoto = a.fotoUrl &&
-        !String(a.fotoUrl).includes('unsplash.com') &&
-        !String(a.fotoUrl).includes('dummyimage');
+      const safeFotoSrc = a.fotoUrl && /^(https?:\/\/|data:image\/|blob:|\.\/|\/)/i.test(String(a.fotoUrl).trim()) ? String(a.fotoUrl).trim() : '';
+      const hasValidPhoto = safeFotoSrc &&
+        !safeFotoSrc.includes('unsplash.com') &&
+        !safeFotoSrc.includes('dummyimage');
       const avatarHtml = hasValidPhoto
-        ? `<img src="${escapeHtml(a.fotoUrl)}" alt="Foto ${safeName}" class="w-9 h-9 rounded-full object-cover border border-emerald-700 shrink-0"/>`
-        : `<div class="w-9 h-9 rounded-full bg-[#064E3B] text-white flex items-center justify-center font-display font-bold text-xs shrink-0">${escapeHtml(getMonogramText(a.namaLengkap))}</div>`;
+        ? `<img src="${escapeHtml(safeFotoSrc)}" alt="Foto ${safeName}" class="w-9 h-9 rounded-full object-cover border border-[#1B1712] shrink-0"/>`
+        : `<div class="w-9 h-9 rounded-full bg-[#1B1712] text-[#FAF6EC] flex items-center justify-center font-display font-bold text-xs shrink-0">${escapeHtml(getMonogramText(a.namaLengkap))}</div>`;
 
       rowsHtml += `
-        <tr class="border-b border-slate-200 hover:bg-slate-50 transition-colors">
+        <tr id="anggota-row-${safeId}" data-record-id="${safeId}" class="border-b border-surface-container hover:bg-surface-container-low transition-colors">
           <td class="px-4 py-3">
             <div class="flex items-center gap-3">
               ${avatarHtml}
               <div>
-                <span class="font-bold text-xs text-slate-900 block">${safeName}</span>
-                <span class="tabular-nums text-[11px] text-slate-700 font-mono">NIK: ${safeNik}</span>
+                <span class="font-bold text-xs text-on-surface block">${safeName}</span>
+                <span class="tabular-nums text-[11px] text-on-surface-variant font-mono">NIK: ${safeNik}</span>
+                ${(isOwnPending || (a.status !== 'APPROVED' && a.status !== 'INACTIVE')) ? renderKtaStepTracker(a) : ''}
               </div>
             </div>
           </td>
-          <td class="tabular-nums px-4 py-3 font-mono font-bold text-xs text-[#064E3B]">${safeNia}</td>
+          <td class="tabular-nums px-4 py-3 font-mono font-bold text-xs text-primary">${safeNia}</td>
           <td class="px-4 py-3 text-xs">
             <span class="inline-block px-2.5 py-1 rounded text-[11px] font-bold ${licMeta.pillClass}">
               ${escapeHtml(licMeta.name)}
             </span>
           </td>
-          <td class="px-4 py-3 text-xs text-slate-700">${safeWilayah}</td>
+          <td class="px-4 py-3 text-xs text-on-surface-variant">${safeWilayah}</td>
           <td class="px-4 py-3 text-center">${statusBadge}</td>
           <td class="px-4 py-3 text-right">${actionsHtml}</td>
         </tr>
@@ -318,6 +493,13 @@ window.AppWorkspaces.keanggotaan = (() => {
     });
 
     tbody.innerHTML = rowsHtml;
+
+    const focusTarget = (typeof App !== 'undefined' && App.util && typeof App.util.consumeFocusTarget === 'function')
+      ? App.util.consumeFocusTarget('keanggotaan')
+      : null;
+    if (focusTarget && focusTarget.recordId && typeof App.util.highlightFocusElement === 'function') {
+      App.util.highlightFocusElement(`anggota-row-${focusTarget.recordId}`);
+    }
   }
 
   function showKtpPhotoState(state, detail = {}) {
@@ -418,6 +600,16 @@ window.AppWorkspaces.keanggotaan = (() => {
     const a = getMemberById(anggotaId);
     if (!a) return;
 
+    const user = (typeof Auth !== 'undefined' && typeof Auth.getCurrentUser === 'function')
+      ? Auth.getCurrentUser()
+      : null;
+    if (!canViewKtpRecord(a, user)) {
+      if (typeof App !== 'undefined' && typeof App.showToast === 'function') {
+        App.showToast(`Akses ditolak: Berkas KTP merupakan kewenangan ${a.wilayah || a.tenantId || 'wilayah terkait'}.`, 'error');
+      }
+      return;
+    }
+
     currentKtpMemberId = a.id;
     setKtpViewerActionError('');
 
@@ -443,7 +635,8 @@ window.AppWorkspaces.keanggotaan = (() => {
     const approveBtn = document.getElementById('ktp-viewer-approve-btn');
     const rejectBtn = document.getElementById('ktp-viewer-reject-btn');
     const canVerify = typeof Auth !== 'undefined' && Auth.hasPermission('kta:verify');
-    const canStage1 = canVerify && a.status !== 'APPROVED' && a.status !== 'VERIFIED_SEKRETARIS' && a.status !== 'REJECTED';
+    const tenantMutable = canMutateMemberTenant(a, user);
+    const canStage1 = canVerify && tenantMutable && a.status !== 'APPROVED' && a.status !== 'VERIFIED_SEKRETARIS' && a.status !== 'REJECTED';
 
     if (approveBtn) {
       approveBtn.classList.toggle('hidden', !canStage1);
@@ -489,6 +682,11 @@ window.AppWorkspaces.keanggotaan = (() => {
 
     const anggota = getMemberById(anggotaId);
     if (!anggota) return { ok: false, code: 'NOT_FOUND' };
+    const currentUser = Auth.getCurrentUser();
+    if (!canMutateMemberTenant(anggota, currentUser)) {
+      App.showToast(`Kewenangan ${anggota.wilayah || anggota.tenantId}: Sekretaris wilayah lain tidak dapat memverifikasi KTP ini.`, 'error');
+      return { ok: false, code: 'FORBIDDEN_TENANT' };
+    }
     if (busyVerifyIds.has(anggotaId)) return { ok: false, code: 'BUSY' };
 
     busyVerifyIds.add(anggotaId);
@@ -546,8 +744,7 @@ window.AppWorkspaces.keanggotaan = (() => {
       `- *Nama:* ${updatedMember.namaLengkap}\n` +
       `- *Keahlian:* ${updatedMember.keahlian || '-'}\n` +
       `- *Rekomendasi Lisensi:* Tingkat ${updatedMember.tingkatLisensi || 1}\n\n` +
-      `Mohon pengesahan penerbitan NIA & KTA Digital:\n` +
-      `https://apologetislamindonesia.or.id/portal/#keanggotaan`;
+      `Mohon pengesahan penerbitan NIA dan KTA Digital pada menu Keanggotaan di SIAP APII (ID: ${updatedMember.id}).`;
 
     App.showWhatsAppRelayModal(ketumPejabat.name, ketumPejabat.roleLabel, ketumPejabat.phone, msg);
     return res;
@@ -566,8 +763,8 @@ window.AppWorkspaces.keanggotaan = (() => {
     const nameLabel = member && member.namaLengkap ? member.namaLengkap : 'calon kader';
     if (typeof App !== 'undefined' && typeof App.openConfirmDialog === 'function') {
       App.openConfirmDialog(
-        'Konfirmasi Penolakan Berkas',
-        `Apakah Anda yakin ingin menolak berkas pendaftaran atas nama ${nameLabel}?`,
+        'Tolak Berkas Pendaftar',
+        `Tolak berkas pendaftaran atas nama ${nameLabel}?`,
         () => {
           verifyKtaSekretaris(id, false);
         }
@@ -585,6 +782,11 @@ window.AppWorkspaces.keanggotaan = (() => {
 
     const anggota = getMemberById(anggotaId);
     if (!anggota) return { ok: false, code: 'NOT_FOUND' };
+    const currentUser = Auth.getCurrentUser();
+    if (!canMutateMemberTenant(anggota, currentUser)) {
+      App.showToast(`Kewenangan ${anggota.wilayah || anggota.tenantId}: Pengesahan KTA harus dilakukan oleh Ketua wilayah terkait atau Superadmin.`, 'error');
+      return { ok: false, code: 'FORBIDDEN_TENANT' };
+    }
     if (busyApproveIds.has(anggotaId)) return { ok: false, code: 'BUSY' };
 
     const selectEl = document.getElementById(`kta-license-select-${anggotaId}`);
@@ -644,9 +846,7 @@ window.AppWorkspaces.keanggotaan = (() => {
       `- *Tingkat Lisensi:* Tingkat ${updated.tingkatLisensi || selectedLevel}\n` +
       `- *Masa Berlaku:* 5 Tahun (Hingga ${updated.tglKedaluwarsa || '-'})\n` +
       `- *Kontak Kader:* ${updated.telepon || updated.noWa || '-'}\n\n` +
-      `Mohon Sekretariat memproses pengarsipan ke folder 06_KTA_KEANGGOTAAN dan meneruskan file PNG HD CR80 kepada kader bersangkutan:\n` +
-      `https://apologetislamindonesia.or.id/portal/#keanggotaan\n\n` +
-      `_SIAP APII Enterprise v3.2_`;
+      `Mohon Sekretariat mengarsipkan ke folder 05_BERKAS_KTA dan meneruskan PNG CR80 ke kader terkait melalui menu Keanggotaan di SIAP APII (NIA: ${assignedNia}).`;
 
     App.showWhatsAppRelayModal(sekretarisPejabat.name, sekretarisPejabat.roleLabel, sekretarisPejabat.phone, msg);
     return res;
@@ -703,6 +903,10 @@ window.AppWorkspaces.keanggotaan = (() => {
         elValidity.textContent = '5 TAHUN SEJAK PENGESAHAN';
       }
     }
+    const elKetumLabel = document.getElementById('kta-card-ketum-label');
+    if (elKetumLabel) {
+      elKetumLabel.textContent = (!a.tenantId || a.tenantId === 'DPP_PUSAT') ? 'Ketua Umum DPP,' : `Ketua ${a.wilayah || a.tenantId},`;
+    }
     if (elKetum) elKetum.textContent = App.util.resolveOfficerSafe('ketua', a.tenantId).name;
 
     const hasValidPhoto = a.fotoUrl &&
@@ -731,7 +935,7 @@ window.AppWorkspaces.keanggotaan = (() => {
     }
 
     const qrCanvas = document.getElementById('kta-qr-canvas');
-    const verifUrl = a.qrVerifyUrl || `https://apologetislamindonesia.or.id/public/#/verifikasi?token=${encodeURIComponent(a.nia || a.id)}`;
+    const verifUrl = a.qrVerifyUrl || `#/verifikasi?token=${encodeURIComponent(a.nia || a.id)}`;
     App.util.drawQrMatrix(qrCanvas, verifUrl);
 
     currentKtaSide = 'front';
@@ -745,84 +949,98 @@ window.AppWorkspaces.keanggotaan = (() => {
   }
 
   function renderKtaFrontCanvas(ctx, a, licMeta, verifUrl) {
-    const grad = ctx.createLinearGradient(0, 0, 1012, 638);
-    grad.addColorStop(0, '#022c22');
-    grad.addColorStop(0.55, '#064e3b');
-    grad.addColorStop(1, '#0f172a');
-    ctx.fillStyle = grad;
+    // Field Notes v3.5.1 Archive Paper Canvas (#FAF6EC paper, #1B1712 ink, #C49A6C kraft, #9A3412 seal)
+    ctx.fillStyle = '#FAF6EC';
     ctx.fillRect(0, 0, 1012, 638);
 
-    ctx.strokeStyle = '#34d399';
+    // Top archival header band
+    ctx.fillStyle = '#1B1712';
+    ctx.fillRect(18, 18, 976, 106);
+
+    ctx.strokeStyle = '#1B1712';
     ctx.lineWidth = 4;
     ctx.strokeRect(18, 18, 976, 602);
 
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 28px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('YAYASAN APOLOGET ISLAM INDONESIA', 44, 72);
-    ctx.fillStyle = '#a7f3d0';
-    ctx.font = 'bold 18px Inter, sans-serif';
-    ctx.fillText('KARTU TANDA ANGGOTA RESMI (CR80 300 DPI)', 44, 102);
+    ctx.strokeStyle = '#C49A6C';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(28, 28, 956, 582);
 
-    ctx.fillStyle = '#065f46';
-    ctx.fillRect(44, 150, 190, 230);
-    ctx.strokeStyle = '#6ee7b7';
+    ctx.fillStyle = '#FAF6EC';
+    ctx.font = '700 28px "Jost", "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('YAYASAN APOLOGET ISLAM INDONESIA', 46, 68);
+    ctx.fillStyle = '#C49A6C';
+    ctx.font = '600 17px "IBM Plex Mono", monospace';
+    ctx.fillText('KARTU TANDA ANGGOTA RESMI (CR80 300 DPI)', 46, 102);
+
+    ctx.fillStyle = '#F2ECDC';
+    ctx.fillRect(46, 154, 190, 232);
+    ctx.strokeStyle = '#1B1712';
     ctx.lineWidth = 3;
-    ctx.strokeRect(44, 150, 190, 230);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 72px "Plus Jakarta Sans", sans-serif';
+    ctx.strokeRect(46, 154, 190, 232);
+    ctx.fillStyle = '#1B1712';
+    ctx.font = '700 72px "Jost", "Plus Jakarta Sans", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(getMonogramText(a.namaLengkap), 139, 288);
+    ctx.fillText(getMonogramText(a.namaLengkap), 141, 292);
     ctx.textAlign = 'left';
 
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 34px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(a.namaLengkap || '-', 264, 196);
-    ctx.fillStyle = '#a7f3d0';
-    ctx.font = 'bold 26px monospace';
-    ctx.fillText(a.nia || '-', 264, 246);
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = '22px Inter, sans-serif';
-    ctx.fillText(a.wilayah || 'DPP Pusat (Nasional)', 264, 294);
-    ctx.fillText(a.keahlian || '-', 264, 336);
+    ctx.fillStyle = '#1B1712';
+    ctx.font = '700 34px "Jost", "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(a.namaLengkap || '-', 266, 196, 520);
+    ctx.fillStyle = '#9A3412';
+    ctx.font = '700 25px "IBM Plex Mono", monospace';
+    ctx.fillText(a.nia || '-', 266, 244);
+    ctx.fillStyle = '#4A3F32';
+    ctx.font = '500 22px "IBM Plex Sans", sans-serif';
+    ctx.fillText(a.wilayah || 'DPP Pusat (Nasional)', 266, 290, 520);
+    ctx.fillText(a.keahlian || '-', 266, 330, 520);
 
-    ctx.fillStyle = '#fbbf24';
-    ctx.fillRect(264, 360, 420, 42);
-    ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 18px Inter, sans-serif';
-    ctx.fillText(licMeta.name.toUpperCase(), 278, 387);
+    ctx.fillStyle = '#C49A6C';
+    ctx.fillRect(266, 356, 440, 42);
+    ctx.strokeStyle = '#1B1712';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(266, 356, 440, 42);
+    ctx.fillStyle = '#1B1712';
+    ctx.font = '700 17px "IBM Plex Mono", monospace';
+    ctx.fillText(licMeta.name.toUpperCase(), 280, 383);
 
     const qrTmp = document.createElement('canvas');
     qrTmp.width = 168;
     qrTmp.height = 168;
     App.util.drawQrMatrix(qrTmp, verifUrl);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(800, 420, 168, 168);
-    ctx.drawImage(qrTmp, 800, 420);
+    ctx.fillStyle = '#FAF6EC';
+    ctx.fillRect(800, 418, 168, 168);
+    ctx.strokeStyle = '#1B1712';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(800, 418, 168, 168);
+    ctx.drawImage(qrTmp, 800, 418);
 
-    ctx.fillStyle = '#a7f3d0';
-    ctx.font = '18px monospace';
+    ctx.fillStyle = '#4A3F32';
+    ctx.font = '600 17px "IBM Plex Mono", monospace';
     const validityText = (a.tglTerbit && a.tglKedaluwarsa)
       ? `ISO/IEC 7810 CR80 | BERLAKU ${a.tglTerbit} s/d ${a.tglKedaluwarsa}`
       : 'ISO/IEC 7810 CR80 | MASA BERLAKU 5 TAHUN';
-    ctx.fillText(validityText, 44, 576);
+    ctx.fillText(validityText, 46, 574);
   }
 
   function renderKtaBackCanvas(ctx, a, verifUrl) {
-    ctx.fillStyle = '#022c22';
+    ctx.fillStyle = '#FAF6EC';
     ctx.fillRect(0, 0, 1012, 638);
-    ctx.strokeStyle = '#34d399';
+    ctx.strokeStyle = '#1B1712';
     ctx.lineWidth = 4;
     ctx.strokeRect(18, 18, 976, 602);
+    ctx.strokeStyle = '#C49A6C';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(28, 28, 956, 582);
 
-    ctx.fillStyle = '#a7f3d0';
-    ctx.font = 'bold 24px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('5 BUTIR KODE ETIK ANGGOTA YAYASAN APII', 44, 74);
+    ctx.fillStyle = '#1B1712';
+    ctx.font = '700 24px "Jost", "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('5 BUTIR KODE ETIK ANGGOTA YAYASAN APII', 46, 74);
 
-    ctx.strokeStyle = '#10b981';
+    ctx.strokeStyle = '#9A3412';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(44, 96);
-    ctx.lineTo(968, 96);
+    ctx.moveTo(46, 96);
+    ctx.lineTo(966, 96);
     ctx.stroke();
 
     const ethics = (typeof CONFIG !== 'undefined' && Array.isArray(CONFIG.KODE_ETIK))
@@ -835,30 +1053,34 @@ window.AppWorkspaces.keanggotaan = (() => {
           '5. Dilarang menyalahgunakan identitas KTA APII untuk kepentingan pribadi atau politik praktis.'
         ];
 
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '19px Inter, sans-serif';
+    ctx.fillStyle = '#1B1712';
+    ctx.font = '500 19px "IBM Plex Sans", sans-serif';
     ethics.forEach((line, idx) => {
-      ctx.fillText(line, 44, 150 + idx * 48, 924);
+      ctx.fillText(line, 46, 150 + idx * 48, 920);
     });
 
     const ketum = App.util.resolveOfficerSafe('ketua', a.tenantId);
-    ctx.fillStyle = '#a7f3d0';
-    ctx.font = '18px Inter, sans-serif';
-    ctx.fillText('Ketua Umum / Pimpinan Wilayah,', 44, 480);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 24px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(ketum.name || 'Pimpinan APII', 44, 522);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '16px monospace';
-    ctx.fillText(`${a.nia || '-'} | ${a.kodeEtikVersi || 'Kode Etik APII v2026'}`, 44, 576);
+    const isDppTenant = !a.tenantId || a.tenantId === 'DPP_PUSAT';
+    ctx.fillStyle = '#4A3F32';
+    ctx.font = '600 17px "IBM Plex Sans", sans-serif';
+    ctx.fillText(isDppTenant ? 'Ketua Umum DPP APII,' : 'Ketua Wilayah APII,', 46, 476);
+    ctx.fillStyle = '#1B1712';
+    ctx.font = '700 24px "Jost", "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(ketum.name || 'Pimpinan APII', 46, 518);
+    ctx.fillStyle = '#9A3412';
+    ctx.font = '600 16px "IBM Plex Mono", monospace';
+    ctx.fillText(`${a.nia || '-'} | ${a.kodeEtikVersi || 'Kode Etik APII v2026'}`, 46, 574);
 
     const qrTmp = document.createElement('canvas');
     qrTmp.width = 180;
     qrTmp.height = 180;
     App.util.drawQrMatrix(qrTmp, verifUrl);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(788, 410, 180, 180);
-    ctx.drawImage(qrTmp, 788, 410);
+    ctx.fillStyle = '#FAF6EC';
+    ctx.fillRect(786, 410, 180, 180);
+    ctx.strokeStyle = '#1B1712';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(786, 410, 180, 180);
+    ctx.drawImage(qrTmp, 786, 410);
   }
 
   function downloadKtaPngHd() {
@@ -872,7 +1094,7 @@ window.AppWorkspaces.keanggotaan = (() => {
     if (!ctx) return;
 
     const licMeta = getLicenseBadgeMeta(a.tingkatLisensi);
-    const verifUrl = a.qrVerifyUrl || `https://apologetislamindonesia.or.id/public/#/verifikasi?token=${encodeURIComponent(a.nia || a.id)}`;
+    const verifUrl = a.qrVerifyUrl || `#/verifikasi?token=${encodeURIComponent(a.nia || a.id)}`;
 
     if (currentKtaSide === 'back') {
       renderKtaBackCanvas(ctx, a, verifUrl);

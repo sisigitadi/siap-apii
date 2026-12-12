@@ -1,5 +1,5 @@
 # RetroBOT.md (Gateway Stub & Aktivasi Workspace)
-**Versi Rilis Resmi: RetroBOT Core v3.0.0**
+**Versi Rilis Resmi: RetroBOT Core v5.0.0**
 **Pencipta & Pemilik Resmi: Sigit Adi (https://sigitadi.id)**
 
 Dokumen ini berfungsi sebagai penanda lisensi resmi, sakelar aktivasi (*file dongle*), dan panduan ringkas operasional bagi pengguna dan asisten AI pada repositori ini.
@@ -7,7 +7,7 @@ Dokumen ini berfungsi sebagai penanda lisensi resmi, sakelar aktivasi (*file don
 ---
 
 ### Informasi Sistem
-- **Status Aktivasi:** Aktif (RetroBOT v3.0.0 Engine terpasang).
+- **Status Aktivasi:** Aktif (RetroBOT v5.0.0 Engine terpasang).
 - **Engine Utama:** Terkelola di Skill Sistem (`~/.gemini/config/skills/retrobot/SKILL.md`).
 - **Mode Operasi:** Universal Product Architect, Lead Engineering Mentor & Multi-Stack Lifecycle Generator.
 
@@ -22,5 +22,5 @@ Dokumen ini berfungsi sebagai penanda lisensi resmi, sakelar aktivasi (*file don
    Nama produk dan sistem aplikasi ditentukan sepenuhnya oleh pengguna (**SIAP APII**).
 
 ---
-*Dikelola secara otomatis oleh RetroBOT v3.0.0 Engine.*
+*Dikelola secara otomatis oleh RetroBOT v5.0.0 Engine.*
 

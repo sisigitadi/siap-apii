@@ -166,6 +166,7 @@ const Adapters = (() => {
       category: u.category || (typeof CONFIG !== 'undefined' && CONFIG.ROLES && CONFIG.ROLES[role] ? CONFIG.ROLES[role].label : role),
       tenantId,
       wilayahId: tenantId,
+      homeTenantId: u.homeTenantId || u.homeWilayahId || tenantId,
       phone: u.phone || '',
       email: u.email || '',
       avatar,
@@ -197,6 +198,118 @@ const Adapters = (() => {
     };
   }
 
+  function normalizeLaporanPerDivisi(raw) {
+    let obj = {};
+    if (!raw) return {};
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (!trimmed) return {};
+      try {
+        obj = JSON.parse(trimmed);
+      } catch (e) {
+        return {};
+      }
+    } else if (typeof raw === 'object' && !Array.isArray(raw)) {
+      obj = raw;
+    } else {
+      return {};
+    }
+
+    if (!obj || typeof obj !== 'object') return {};
+    const out = {};
+    Object.keys(obj).forEach((divKey) => {
+      const code = String(divKey || '').trim().toLowerCase();
+      const entry = obj[divKey];
+      if (!code || entry === undefined || entry === null) return;
+      if (typeof entry === 'string') {
+        const clean = entry.trim();
+        out[code] = {
+          text: clean,
+          laporan: clean,
+          reporter: 'Pengurus Divisi',
+          reporterRole: 'Ketua Divisi',
+          reporterDivisi: code,
+          at: '',
+          isTuntas: true
+        };
+        return;
+      }
+      if (typeof entry === 'object') {
+        const text = String(entry.text !== undefined ? entry.text : (entry.laporan !== undefined ? entry.laporan : '')).trim();
+        const reporter = String(
+          entry.reporter || entry.reporter_name || entry.reporterName || entry.reported_by || entry.reportedBy || entry.pelapor || ''
+        ).trim() || 'Pengurus Divisi';
+        const reporterRole = String(entry.reporterRole || entry.reporter_role || '').trim();
+        const reporterDivisi = String(entry.reporterDivisi || entry.reporter_divisi || code).trim().toLowerCase();
+        const rawAt = entry.at || entry.updated_at || entry.updatedAt || entry.tanggal || '';
+        const at = rawAt ? normalizeDateTimeDDMMYYYY(rawAt) : '';
+        const isTuntas = entry.is_tuntas !== undefined
+          ? toBoolean(entry.is_tuntas, true)
+          : (entry.isTuntas !== undefined ? toBoolean(entry.isTuntas, true) : true);
+        out[code] = {
+          text,
+          laporan: text,
+          reporter,
+          reporterRole,
+          reporterDivisi,
+          at,
+          isTuntas
+        };
+      }
+    });
+    return out;
+  }
+
+  function formatSizeText(bytesVal, rawUkuran) {
+    if (typeof rawUkuran === 'string' && rawUkuran.trim()) return rawUkuran.trim();
+    const bytes = Number(bytesVal) || 0;
+    if (bytes >= 1048576) return (bytes / 1048576).toFixed(2) + ' MB';
+    return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+  }
+
+  function normalizeDriveFile(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const sizeBytes = Number(raw.size_bytes !== undefined ? raw.size_bytes : (raw.sizeBytes !== undefined ? raw.sizeBytes : raw.size)) || 0;
+    const id = String(raw.file_id || raw.fileId || raw.id || '').trim();
+    const tenantId = String(raw.wilayah_id || raw.wilayahId || raw.tenant_id || raw.tenantId || 'DPP_PUSAT').trim() || 'DPP_PUSAT';
+    return {
+      id,
+      fileId: id,
+      tenantId,
+      wilayahId: tenantId,
+      homeTenantId: u.homeTenantId || u.homeWilayahId || tenantId,
+      folder: String(raw.category || raw.folder || '01_SURAT_KELUAR').trim(),
+      nama: String(raw.name || raw.nama || 'berkas').trim(),
+      mimeType: String(raw.mime_type || raw.mimeType || 'application/octet-stream').trim(),
+      sizeBytes,
+      ukuran: formatSizeText(sizeBytes, raw.ukuran),
+      diunggahOleh: String(raw.uploaded_by || raw.uploadedBy || raw.diunggahOleh || 'Pengurus APII').trim(),
+      tanggal: normalizeDateDDMMYYYY(raw.uploaded_at || raw.uploadedAt || raw.created_at || raw.createdAt || raw.tanggal || ''),
+      url: String(raw.url || '#').trim() || '#',
+      access: String(raw.access || 'PRIVATE').trim()
+    };
+  }
+
+  function normalizeAuditLog(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const recordId = String(raw.record_id || raw.recordId || raw.entity_id || raw.entityId || '-').trim() || '-';
+    const detailsJson = typeof raw.details_json === 'string'
+      ? raw.details_json
+      : (typeof raw.detailsJson === 'string' ? raw.detailsJson : JSON.stringify(raw.details || {}));
+    return {
+      id: String(raw.id || '').trim(),
+      timestamp: normalizeDateTimeDDMMYYYY(raw.timestamp || ''),
+      userId: String(raw.user_id || raw.userId || 'SYSTEM').trim() || 'SYSTEM',
+      wilayahId: String(raw.wilayah_id || raw.wilayahId || 'DPP_PUSAT').trim() || 'DPP_PUSAT',
+      action: String(raw.action || '').trim(),
+      entity: String(raw.entity || '-').trim() || '-',
+      recordId,
+      entityId: recordId,
+      detailsJson: detailsJson || '{}',
+      ipAddress: String(raw.ip_address || raw.ipAddress || '-').trim() || '-'
+    };
+  }
+
   return {
     toCamelKey,
     toSnakeKey,
@@ -209,10 +322,65 @@ const Adapters = (() => {
     normalizeDatesInObject,
     toBoolean,
     normalizeUser,
-    normalizeWilayah
+    normalizeWilayah,
+    normalizeLaporanPerDivisi,
+    normalizeDriveFile,
+    normalizeAuditLog
   };
 })();
 
 if (typeof window !== 'undefined') {
   window.Adapters = Adapters;
 }
+
+// Browser-only bootstrapper so demo/*.js are requested exclusively in Demo Mode
+(function bootPortalScriptsFromAdapters() {
+  try {
+    if (typeof document === 'undefined' || !document.currentScript || typeof document.createElement !== 'function') {
+      return;
+    }
+    if (document.currentScript.getAttribute('data-portal-boot') !== '1') {
+      return;
+    }
+    const isDemo = typeof Config !== 'undefined' && typeof Config.isDemoMode === 'function' && Config.isDemoMode();
+    const list = [];
+    if (isDemo) {
+      list.push('./demo/core.js', './demo/accounts.js');
+    }
+    list.push(
+      './modules/dashboard.js',
+      './modules/surat.js',
+      './modules/disposisi.js',
+      './modules/kas.js',
+      './modules/proker.js',
+      './modules/keanggotaan.js',
+      './modules/advokasi.js',
+      './modules/muallaf.js',
+      './modules/maktabah.js',
+      './modules/sistem.js',
+      './lib/qr.js',
+      './lib/a4.js',
+      './auth.js',
+      './workspaces/dashboard.js',
+      './workspaces/surat.js',
+      './workspaces/disposisi.js',
+      './workspaces/kas.js',
+      './workspaces/proker.js',
+      './workspaces/keanggotaan.js',
+      './workspaces/advokasi.js',
+      './workspaces/muallaf.js',
+      './workspaces/maktabah.js',
+      './workspaces/audit.js',
+      './workspaces/sistem.js',
+      './app.js'
+    );
+    const targetParent = document.body || document.head || document.documentElement;
+    if (!targetParent) return;
+    list.forEach((src) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = false;
+      targetParent.appendChild(s);
+    });
+  } catch (e) {}
+})();

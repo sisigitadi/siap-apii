@@ -1,5 +1,12 @@
-# Dependencies
+# Dependencies & Build Outputs
 node_modules/
+dist/
+
+# Large Media, Presentations & Audit Exports
+*.mp4
+*.pptx
+audit-lengkap-*.pdf
+PANDUAN EKSEKUTIF & PENJELASAN SISTEM SIAP APII.pdf
 
 # Environment & Secrets
 .env
@@ -10,6 +17,7 @@ keys/
 # Coverage & Cache
 coverage/
 .eslintcache
+graphify-out/
 
 # IDE & Editor Sync (Apps Script local typings)
 .gas-sync/
@@ -26,11 +34,11 @@ desktop.ini
 *.gsheet
 *.gslides
 
-# Generated PDF Export (Markdown & HTML sources tracked instead)
-PANDUAN EKSEKUTIF & PENJELASAN SISTEM SIAP APII.pdf
+# Generated PDF Export (see Large Media section above)
 
 # Mockup desain sumber Stitch (bukan bagian runtime produksi)
 public/*/
+!public/lib/
 portal/*/
 !portal/demo/
 !portal/lib/

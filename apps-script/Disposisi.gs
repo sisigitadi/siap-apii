@@ -1,18 +1,20 @@
 /**
- * SIAP APII v3.2.0 Enterprise - Disposisi.gs
+ * SIAP APII v3.3.0 Enterprise - Disposisi.gs
  * Lembar Disposisi Digital Berjenjang, Rekomendasi Sekretaris & Distribusi Multi-Divisi
  *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
- * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
+ * Hak Cipta: Yayasan Apologet Islam Indonesia (APII)
  */
 
 function handleGetDisposisiList_(session, payload) {
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
-  var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
+  var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
+  if (!wilGuard.ok) return wilGuard;
+  var targetWilayah = wilGuard.wilayah_id;
 
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
-  var rawDisposisi = dbFind('Sheet_Disposisi', filter, 300);
-  var rawSm = dbFind('Sheet_Surat_Masuk', filter, 300);
+  var rawDisposisi = dbFind('Sheet_Disposisi', filter);
+  var rawSm = dbFind('Sheet_Surat_Masuk', filter);
 
   var smById = {};
   for (var i = 0; i < rawSm.length; i++) {
@@ -52,7 +54,7 @@ function handleSaveDisposisi_(session, payload) {
     var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
     if (!tenantGuard.ok) return tenantGuard;
 
-    var disposisiId = payload.disposisi_id || ('DSP-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 100));
+    var disposisiId = payload.disposisi_id || ('DSP-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().substring(0, 6).toUpperCase());
     var now = new Date();
     var nowStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
     var rawDivisi = payload.tujuan_divisi_pejabat || payload.target_divisi || payload.targetDivisi;
@@ -137,7 +139,10 @@ function handleUpdateDisposisiProgress_(session, payload) {
     var targetList = targetStr.split(',').map(function(s) { return s.trim().toLowerCase(); }).filter(Boolean);
 
     var divisiKode = String(payload.divisi_kode || payload.divisi || session.divisi || '').toLowerCase();
-    if (session.role === 'ketua_divisi' && session.divisi) {
+    if (session.role === 'ketua_divisi') {
+      if (!session.divisi) {
+        return apiErr_('DIVISION_FORBIDDEN', 'Akses Ditolak: Akun Ketua Divisi belum terikat ke divisi kerja.');
+      }
       divisiKode = String(session.divisi).toLowerCase();
       if (targetList.length > 0 && targetList.indexOf(divisiKode) === -1) {
         return apiErr_('DIVISION_FORBIDDEN', 'Akses Ditolak: Disposisi ini tidak ditujukan kepada divisi "' + divisiKode + '".');
@@ -146,38 +151,50 @@ function handleUpdateDisposisiProgress_(session, payload) {
     if (!divisiKode) {
       divisiKode = targetList[0] || 'umum';
     }
-
-    var laporanTindakLanjut = payload.laporan_tindak_lanjut || payload.laporan || '';
-    var isTuntas = payload.is_tuntas !== false;
-    var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
-
-    var laporanPerDivisi = {};
-    if (dispRow && dispRow[COL_DISPOSISI.LAPORAN_PER_DIVISI]) {
-      try {
-        laporanPerDivisi = JSON.parse(dispRow[COL_DISPOSISI.LAPORAN_PER_DIVISI]);
-      } catch (e) {
-        laporanPerDivisi = {};
-      }
+    if (dispRow && String(dispRow[COL_DISPOSISI.STATUS] || '').toUpperCase() === 'SELESAI_DITINDAKLANJUTI' && payload.is_tuntas === false) {
+      return apiErr_('VALIDATION', 'Disposisi yang sudah berstatus SELESAI_DITINDAKLANJUTI tidak dapat diturunkan kembali ke DALAM_PROGRES.');
     }
 
+    var laporanTindakLanjut = String(payload.laporan_tindak_lanjut || payload.laporan || payload.text || '').trim();
+    if (!laporanTindakLanjut) {
+      return apiErr_('VALIDATION', 'Laporan tindak lanjut divisi wajib diisi.');
+    }
+    var isTuntas = payload.is_tuntas !== false;
+    var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+    var userFullName = String(session.fullname || session.username || 'Pengurus Divisi').trim();
+
+    var laporanPerDivisi = normalizeLaporanPerDivisi_(
+      dispRow ? dispRow[COL_DISPOSISI.LAPORAN_PER_DIVISI] : '',
+      '',
+      dispRow ? (dispRow[COL_DISPOSISI.UPDATED_AT] || nowStr) : nowStr
+    );
+
     laporanPerDivisi[divisiKode] = {
+      text: laporanTindakLanjut,
       laporan: laporanTindakLanjut,
-      is_tuntas: isTuntas,
-      reported_by: session.username,
-      updated_at: nowStr
+      reporter_name: userFullName,
+      reporter_role: session.role || 'ketua_divisi',
+      reporter_divisi: divisiKode,
+      reported_by: userFullName,
+      updated_at: nowStr,
+      is_tuntas: isTuntas
     };
 
-    var allDone = isTuntas;
+    var allDone = false;
     if (targetList.length > 0) {
-      allDone = true;
+      var completedCount = 0;
       for (var i = 0; i < targetList.length; i++) {
         var entry = laporanPerDivisi[targetList[i]];
-        var entryDone = entry && (entry.is_tuntas === true || entry.isTuntas === true);
-        if (!entryDone) {
-          allDone = false;
-          break;
+        var hasText = entry && String(entry.text || entry.laporan || '').trim().length > 0;
+        var hasReporter = entry && String(entry.reporter_name || '').trim().length > 0 && String(entry.reporter_name).trim() !== '-';
+        var entryDone = Boolean(entry && (entry.is_tuntas === true || entry.isTuntas === true) && hasText && hasReporter);
+        if (entryDone) {
+          completedCount++;
         }
       }
+      allDone = completedCount === targetList.length;
+    } else {
+      allDone = isTuntas && laporanTindakLanjut.length > 0 && userFullName.length > 0;
     }
 
     var status = allDone ? 'SELESAI_DITINDAKLANJUTI' : 'DALAM_PROGRES';

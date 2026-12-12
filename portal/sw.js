@@ -3,9 +3,11 @@
  * Network-First caching for same-origin assets with offline navigation fallback
  */
 
-const CACHE_NAME = 'siap-apii-portal-v3.2.0';
+const CACHE_NAME = 'siap-apii-portal-v3.6.0';
 const STATIC_ASSETS = [
   './index.html',
+  './styles.css',
+  './env.js',
   './config.js',
   './state.js',
   './repo.js',
@@ -22,6 +24,7 @@ const STATIC_ASSETS = [
   './modules/muallaf.js',
   './modules/maktabah.js',
   './modules/sistem.js',
+  './lib/qr.js',
   './lib/a4.js',
   './auth.js',
   './workspaces/dashboard.js',
@@ -33,6 +36,7 @@ const STATIC_ASSETS = [
   './workspaces/advokasi.js',
   './workspaces/muallaf.js',
   './workspaces/maktabah.js',
+  './workspaces/audit.js',
   './workspaces/sistem.js',
   './app.js',
   './manifest.json',
@@ -42,9 +46,10 @@ const STATIC_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS).catch((err) => {
-        console.warn('PWA cache error:', err);
-      });
+      return cache.addAll(STATIC_ASSETS);
+    }).catch((err) => {
+      console.error('PWA portal precache failed:', err);
+      throw err;
     })
   );
   self.skipWaiting();
@@ -73,11 +78,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Skip cross-origin requests (Google Apps Script, Fonts, CDN) and local /api bridge
+  // Skip cross-origin requests, local /api bridge, and GAS ?action= API queries
   if (url.origin !== self.location.origin) {
     return;
   }
-  if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+  if (url.pathname === '/api' || url.pathname.startsWith('/api/') || url.searchParams.has('action')) {
     return;
   }
 
@@ -93,7 +98,7 @@ self.addEventListener('fetch', (event) => {
         return response;
       })
       .catch(async () => {
-        const cachedResponse = await caches.match(event.request);
+        const cachedResponse = await caches.match(event.request, { ignoreSearch: true });
         if (cachedResponse) {
           return cachedResponse;
         }

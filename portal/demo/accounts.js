@@ -26,18 +26,18 @@ const DemoAccounts = (() => {
     }
     initials = initials.replace(/[^A-Z0-9]/g, '') || 'AP';
     const palette = {
-      superadmin: '#0F172A',
-      ketua: '#064E3B',
-      sekretaris: '#0F766E',
-      bendahara: '#B45309',
-      pembina: '#1E3A8A',
-      pengawas: '#4338CA',
-      ketua_divisi: '#047857',
-      anggota_divisi: '#334155',
-      kader_biasa: '#475569'
+      superadmin: '#1B1712',
+      ketua: '#9A3412',
+      sekretaris: '#1D5C85',
+      bendahara: '#7A4B12',
+      pembina: '#4A4238',
+      pengawas: '#7C2D12',
+      ketua_divisi: '#143D17',
+      anggota_divisi: '#3A2A18',
+      kader_biasa: '#6A5B4B'
     };
-    const bg = palette[String(role || '').toLowerCase()] || '#064E3B';
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="${initials}"><rect width="100" height="100" rx="18" fill="${bg}"/><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="1.5"/><text x="50" y="57" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="36" font-weight="700" fill="#FFFFFF" letter-spacing="1">${initials}</text></svg>`;
+    const bg = palette[String(role || '').toLowerCase()] || '#1B1712';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="${initials}"><rect width="100" height="100" rx="0" fill="${bg}"/><rect x="6" y="6" width="88" height="88" fill="none" stroke="rgba(250,246,236,0.28)" stroke-width="1.5"/><text x="50" y="57" text-anchor="middle" font-family="Jost,Arial,sans-serif" font-size="36" font-weight="700" fill="#FAF6EC" letter-spacing="1">${initials}</text></svg>`;
     return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
   }
 
@@ -70,28 +70,28 @@ const DemoAccounts = (() => {
   // Roster 21 Akun Pengurus Resmi Lengkap (Sandi Seragam: Demo123)
   const DEMO_ACCOUNTS = [
     {
-      id: 'USR-001',
+      id: 'USR-SUPERADMIN-01',
       username: 'admin',
       password: DEFAULT_PASSWORD,
       fullName: 'Super Administrator Nasional',
       role: 'superadmin',
       category: 'Administrator Utama',
       tenantId: 'DPP_PUSAT',
-      phone: '6281358575678',
-      email: 'admin@apologetislamindonesia.or.id',
+      phone: '6281300000001',
+      email: 'admin@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('Super Administrator Nasional', 'superadmin')
     },
     {
       id: 'USR-002',
       username: 'ketua',
       password: DEFAULT_PASSWORD,
-      fullName: 'Ust. H. Ahmad Fauzi, Lc., M.A.',
+      fullName: 'Ustadz Dio Pratama',
       role: 'ketua',
       category: 'Ketua Umum DPP',
       tenantId: 'DPP_PUSAT',
       phone: '6281358575678',
-      email: 'ketua@apologetislamindonesia.or.id',
-      avatar: buildMonogramAvatar('Ust. H. Ahmad Fauzi, Lc., M.A.', 'ketua')
+      email: 'ketua@apologetislamindonesia.org',
+      avatar: buildMonogramAvatar('Ustadz Dio Pratama', 'ketua')
     },
     {
       id: 'USR-003',
@@ -102,7 +102,7 @@ const DemoAccounts = (() => {
       category: 'Sekretaris Umum DPP',
       tenantId: 'DPP_PUSAT',
       phone: '6281298765432',
-      email: 'sekretaris@apologetislamindonesia.or.id',
+      email: 'sekretaris@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('Ust. M. Ridwan, S.Pd.I.', 'sekretaris')
     },
     {
@@ -114,7 +114,7 @@ const DemoAccounts = (() => {
       category: 'Bendahara Umum DPP',
       tenantId: 'DPP_PUSAT',
       phone: '6281287654321',
-      email: 'bendahara@apologetislamindonesia.or.id',
+      email: 'bendahara@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('H. Syamsuddin, S.E., Ak.', 'bendahara')
     },
     {
@@ -126,7 +126,7 @@ const DemoAccounts = (() => {
       category: 'Dewan Pembina (Executive Read-Only)',
       tenantId: 'DPP_PUSAT',
       phone: '628111222333',
-      email: 'pembina@apologetislamindonesia.or.id',
+      email: 'pembina@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('Prof. Dr. K.H. Ma\'ruf Syafi\'i', 'pembina')
     },
     {
@@ -138,7 +138,7 @@ const DemoAccounts = (() => {
       category: 'Dewan Pengawas (Forensic Audit Read-Only)',
       tenantId: 'DPP_PUSAT',
       phone: '628111444555',
-      email: 'pengawas@apologetislamindonesia.or.id',
+      email: 'pengawas@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('Drs. H. Sudirman, Ak., CA', 'pengawas')
     },
     {
@@ -151,7 +151,7 @@ const DemoAccounts = (() => {
       category: 'Ketua Divisi 1: Humas',
       tenantId: 'DPP_PUSAT',
       phone: '6281234567801',
-      email: 'humas@apologetislamindonesia.or.id',
+      email: 'humas@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('Ilham Kurniawan, S.I.Kom.', 'ketua_divisi')
     },
     {
@@ -164,7 +164,7 @@ const DemoAccounts = (() => {
       category: 'Ketua Divisi 2: Litbang Teologi',
       tenantId: 'DPP_PUSAT',
       phone: '6281234567802',
-      email: 'litbang@apologetislamindonesia.or.id',
+      email: 'litbang@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('Ust. Dani Ramadhan, M.Ag.', 'ketua_divisi')
     },
     {
@@ -177,7 +177,7 @@ const DemoAccounts = (() => {
       category: 'Ketua Divisi 3: Sosmed & Digital',
       tenantId: 'DPP_PUSAT',
       phone: '6281234567803',
-      email: 'sosmed@apologetislamindonesia.or.id',
+      email: 'sosmed@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('Ahmad Farhan, S.Kom.', 'ketua_divisi')
     },
     {
@@ -190,7 +190,7 @@ const DemoAccounts = (() => {
       category: 'Ketua Divisi 4: Dakwah & Pendidikan',
       tenantId: 'DPP_PUSAT',
       phone: '6281234567804',
-      email: 'dakwah@apologetislamindonesia.or.id',
+      email: 'dakwah@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('Ust. Yohanes Fachruddin', 'ketua_divisi')
     },
     {
@@ -203,7 +203,7 @@ const DemoAccounts = (() => {
       category: 'Ketua Divisi 5: Bisnis & Kaderisasi',
       tenantId: 'DPP_PUSAT',
       phone: '6281234567805',
-      email: 'bisnis@apologetislamindonesia.or.id',
+      email: 'bisnis@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('H. Bambang Hermawan', 'ketua_divisi')
     },
     {
@@ -216,7 +216,7 @@ const DemoAccounts = (() => {
       category: 'Ketua Divisi 6: Hukum & Advokasi (LBH)',
       tenantId: 'DPP_PUSAT',
       phone: '6281234567806',
-      email: 'hukum@apologetislamindonesia.or.id',
+      email: 'hukum@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('Adv. M. Rizqi, S.H., M.H.', 'ketua_divisi')
     },
     {
@@ -229,7 +229,7 @@ const DemoAccounts = (() => {
       category: 'Ketua Divisi 7: Umum & Aset',
       tenantId: 'DPP_PUSAT',
       phone: '6281234567807',
-      email: 'umum@apologetislamindonesia.or.id',
+      email: 'umum@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('Fathur Rahman, S.Pd.', 'ketua_divisi')
     },
     {
@@ -242,7 +242,7 @@ const DemoAccounts = (() => {
       category: 'Kader Da\'i Muda (Lisensi Tingkat 1)',
       tenantId: 'DPP_PUSAT',
       phone: '6281234567899',
-      email: 'zulkifli@apologetislamindonesia.or.id',
+      email: 'zulkifli@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('Ust. Zulkifli, S.Th.I.', 'anggota_divisi')
     },
     {
@@ -255,7 +255,7 @@ const DemoAccounts = (() => {
       category: 'Ketua DPW Jabodetabek',
       tenantId: 'DPW_JABO',
       phone: '6281234567891',
-      email: 'ketua.jabo@apologetislamindonesia.or.id',
+      email: 'ketua.jabo@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('Ust. Bambang Hidayat, M.Si.', 'ketua')
     },
     {
@@ -268,7 +268,7 @@ const DemoAccounts = (() => {
       category: 'Sekretaris DPW Jabodetabek',
       tenantId: 'DPW_JABO',
       phone: '6281234567898',
-      email: 'sekretaris.jabo@apologetislamindonesia.or.id',
+      email: 'sekretaris.jabo@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('Ust. Irwan Setiawan, S.Pd.I.', 'sekretaris')
     },
     {
@@ -281,7 +281,7 @@ const DemoAccounts = (() => {
       category: 'Bendahara DPW Jabodetabek',
       tenantId: 'DPW_JABO',
       phone: '6281234567897',
-      email: 'bendahara.jabo@apologetislamindonesia.or.id',
+      email: 'bendahara.jabo@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('H. Achmad Syafi\'i, S.T.', 'bendahara')
     },
     {
@@ -295,7 +295,7 @@ const DemoAccounts = (() => {
       category: 'Ketua Divisi Dakwah DPW Jabodetabek',
       tenantId: 'DPW_JABO',
       phone: '6281234567895',
-      email: 'dakwah.jabo@apologetislamindonesia.or.id',
+      email: 'dakwah.jabo@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('Ust. Hendra Gunawan, S.Pd.I.', 'ketua_divisi')
     },
     {
@@ -309,7 +309,7 @@ const DemoAccounts = (() => {
       category: 'Ketua Divisi Hukum DPW Jabodetabek',
       tenantId: 'DPW_JABO',
       phone: '6281234567894',
-      email: 'hukum.jabo@apologetislamindonesia.or.id',
+      email: 'hukum.jabo@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('Adv. Syarif Hidayatullah, S.H.', 'ketua_divisi')
     },
     {
@@ -323,7 +323,7 @@ const DemoAccounts = (() => {
       category: 'Anggota Divisi Dakwah DPW Jabodetabek',
       tenantId: 'DPW_JABO',
       phone: '6281234567896',
-      email: 'anggota.jabo@apologetislamindonesia.or.id',
+      email: 'anggota.jabo@apologetislamindonesia.org',
       avatar: buildMonogramAvatar('Ust. Fajar Ramadhan, S.Sos.', 'anggota_divisi')
     },
     {
@@ -475,7 +475,7 @@ const DemoAccounts = (() => {
         category: userData.category || (resolvedRole.toUpperCase() + ' APII'),
         tenantId: userData.tenantId || 'DPP_PUSAT',
         phone: userData.phone || '6281234567899',
-        email: userData.email || (userData.username + '@apologetislamindonesia.or.id'),
+        email: userData.email || (userData.username + '@apologetislamindonesia.org'),
         avatar: userData.avatar || buildMonogramAvatar(userData.fullName || userData.username, resolvedRole),
         isActive: userData.isActive !== false,
         isPengurus: userData.isPengurus !== false && resolvedRole !== 'kader_biasa',
@@ -518,9 +518,8 @@ const DemoAccounts = (() => {
     DemoBackend.register('ping', () => ({
       ok: true,
       data: {
-        system: 'SIAP APII v3.2.0 Enterprise (Mode Demo)',
+        system: 'SIAP APII v3.4.0 Enterprise (Mode Demo)',
         organisasi: 'Yayasan Apologet Islam Indonesia (APII)',
-        legalitas: 'AHU-0014970.AH.01.04.Tahun 2023',
         status: 'DEMO_ONLINE',
         timestamp: formatDateTime(new Date())
       }
@@ -540,7 +539,7 @@ const DemoAccounts = (() => {
           ok: false,
           code: 'FORBIDDEN_ROLE',
           data: { user: toSnakeUser(acc) },
-          error: 'Akses Ditolak: Anda terdaftar sebagai Kader Biasa (Bukan Pengurus) dan tidak memiliki SK Mandat Kepengurusan. Portal Pengurus (SIAP APII) dikhususkan secara eksklusif bagi Pengurus Resmi DPP & DPW. Silakan akses layanan KTA Digital dan konsultasi melalui Portal Publik (/public).'
+          error: 'Akses Ditolak: Akun Kader Biasa tidak memiliki mandat kepengurusan. Layanan SIAP APII khusus untuk Pengurus Resmi DPP dan DPW. Akses KTA Digital dan konsultasi tersedia di halaman utama.'
         };
       }
       if (acc.isActive === false) {
@@ -573,8 +572,18 @@ const DemoAccounts = (() => {
         ipAddress: '127.0.0.1',
         loginAt,
         expiresAt,
+        status: 'AKTIF',
         isCurrent: true
       });
+
+      if (typeof State !== 'undefined' && typeof State.logAudit === 'function') {
+        State.logAudit('LOGIN_SUCCESS', 'Session', acc.id, {
+          username: acc.username,
+          role: acc.role,
+          wilayah_id: acc.tenantId,
+          device: deviceLabel
+        });
+      }
 
       return {
         ok: true,
@@ -595,10 +604,15 @@ const DemoAccounts = (() => {
           db.sessions = db.sessions.filter(s => !s.isCurrent && (!activeToken || s.token !== activeToken));
           State.saveDatabase();
         }
+        if (typeof State.logAudit === 'function') {
+          const uid = (session && session.user && (session.user.id || session.user.userId)) || 'SYSTEM';
+          const uname = (session && session.user && session.user.username) || '';
+          State.logAudit('LOGOUT', 'Session', uid, { username: uname });
+        }
       }
       return {
         ok: true,
-        data: { message: 'Berhasil keluar dari portal SIAP APII (Mode Demo).' }
+        data: { message: 'Berhasil keluar dari SIAP APII (Mode Demo).' }
       };
     });
 
@@ -643,8 +657,9 @@ const DemoAccounts = (() => {
       if (!oldPassword || !newPassword) {
         return { ok: false, code: 'VALIDATION', error: 'Kata sandi lama dan baru wajib diisi.' };
       }
-      if (String(newPassword).length < 6) {
-        return { ok: false, code: 'VALIDATION', error: 'Kata sandi baru minimal 6 karakter.' };
+      const newPwdStr = String(newPassword || '');
+      if (newPwdStr.length < 8 || !/[A-Za-z]/.test(newPwdStr) || !/\d/.test(newPwdStr)) {
+        return { ok: false, code: 'VALIDATION', error: 'Kata sandi baru minimal 8 karakter dan mengandung huruf serta angka.' };
       }
       const userId = session && session.user && (session.user.id || session.user.userId);
       const username = session && session.user && session.user.username;
@@ -659,6 +674,19 @@ const DemoAccounts = (() => {
       acc.mustChangePassword = false;
       persistAccounts();
       const newToken = 'demo_' + Math.random().toString(36).substring(2) + Date.now().toString(36);
+      if (typeof State !== 'undefined' && typeof State.getDb === 'function') {
+        const db = State.getDb();
+        if (db && Array.isArray(db.sessions)) {
+          const oldTok = session && session.token;
+          db.sessions = db.sessions.filter(s => (s.userId !== acc.id && s.username !== acc.username) || (oldTok && s.token === oldTok));
+          const cur = db.sessions.find(s => oldTok && s.token === oldTok);
+          if (cur) {
+            cur.token = newToken;
+            cur.sessionId = newToken.slice(0, 16);
+          }
+          State.saveDatabase();
+        }
+      }
       return {
         ok: true,
         data: {
@@ -670,7 +698,10 @@ const DemoAccounts = (() => {
       };
     });
 
-    DemoBackend.register('getUsersList', () => {
+    DemoBackend.register('getUsersList', (payload = {}, session) => {
+      const user = session && session.user;
+      if (!user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak aktif.' };
+      if (user.role !== 'superadmin') return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Hanya Superadmin Nasional yang berwenang mengakses IAM.' };
       hydrateCustomAccounts();
       return {
         ok: true,
@@ -680,7 +711,10 @@ const DemoAccounts = (() => {
       };
     });
 
-    DemoBackend.register('saveUser', (payload = {}) => {
+    DemoBackend.register('saveUser', (payload = {}, session) => {
+      const user = session && session.user;
+      if (!user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak aktif.' };
+      if (user.role !== 'superadmin') return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Hanya Superadmin Nasional yang berwenang mengelola akun.' };
       const saved = saveUser({
         id: payload.user_id || payload.id,
         username: payload.username,
@@ -704,7 +738,10 @@ const DemoAccounts = (() => {
       };
     });
 
-    DemoBackend.register('resetUserPassword', (payload = {}) => {
+    DemoBackend.register('resetUserPassword', (payload = {}, session) => {
+      const user = session && session.user;
+      if (!user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak aktif.' };
+      if (user.role !== 'superadmin') return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Hanya Superadmin Nasional yang berwenang mengatur ulang sandi.' };
       const targetId = payload.target_user_id;
       const res = resetPassword(targetId, payload.new_temporary_password || DEFAULT_PASSWORD);
       if (!res) {

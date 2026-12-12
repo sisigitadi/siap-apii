@@ -24,7 +24,7 @@ function getBase64Img(filename) {
 
 const DIAGRAM_CATALOG = {
   'diagram_1_transformasi_sistem.png': 'Bagan 1: Transformasi Tata Kelola dari Pola Manual ke Sistem Terpadu SIAP APII',
-  'diagram_2_arsitektur_dwi_portal.png': 'Bagan 2: Arsitektur Dwi-Portal (Portal Publik Adaptif & Portal Pengurus Private SPA)',
+  'diagram_2_arsitektur_dwi_portal.png': 'Bagan 2: Arsitektur Dwi-Zona (Layanan Publik Adaptif & Ruang Kerja Pengurus Private SPA)',
   'diagram_3_federasi_dpp_dpw.png': 'Bagan 3: Standar Mutu Seragam Nasional dipadukan Otonomi Kustomisasi Lokal DPW',
   'diagram_4_alur_persuratan_dinas.png': 'Bagan 4: Alur Persuratan Dinas dari Draf A4, TTD & Stempel Otomatis, hingga Verifikasi QR',
   'diagram_5_alur_keuangan_kas.png': 'Bagan 5: Alur Dual-Approval Kas Keluar & Pencetakan Kwitansi Dual-Slip',
@@ -132,12 +132,21 @@ function renderVectorDiagram2() {
 
   return `
   <div class="vdiag vdiag-arch">
-    <div class="vdiag-root">Sistem Informasi SIAP APII</div>
+    <div class="vdiag-root">
+      <div class="brand-pair">
+        <span class="brand-chip brand-chip-siap-dark">SIAP</span>
+        <span class="brand-chip brand-chip-apii-dark">APII</span>
+      </div>
+      <div class="brand-pair brand-sub-pair">
+        <span class="brand-chip brand-chip-sub-dark">Sistem Informasi Administrasi Pengurus</span>
+        <span class="brand-chip brand-chip-org-dark">Apologet Islam Indonesia</span>
+      </div>
+    </div>
     <div class="vdiag-branch-bar"><span></span><span></span></div>
     <div class="vdiag-two-col">
       <div class="vdiag-zone">
         <div class="vdiag-zone-head">
-          <strong>1. PORTAL PUBLIK ADAPTIF</strong>
+          <strong>1. LAYANAN PUBLIK ADAPTIF</strong>
           <span>Masyarakat &amp; Calon Anggota (Etalase &amp; Pelayanan Umat)</span>
         </div>
         <ul class="vdiag-chip-list">
@@ -146,7 +155,7 @@ function renderVectorDiagram2() {
       </div>
       <div class="vdiag-zone">
         <div class="vdiag-zone-head vdiag-zone-head-dark">
-          <strong>2. PORTAL PENGURUS</strong>
+          <strong>2. RUANG KERJA PENGURUS</strong>
           <span>Private SPA Pengurus (Dapur Tata Kelola Administrasi)</span>
         </div>
         <ul class="vdiag-chip-list vdiag-chip-grid-2">
@@ -217,7 +226,7 @@ function renderVectorDiagram5() {
 
 function renderVectorDiagram6() {
   const steps = [
-    ['1', 'Calon Anggota Buka Form', 'Akses portal publik via HP (apologetislamindonesia.org)'],
+    ['1', 'Calon Anggota Buka Form', 'Akses halaman pendaftaran publik melalui ponsel'],
     ['2', 'Watermark KTP Otomatis', 'Mesin HP menimpa cap: VERIFIKASI KTA APII - AMAN UU PDP'],
     ['3', 'Formulir Terkirim', 'Pendaftaran 100% Bebas Biaya / Gratis'],
     ['4', 'Verifikasi Sekretaris', 'Tahap 1: Memeriksa pasfoto & identitas KTP'],
@@ -687,13 +696,13 @@ function buildDocumentHtml(bodyHtml) {
       size: A4 portrait;
       margin: 18mm 14mm 18mm 14mm;
       @top-left {
-        content: "SIAP APII v3.0.0";
+        content: "SIAP APII v3.6.0";
         font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
         font-size: 7.5pt;
         font-weight: 700;
-        color: #065f46;
+        color: #9A3412;
         letter-spacing: 0.04em;
-        border-bottom: 0.5pt solid #cbd5e1;
+        border-bottom: 0.5pt solid #A67C52;
         padding-bottom: 4pt;
         margin-bottom: 6pt;
       }
@@ -701,7 +710,7 @@ function buildDocumentHtml(bodyHtml) {
         content: "\\00a0";
         font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
         font-size: 7.5pt;
-        border-bottom: 0.5pt solid #cbd5e1;
+        border-bottom: 0.5pt solid #A67C52;
         padding-bottom: 4pt;
         margin-bottom: 6pt;
       }
@@ -709,8 +718,8 @@ function buildDocumentHtml(bodyHtml) {
         content: "Panduan Eksekutif & Penjelasan Sistem";
         font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
         font-size: 7.5pt;
-        color: #64748b;
-        border-bottom: 0.5pt solid #cbd5e1;
+        color: #4A3F32;
+        border-bottom: 0.5pt solid #A67C52;
         padding-bottom: 4pt;
         margin-bottom: 6pt;
       }
@@ -719,7 +728,7 @@ function buildDocumentHtml(bodyHtml) {
         font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
         font-size: 7.5pt;
         font-weight: 600;
-        color: #475569;
+        color: #4A3F32;
         padding-top: 4pt;
       }
     }
@@ -736,31 +745,102 @@ function buildDocumentHtml(bodyHtml) {
     body {
       font-family: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
       line-height: 1.62;
-      color: #1e293b;
-      background-color: #f8fafc;
+      color: #1B1712;
+      background-color: #FAF6EC;
       margin: 0;
       padding: 28px 16px;
     }
     .container {
       max-width: 920px;
       margin: 0 auto;
-      background: #ffffff;
+      background: #FFFFFF;
       padding: 40px 44px;
-      border-radius: 12px;
-      box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
-      border: 1px solid #e2e8f0;
+      border-radius: 0;
+      box-shadow: none;
+      border: 1.5px solid #1B1712;
     }
-    .header-tag {
-      background: #ecfdf5;
-      color: #065f46;
-      padding: 5px 12px;
-      border-radius: 6px;
+    .doc-brand-header {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .brand-pair {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .brand-chip {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 0;
       font-weight: 700;
-      font-size: 11.5px;
+      line-height: 1.25;
+    }
+    .brand-chip-siap {
+      background: #9A3412;
+      color: #FAF6EC;
+      border: 1.5px solid #1B1712;
+      padding: 4px 10px;
+      font-size: 12px;
       letter-spacing: 0.05em;
-      display: inline-block;
-      margin-bottom: 12px;
+    }
+    .brand-chip-apii {
+      background: #F2ECDC;
+      color: #1B1712;
+      border: 1.5px solid #1B1712;
+      padding: 4px 10px;
+      font-size: 12px;
+      letter-spacing: 0.05em;
+    }
+    .brand-chip-sub {
+      background: #f8fafc;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .brand-chip-org {
+      background: #fffbeb;
+      color: #78350f;
+      border: 1px solid #b45309;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .brand-chip-siap-dark {
+      background: #ffffff;
+      color: #064e3b;
       border: 1px solid #a7f3d0;
+      padding: 2px 8px;
+      font-size: 11.5px;
+      letter-spacing: 0.04em;
+    }
+    .brand-chip-apii-dark {
+      background: #065f46;
+      color: #ffffff;
+      border: 1px solid #6ee7b7;
+      padding: 2px 8px;
+      font-size: 11.5px;
+      letter-spacing: 0.04em;
+    }
+    .brand-chip-sub-dark {
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #94a3b8;
+      padding: 2px 7px;
+      font-size: 10px;
+      font-weight: 600;
+    }
+    .brand-chip-org-dark {
+      background: #fef3c7;
+      color: #78350f;
+      border: 1px solid #f59e0b;
+      padding: 2px 7px;
+      font-size: 10px;
+      font-weight: 700;
     }
     h1 {
       color: #064e3b;
@@ -952,10 +1032,14 @@ function buildDocumentHtml(bodyHtml) {
       font-weight: 700;
       font-size: 12.5px;
       text-align: center;
-      padding: 8px 14px;
+      padding: 10px 14px;
       border-radius: 6px;
-      max-width: 340px;
+      max-width: 480px;
       margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
     }
     .vdiag-branch-bar {
       height: 14px;
@@ -1498,7 +1582,16 @@ function buildDocumentHtml(bodyHtml) {
 </head>
 <body>
 <div class="container">
-  <div class="header-tag">YAYASAN APOLOGET ISLAM INDONESIA (APII)</div>
+  <div class="doc-brand-header">
+    <div class="brand-pair">
+      <span class="brand-chip brand-chip-siap">SIAP</span>
+      <span class="brand-chip brand-chip-apii">APII</span>
+    </div>
+    <div class="brand-pair">
+      <span class="brand-chip brand-chip-sub">Sistem Informasi Administrasi Pengurus</span>
+      <span class="brand-chip brand-chip-org">Apologet Islam Indonesia</span>
+    </div>
+  </div>
   ${bodyHtml}
   <div class="footer-bar">
     Dihasilkan otomatis dari <code>PANDUAN_EKSEKUTIF_DAN_FITUR_SIAP_APII.md</code> oleh SIAP APII Docs Generator

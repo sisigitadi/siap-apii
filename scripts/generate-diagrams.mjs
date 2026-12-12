@@ -29,8 +29,8 @@ const diagrams = [
   {
     name: 'diagram_2_arsitektur_dwi_portal',
     chart: `graph TD
-    Root["Sistem Informasi SIAP APII"] --> Publik["1. PORTAL PUBLIK ADAPTIF (Masyarakat & Calon Anggota)"]
-    Root --> Portal["2. PORTAL PENGURUS (Private SPA Pengurus)"]
+    Root["SIAP APII (Sistem Informasi Administrasi Pengurus Apologet Islam Indonesia)"] --> Publik["1. LAYANAN PUBLIK ADAPTIF (Masyarakat & Calon Anggota)"]
+    Root --> Portal["2. RUANG KERJA PENGURUS (Private SPA Pengurus)"]
 
     subgraph Layanan_Publik ["Etalase & Pelayanan Umat"]
         Publik --> P1["Warta Maklumat & Risalah Dakwah"]
@@ -61,7 +61,7 @@ const diagrams = [
     subgraph Standar_Nasional ["1. Standar Mutu DPP (Seragam)"]
         N1["Logo Resmi Yayasan APII Keemasan"]
         N2["Palet Warna Islami (Emerald & Gold)"]
-        N3["Legalitas Resmi SK Kemenkumham 2023"]
+        N3["Standar Tata Kelola Resmi Yayasan APII"]
         N4["Running Ticker Warta Maklumat Pusat"]
     end
 

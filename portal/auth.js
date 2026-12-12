@@ -6,6 +6,10 @@
 
 const Auth = (() => {
   const STORAGE_KEY = (typeof CONFIG !== 'undefined' && CONFIG.SESSION_STORAGE_KEY) || 'siap_apii_session_v3';
+  const VALID_WORKSPACES = [
+    'dashboard', 'surat', 'disposisi', 'kas', 'proker',
+    'keanggotaan', 'advokasi', 'muallaf', 'maktabah', 'audit', 'sistem'
+  ];
   let currentSession = null;
   let lastAuthMessage = '';
 
@@ -42,6 +46,7 @@ const Auth = (() => {
       category: raw.category || ((typeof CONFIG !== 'undefined' && CONFIG.ROLES && CONFIG.ROLES[role]) ? CONFIG.ROLES[role].label : role),
       tenantId,
       wilayahId: tenantId,
+      homeTenantId: raw.homeTenantId || raw.home_tenant_id || tenantId,
       phone: raw.phone || '',
       email: raw.email || '',
       avatar: raw.avatar || '',
@@ -77,6 +82,7 @@ const Auth = (() => {
         category: u.category || '',
         tenantId: u.tenantId || 'DPP_PUSAT',
         wilayahId: u.tenantId || 'DPP_PUSAT',
+        homeTenantId: u.homeTenantId || u.tenantId || 'DPP_PUSAT',
         phone: u.phone || '',
         email: u.email || '',
         avatar: u.avatar || '',
@@ -108,7 +114,7 @@ const Auth = (() => {
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem(STORAGE_KEY);
       }
-    } catch (e) {}
+    } catch (e) { }
   }
 
   function loadStoredSession() {
@@ -121,6 +127,20 @@ const Auth = (() => {
       if (parsed.user.isActive === false || parsed.user.isPengurus === false || parsed.user.role === 'kader_biasa') {
         clearStoredSession();
         return null;
+      }
+      if (parsed.expiresAt) {
+        let expMs = NaN;
+        if (typeof Adapters !== 'undefined' && typeof Adapters.parseDate === 'function') {
+          expMs = Adapters.parseDate(parsed.expiresAt).getTime();
+        } else if (typeof State !== 'undefined' && typeof State.parseDate === 'function') {
+          expMs = State.parseDate(parsed.expiresAt).getTime();
+        } else {
+          expMs = Date.parse(parsed.expiresAt);
+        }
+        if (Number.isFinite(expMs) && expMs < Date.now()) {
+          clearStoredSession();
+          return null;
+        }
       }
       parsed.user = normalizeUser(parsed.user);
       currentSession = parsed;
@@ -154,6 +174,28 @@ const Auth = (() => {
     }
   }
 
+  let demoBannerResizeBound = false;
+
+  function setRootCssVar(name, val) {
+    if (typeof document === 'undefined' || !document.documentElement || !document.documentElement.style) return;
+    if (typeof document.documentElement.style.setProperty === 'function') {
+      document.documentElement.style.setProperty(name, val);
+    } else {
+      document.documentElement.style[name] = val;
+    }
+  }
+
+  function syncDemoBannerOffset() {
+    const banner = typeof document !== 'undefined' ? document.getElementById('portal-demo-mode-banner') : null;
+    if (!banner || banner.classList.contains('hidden') || (banner.style && banner.style.display === 'none')) {
+      setRootCssVar('--demo-banner-h', '0px');
+      return;
+    }
+    const rect = typeof banner.getBoundingClientRect === 'function' ? banner.getBoundingClientRect() : null;
+    const h = rect && rect.height ? Math.ceil(rect.height) : (banner.offsetHeight || 44);
+    setRootCssVar('--demo-banner-h', `${h}px`);
+  }
+
   function ensureDemoBanner() {
     if (typeof document === 'undefined' || !document.body || typeof document.createElement !== 'function') return;
     const demo = isDemoMode();
@@ -163,6 +205,7 @@ const Auth = (() => {
         banner.classList.add('hidden');
         if (banner.style) banner.style.display = 'none';
       }
+      syncDemoBannerOffset();
       return;
     }
 
@@ -171,13 +214,13 @@ const Auth = (() => {
       banner.id = 'portal-demo-mode-banner';
       banner.setAttribute('role', 'status');
       banner.setAttribute('aria-live', 'polite');
-      banner.className = 'w-full bg-[#FEF3C7] text-[#78350F] border-b border-amber-400 px-4 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 z-[60] relative';
+      banner.className = 'fixed top-0 left-0 right-0 z-[55] w-full bg-[#FCF1DF] text-[#7A4B12] border-b border-[#A67C52] px-4 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2';
       banner.innerHTML = `
         <div class="flex items-center gap-2 min-w-0">
-          <span class="px-2 py-0.5 rounded bg-[#78350F] text-white text-[11px] font-extrabold tracking-wide shrink-0">MODE DEMO</span>
+          <span class="px-2 py-0.5 rounded-[3px] bg-[#9A3412] text-[#FAF6EC] text-[11px] font-mono font-bold tracking-wide shrink-0">MODE DEMO</span>
           <span class="leading-snug">Simulasi lokal aktif: data tersimpan di peramban ini dan bukan data server produksi.</span>
         </div>
-        <button type="button" id="btn-exit-demo-mode" class="min-h-[44px] px-3 py-1.5 rounded-lg bg-white border border-amber-700 text-[#78350F] hover:bg-amber-50 font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#78350F]">
+        <button type="button" id="btn-exit-demo-mode" class="min-h-[44px] px-3 py-1.5 bg-[#FAF6EC] border border-[#1B1712] text-[#7A4B12] hover:bg-[#F2ECDC] font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#9A3412]">
           Kembali ke Mode Server
         </button>
       `;
@@ -198,12 +241,20 @@ const Auth = (() => {
               url.searchParams.set('demo', '0');
               window.location.href = url.toString();
             }
-          } catch (e) {}
+          } catch (e) { }
         });
+      }
+      if (typeof ResizeObserver !== 'undefined') {
+        try {
+          new ResizeObserver(() => syncDemoBannerOffset()).observe(banner);
+        } catch (e) { }
+      }
+      if (!demoBannerResizeBound && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        demoBannerResizeBound = true;
+        window.addEventListener('resize', syncDemoBannerOffset);
       }
     }
 
-    // Hide exit button on dedicated siapii.sigitadi.id demo host
     const exitBtn = document.getElementById('btn-exit-demo-mode');
     if (exitBtn) {
       const host = (typeof window !== 'undefined' && window.location && window.location.hostname)
@@ -215,6 +266,7 @@ const Auth = (() => {
 
     banner.classList.remove('hidden');
     if (banner.style) banner.style.display = 'flex';
+    syncDemoBannerOffset();
   }
 
   function showServerErrorScreen(message) {
@@ -225,19 +277,19 @@ const Auth = (() => {
       screen.id = 'portal-server-error-screen';
       screen.setAttribute('role', 'alert');
       screen.setAttribute('aria-labelledby', 'server-error-title');
-      screen.className = 'fixed inset-0 z-[65] bg-slate-100 flex items-center justify-center p-4';
+      screen.className = 'fixed inset-0 z-[65] bg-[#FAF6EC] flex items-center justify-center p-4';
       screen.innerHTML = `
-        <div class="max-w-md w-full bg-white rounded-xl border border-slate-300 shadow-lg p-6 flex flex-col gap-4">
+        <div class="max-w-md w-full bg-[#FAF6EC] border-2 border-[#1B1712] shadow-float p-6 flex flex-col gap-4">
           <div class="flex items-start gap-3">
-            <span class="material-symbols-outlined text-[28px] text-[#991B1B] shrink-0" aria-hidden="true">cloud_off</span>
+            <span class="material-symbols-outlined text-[28px] text-[#9A2121] shrink-0" aria-hidden="true">cloud_off</span>
             <div>
-              <h2 id="server-error-title" class="font-display font-bold text-lg text-slate-900">Koneksi Server Bermasalah</h2>
-              <p id="portal-server-error-text" class="text-xs text-slate-700 mt-1 leading-relaxed"></p>
+              <h2 id="server-error-title" class="font-display font-bold text-xl text-[#1B1712]">Koneksi Server Bermasalah</h2>
+              <p id="portal-server-error-text" class="text-xs text-[#4A4238] mt-1 leading-relaxed"></p>
             </div>
           </div>
-          <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200">
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-[#DCD5C2]">
             <button type="button" id="btn-retry-server-connection"
-              class="min-h-[44px] px-4 py-2 rounded-lg bg-[#064E3B] hover:bg-[#003527] text-white font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#064E3B] focus:ring-offset-2">
+              class="min-h-[44px] px-4 py-2 bg-[#9A3412] hover:bg-[#7C2D12] text-[#FAF6EC] font-bold text-xs border border-[#1B1712] shadow-btn focus:outline-none focus:ring-2 focus:ring-[#9A3412] focus:ring-offset-2">
               Coba Lagi
             </button>
           </div>
@@ -417,7 +469,7 @@ const Auth = (() => {
     if (activeToken && typeof Repo !== 'undefined' && typeof Repo.call === 'function') {
       try {
         await Repo.call('logout', {}, { token: activeToken, skipGlobalAuthHandling: true });
-      } catch (e) {}
+      } catch (e) { }
     }
     clearStoredSession();
     if (!isDemoMode() && typeof State !== 'undefined' && typeof State.resetInMemoryDb === 'function') {
@@ -557,12 +609,22 @@ const Auth = (() => {
     if (!user.isNationalExecutive && user.tenantId !== tenantCode) {
       return { ok: false, code: 'FORBIDDEN_TENANT', error: 'Akun pengurus wilayah tidak dapat mengganti yurisdiksi.' };
     }
+    const prevTenant = user.tenantId;
+    const prevSessionTenant = currentSession.tenantId;
+    if (!user.homeTenantId) user.homeTenantId = prevTenant;
     user.tenantId = tenantCode;
     user.wilayahId = tenantCode;
     currentSession.tenantId = tenantCode;
     saveSessionToStorage(currentSession);
     if (typeof Repo !== 'undefined' && typeof Repo.loadWorkspace === 'function') {
-      return Repo.loadWorkspace(activeWorkspace || 'dashboard', { tenant: tenantCode });
+      const res = await Repo.loadWorkspace(activeWorkspace || 'dashboard', { tenant: tenantCode });
+      if (res && res.ok === false) {
+        user.tenantId = prevTenant;
+        user.wilayahId = prevTenant;
+        currentSession.tenantId = prevSessionTenant;
+        saveSessionToStorage(currentSession);
+      }
+      return res;
     }
     return { ok: true };
   }
@@ -610,10 +672,12 @@ const Auth = (() => {
   }
 
   function canAccessWorkspace(workspaceName) {
+    if (!VALID_WORKSPACES.includes(workspaceName)) return false;
     const user = getCurrentUser();
     if (!user) return false;
     if (user.role === 'superadmin') return true;
     if (user.isPengurus === false || user.role === 'kader_biasa') return false;
+    if (workspaceName === 'sistem') return false;
 
     if (user.role === 'ketua_divisi') {
       if (workspaceName === 'advokasi') return user.divisi === 'hukum';
@@ -643,7 +707,19 @@ const Auth = (() => {
   }
 
   function getRoleTitleByYurisdiksi(role, tenantId, divisi) {
-    const isPusat = tenantId === 'DPP_PUSAT';
+    const isPusat = !tenantId || tenantId === 'DPP_PUSAT';
+    let wilayahName = 'DPW Jabodetabek';
+    if (!isPusat) {
+      const list = (typeof State !== 'undefined' && typeof State.getWilayahList === 'function')
+        ? State.getWilayahList()
+        : ((typeof CONFIG !== 'undefined' && Array.isArray(CONFIG.TENANTS)) ? CONFIG.TENANTS : []);
+      const match = Array.isArray(list) ? list.find(w => w.code === tenantId || w.id === tenantId) : null;
+      if (match && match.name) {
+        wilayahName = match.name;
+      } else {
+        wilayahName = String(tenantId).replace(/^DPW_/i, 'DPW ');
+      }
+    }
     let divName = '';
     if (divisi && typeof CONFIG !== 'undefined' && CONFIG.DIVISIONS) {
       const dObj = CONFIG.DIVISIONS.find(d => d.code === divisi);
@@ -654,19 +730,19 @@ const Auth = (() => {
       case 'superadmin':
         return 'Super Administrator Nasional';
       case 'ketua':
-        return isPusat ? 'Ketua Umum DPP' : 'Ketua DPW Jabodetabek';
+        return isPusat ? 'Ketua Umum DPP' : `Ketua ${wilayahName}`;
       case 'sekretaris':
-        return isPusat ? 'Sekretaris Umum DPP' : 'Sekretaris DPW Jabodetabek';
+        return isPusat ? 'Sekretaris Umum DPP' : `Sekretaris ${wilayahName}`;
       case 'bendahara':
-        return isPusat ? 'Bendahara Umum DPP' : 'Bendahara DPW Jabodetabek';
+        return isPusat ? 'Bendahara Umum DPP' : `Bendahara ${wilayahName}`;
       case 'pembina':
         return 'Dewan Pembina (Executive Read-Only)';
       case 'pengawas':
         return 'Dewan Pengawas (Forensic Audit Read-Only)';
       case 'ketua_divisi':
-        return isPusat ? `Ketua Divisi ${divName} DPP` : `Ketua Divisi ${divName} DPW Jabodetabek`;
+        return isPusat ? `Ketua Divisi ${divName} DPP` : `Ketua Divisi ${divName} ${wilayahName}`;
       case 'anggota_divisi':
-        return isPusat ? `Anggota Divisi ${divName} DPP` : `Anggota Divisi ${divName} DPW Jabodetabek`;
+        return isPusat ? `Anggota Divisi ${divName} DPP` : `Anggota Divisi ${divName} ${wilayahName}`;
       default:
         return 'Kader Biasa (Non-Pengurus)';
     }
@@ -810,6 +886,7 @@ const Auth = (() => {
   }
 
   return {
+    VALID_WORKSPACES,
     init,
     login,
     loginAsUser,

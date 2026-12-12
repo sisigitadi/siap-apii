@@ -1,19 +1,23 @@
 /**
  * SIAP APII Enterprise - Core UI Application Shell
- * Yayasan Apologet Islam Indonesia (SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023)
+ * Yayasan Apologet Islam Indonesia (APII)
  * Pengembang: Sigit Adi Irianto (https://wa.me/6281358575678 | sigitadi.id)
- * Pure move refactor (Phase A): Shell, navigation/drawer, auth glue, shared utilities, and App namespace exports.
+ * Shell, navigation/drawer, auth glue, shared utilities, and App namespace exports.
  */
 
 const App = (() => {
   let activeWorkspace = 'dashboard';
   let lastSessionUserId = null;
+  let pendingFocusTarget = null;
+  let desktopSidebarCollapsed = false;
   let drawer, backdrop, toastEl;
   let confirmCallback = null;
 
+  const SIDEBAR_COLLAPSE_KEY = 'siap_apii_sidebar_collapsed';
+
   const VALID_WORKSPACES = [
     'dashboard', 'surat', 'disposisi', 'kas', 'proker',
-    'keanggotaan', 'advokasi', 'muallaf', 'maktabah', 'sistem'
+    'keanggotaan', 'advokasi', 'muallaf', 'maktabah', 'audit', 'sistem'
   ];
 
   function parseDate(str) {
@@ -57,6 +61,80 @@ const App = (() => {
     return str;
   }
 
+  function escapeHtml(value) {
+    return String(value === undefined || value === null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  let lastModalOpener = null;
+
+  function getFocusableElements(container) {
+    if (!container || typeof container.querySelectorAll !== 'function') return [];
+    const selector = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    return Array.from(container.querySelectorAll(selector)).filter(el => {
+      const pos = typeof getComputedStyle === 'function' ? getComputedStyle(el).position : '';
+      if (el.offsetParent === null && pos !== 'fixed') return false;
+      return !el.closest('.hidden');
+    });
+  }
+
+  function getTopmostOpenModal() {
+    const modals = Array.from(document.querySelectorAll('[id^="modal-"]')).filter(el => !el.classList.contains('hidden'));
+    return modals.length > 0 ? modals[modals.length - 1] : null;
+  }
+
+  function setupModalFocusTrap() {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+    if (document.body && document.body.dataset && document.body.dataset.modalTrapBound === '1') return;
+    if (document.body && document.body.dataset) document.body.dataset.modalTrapBound = '1';
+
+    const observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        const target = m.target;
+        if (!target || !target.id || !target.id.startsWith('modal-')) continue;
+        const isOpen = !target.classList.contains('hidden');
+        if (isOpen && target.dataset.trapActive !== '1') {
+          target.dataset.trapActive = '1';
+          if (document.activeElement && !target.contains(document.activeElement)) {
+            lastModalOpener = document.activeElement;
+          }
+          setTimeout(() => {
+            if (target.classList.contains('hidden')) return;
+            const focusables = getFocusableElements(target);
+            const firstTarget = focusables[0] || target.querySelector('[role="dialog"]') || target;
+            if (firstTarget && typeof firstTarget.focus === 'function') {
+              try { firstTarget.focus(); } catch (e) {}
+            }
+          }, 0);
+        } else if (!isOpen && target.dataset.trapActive === '1') {
+          delete target.dataset.trapActive;
+          if (!getTopmostOpenModal() && lastModalOpener && lastModalOpener.isConnected && typeof lastModalOpener.focus === 'function') {
+            const opener = lastModalOpener;
+            lastModalOpener = null;
+            try { opener.focus(); } catch (e) {}
+          }
+        }
+      }
+    });
+
+    observer.observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class']
+    });
+  }
+
+  function registerServiceWorker() {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator) || typeof location === 'undefined') return;
+    const isSecure = location.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+    if (!isSecure) return;
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
   function closeModal(modalId) {
     const el = document.getElementById(modalId);
     if (el) el.classList.add('hidden');
@@ -70,13 +148,14 @@ const App = (() => {
     const knownModalIds = [
       'modal-confirm-dialog', 'modal-whatsapp-relay', 'modal-kader-denied',
       'modal-tenant-switcher', 'modal-user-form', 'modal-reset-password',
-      'modal-deadlock-breaker', 'modal-tambah-surat-masuk', 'modal-tambah-proker',
-      'modal-asset-qr', 'modal-surat-preview', 'modal-sk-generator',
-      'modal-reject-surat', 'modal-tambah-bkm', 'modal-tambah-bkk',
-      'modal-kas-simulator', 'modal-closing-psak', 'modal-kwitansi-preview',
-      'modal-ktp-viewer', 'modal-kta-preview', 'modal-tambah-advokasi',
-      'modal-syahadat-preview', 'modal-tambah-muallaf', 'modal-scanner-presensi',
-      'modal-tambah-risalah', 'modal-tambah-wilayah', 'modal-tambah-warta-cms'
+      'modal-temp-password-once', 'modal-deadlock-breaker', 'modal-wilayah-form',
+      'modal-cms-form', 'modal-tambah-surat-masuk', 'modal-disposisi-attachment',
+      'modal-tambah-proker', 'modal-proker-action', 'modal-asset-qr',
+      'modal-sk-generator', 'modal-reject-surat', 'modal-kas-form',
+      'modal-kas-simulator', 'modal-kas-closing', 'modal-kwitansi-print',
+      'modal-ktp-viewer', 'modal-kta-preview', 'modal-advokasi-form',
+      'modal-syahadat-preview', 'modal-muallaf-form', 'modal-scanner-presensi',
+      'modal-risalah-form'
     ];
     knownModalIds.forEach(id => {
       const el = document.getElementById(id);
@@ -125,15 +204,23 @@ const App = (() => {
 
   function drawQrMatrix(canvas, text) {
     if (!canvas || typeof canvas.getContext !== 'function') return;
+    if (typeof window !== 'undefined' && window.QrLib && typeof window.QrLib.drawToCanvas === 'function') {
+      window.QrLib.drawToCanvas(canvas, String(text || 'APII'), {
+        fg: '#1B1712',
+        bg: '#FAF6EC',
+        quietZone: 2
+      });
+      return;
+    }
     const ctx = canvas.getContext('2d');
     const size = canvas.width || 84;
     const modules = 21;
     const cell = Math.floor(size / modules);
     const pad = Math.floor((size - cell * modules) / 2);
 
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#FAF6EC';
     ctx.fillRect(0, 0, size, size);
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#1B1712';
 
     const drawFinder = (rx, cy) => {
       for (let r = 0; r < 7; r++) {
@@ -174,10 +261,11 @@ const App = (() => {
     }
     const db = State.getDb();
     const users = Array.isArray(db.users) ? db.users : [];
+    const isActiveUser = u => u && u.isActive !== false && u.status !== 'demisioner';
     const match =
-      users.find(u => u.status === 'active' && u.role === role && u.tenantId === tenantId && (!divisi || u.divisi === divisi)) ||
-      users.find(u => u.status === 'active' && u.role === role && u.tenantId === tenantId) ||
-      users.find(u => u.status === 'active' && u.role === role && u.tenantId === 'DPP_PUSAT') ||
+      users.find(u => isActiveUser(u) && u.role === role && u.tenantId === tenantId && (!divisi || u.divisi === divisi)) ||
+      users.find(u => isActiveUser(u) && u.role === role && u.tenantId === tenantId) ||
+      users.find(u => isActiveUser(u) && u.role === role && u.tenantId === 'DPP_PUSAT') ||
       users.find(u => u.role === 'superadmin');
     const roleLabel = (CONFIG.ROLES[role] && CONFIG.ROLES[role].label) || role.toUpperCase();
     if (match) {
@@ -216,9 +304,170 @@ const App = (() => {
     return CONFIG.TENANTS || [];
   }
 
+  let activeDeepLinkRecord = null;
+
+  function parseHashRoute(hashStr) {
+    const raw = String(hashStr !== undefined ? hashStr : (window.location.hash || '')).trim();
+    const withoutHash = raw.replace(/^#\/?/, '').trim();
+    if (!withoutHash) {
+      return { raw: '', workspace: 'dashboard', rawWorkspace: '', recordId: null, subTab: null, hasExplicitRoute: false };
+    }
+    const qIdx = withoutHash.indexOf('?');
+    const pathPart = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
+    const queryPart = qIdx >= 0 ? withoutHash.slice(qIdx + 1) : '';
+    const segments = pathPart.split('/').map(s => s.trim()).filter(Boolean);
+    const rawWorkspace = (segments[0] || '').toLowerCase();
+    let pathRecordId = null;
+    if (segments.length > 1) {
+      try {
+        pathRecordId = decodeURIComponent(segments.slice(1).join('/'));
+      } catch (e) {
+        pathRecordId = segments.slice(1).join('/');
+      }
+    }
+    let queryRecordId = null;
+    let subTab = null;
+    if (queryPart) {
+      try {
+        const params = new URLSearchParams(queryPart);
+        queryRecordId = params.get('id') || params.get('recordId') || null;
+        subTab = params.get('tab') || params.get('subTab') || null;
+      } catch (e) {}
+    }
+    const workspace = VALID_WORKSPACES.includes(rawWorkspace) ? rawWorkspace : 'dashboard';
+    return {
+      raw: rawWorkspace,
+      workspace,
+      rawWorkspace,
+      recordId: queryRecordId || pathRecordId || null,
+      subTab,
+      hasExplicitRoute: Boolean(rawWorkspace)
+    };
+  }
+
   function parseHashWorkspace() {
-    const raw = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
-    return VALID_WORKSPACES.includes(raw) ? raw : 'dashboard';
+    return parseHashRoute().workspace;
+  }
+
+  function hasRawHashWorkspace() {
+    return parseHashRoute().hasExplicitRoute;
+  }
+
+  function getPortalBaseUrl() {
+    if (typeof window !== 'undefined' && window.location) {
+      const origin = (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '';
+      if (origin || window.location.pathname) {
+        return origin + (window.location.pathname || '');
+      }
+    }
+    return '';
+  }
+
+  function buildPortalDeepLink(workspace, recordId) {
+    const ws = VALID_WORKSPACES.includes(String(workspace || '').toLowerCase())
+      ? String(workspace).toLowerCase()
+      : 'dashboard';
+    const base = getPortalBaseUrl();
+    const suffix = recordId ? `?id=${encodeURIComponent(String(recordId))}` : '';
+    return `${base}#${ws}${suffix}`;
+  }
+
+  function renderWorkflowStepper(steps, activeIdx, nextActorText) {
+    const list = Array.isArray(steps) && steps.length > 0
+      ? steps
+      : ['Diajukan', 'Diperiksa', 'Disahkan'];
+    const current = Number.isFinite(Number(activeIdx)) ? Math.max(0, Math.min(list.length - 1, Number(activeIdx))) : 0;
+    const stepsHtml = list.map((label, idx) => {
+      const isDone = idx < current;
+      const isCurrent = idx === current;
+      const badgeCls = isDone
+        ? 'bg-[#EAF3E0] border-[#1E6B2E] text-[#143D17]'
+        : isCurrent
+          ? 'bg-[#1B1712] border-[#1B1712] text-[#FAF6EC] font-bold'
+          : 'bg-[#F2ECDC] border-[#DCD5C2] text-[#4A4238]';
+      const arrowHtml = idx < list.length - 1
+        ? '<span aria-hidden="true" class="text-[#4A4238] font-bold">→</span>'
+        : '';
+      return `<span class="inline-flex items-center gap-1 px-2 py-0.5 border text-[11px] leading-tight ${badgeCls}">${idx + 1}. ${escapeHtml(label)}</span>${arrowHtml}`;
+    }).join(' ');
+    const actorHtml = nextActorText
+      ? `<span class="inline-flex items-center px-2 py-0.5 border border-[#9A3412] bg-[#F8EAE2] text-[#9A3412] text-[11px] font-bold leading-tight">Giliran: ${escapeHtml(nextActorText)}</span>`
+      : '';
+    return `<div class="flex flex-wrap items-center gap-1.5 text-[11px]" role="group" aria-label="Tahapan Persetujuan">${stepsHtml}${actorHtml}</div>`;
+  }
+
+  function clearWorkspaceAccessDenied() {
+    const banner = document.getElementById('workspace-access-denied-banner');
+    if (banner) {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+    }
+  }
+
+  function showWorkspaceAccessDenied(targetWorkspace, user) {
+    const roleLabel = (user && CONFIG && CONFIG.ROLES && CONFIG.ROLES[user.role] && CONFIG.ROLES[user.role].label) || (user && user.role) || 'Pengguna';
+    const wsLabel = String(targetWorkspace || 'sistem').toUpperCase();
+    const message = `Akses Ditolak: Peran ${roleLabel} tidak berwenang membuka Ruang Kerja ${wsLabel}. Rute dikembalikan ke ruang kerja mandat Anda.`;
+    const safeMessage = escapeHtml(message);
+    const banner = document.getElementById('workspace-access-denied-banner');
+    if (banner) {
+      banner.className = 'mb-4 border border-[#B3261E] bg-[#FCEAEA] px-4 py-3 text-xs font-semibold text-[#9A2121] flex items-center justify-between gap-3';
+      banner.innerHTML = `
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="material-symbols-outlined text-[18px] text-[#9A2121] shrink-0">gpp_bad</span>
+          <span class="truncate sm:whitespace-normal">${safeMessage}</span>
+        </div>
+        <button type="button" id="btn-close-denied-banner" class="min-h-[44px] min-w-[44px] px-2.5 border border-[#1B1712] bg-[#FAF6EC] text-[#9A2121] hover:bg-[#F2ECDC] font-bold text-xs shrink-0">Tutup</button>
+      `;
+      const closeBtn = banner.querySelector('#btn-close-denied-banner');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', () => clearWorkspaceAccessDenied());
+      }
+      banner.classList.remove('hidden');
+    }
+    showToast(message, 'error');
+    const safeWs = (user && Auth.canAccessWorkspace(activeWorkspace)) ? activeWorkspace : 'dashboard';
+    try {
+      window.location.hash = `#${safeWs}`;
+    } catch (e) {}
+  }
+
+  function applyDesktopSidebarState() {
+    const shell = document.getElementById('portal-app-shell');
+    const btn = document.getElementById('btn-toggle-desktop-sidebar');
+    const icon = document.getElementById('btn-toggle-desktop-sidebar-icon');
+    if (shell) {
+      shell.setAttribute('data-sidebar-collapsed', desktopSidebarCollapsed ? 'true' : 'false');
+    }
+    if (btn) {
+      btn.setAttribute('aria-expanded', desktopSidebarCollapsed ? 'false' : 'true');
+      btn.title = desktopSidebarCollapsed ? 'Perluas Sidebar Navigasi' : 'Ciutkan Sidebar Navigasi';
+    }
+    if (icon) {
+      icon.textContent = desktopSidebarCollapsed ? 'dock_to_left' : 'left_panel_close';
+    }
+  }
+
+  function toggleDesktopSidebar(forceState) {
+    desktopSidebarCollapsed = typeof forceState === 'boolean' ? forceState : !desktopSidebarCollapsed;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(SIDEBAR_COLLAPSE_KEY, desktopSidebarCollapsed ? '1' : '0');
+      }
+    } catch (e) {}
+    applyDesktopSidebarState();
+    return desktopSidebarCollapsed;
+  }
+
+  function initDesktopSidebarState() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        desktopSidebarCollapsed = localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === '1';
+      }
+    } catch (e) {
+      desktopSidebarCollapsed = false;
+    }
+    applyDesktopSidebarState();
   }
 
   function isScopedRecordVisible(recTenantId, recDivisi = null) {
@@ -373,6 +622,13 @@ const App = (() => {
     setupNavigation();
     setupTenantSwitcher();
     setupLoginForm();
+    setupModalFocusTrap();
+    registerServiceWorker();
+    initDesktopSidebarState();
+    if (typeof window !== 'undefined' && !window.__siapReadonlyResizeBound) {
+      window.__siapReadonlyResizeBound = true;
+      window.addEventListener('resize', syncReadonlyBannerOffset);
+    }
     if (typeof A4Lib !== 'undefined' && typeof A4Lib.setupA4Composer === 'function') {
       A4Lib.setupA4Composer();
     }
@@ -389,13 +645,32 @@ const App = (() => {
         if (detail && detail.workspace === activeWorkspace && Auth.isAuthenticated() && detail.status !== 'loading') {
           if (typeof Repo.getModule === 'function' && Repo.getModule(detail.workspace)) {
             renderCurrentWorkspace();
+            if (activeDeepLinkRecord && activeDeepLinkRecord.workspace === activeWorkspace) {
+              highlightWorkspaceRecord(activeWorkspace, activeDeepLinkRecord.recordId);
+            }
           }
         }
       });
     }
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Tab') {
+        const activeModal = getTopmostOpenModal();
+        if (activeModal) {
+          const focusables = getFocusableElements(activeModal);
+          if (focusables.length > 0) {
+            const first = focusables[0];
+            const last = focusables[focusables.length - 1];
+            if (e.shiftKey && (document.activeElement === first || !activeModal.contains(document.activeElement))) {
+              e.preventDefault();
+              last.focus();
+            } else if (!e.shiftKey && (document.activeElement === last || !activeModal.contains(document.activeElement))) {
+              e.preventDefault();
+              first.focus();
+            }
+          }
+        }
+      } else if (e.key === 'Escape') {
         if (typeof Repo !== 'undefined' && typeof Repo.isForcedPasswordModalOpen === 'function' && Repo.isForcedPasswordModalOpen()) {
           return;
         }
@@ -405,9 +680,20 @@ const App = (() => {
 
     window.addEventListener('hashchange', () => {
       if (!Auth.isAuthenticated()) return;
-      const target = parseHashWorkspace();
-      if (target !== activeWorkspace && Auth.canAccessWorkspace(target)) {
-        switchWorkspace(target, { skipHashUpdate: true });
+      const user = Auth.getCurrentUser();
+      const route = parseHashRoute();
+      if (route.rawWorkspace && !Auth.canAccessWorkspace(route.rawWorkspace)) {
+        showWorkspaceAccessDenied(route.rawWorkspace, user);
+        return;
+      }
+      if (route.workspace !== activeWorkspace || route.recordId || route.subTab) {
+        if (Auth.canAccessWorkspace(route.workspace)) {
+          switchWorkspace(route.workspace, {
+            recordId: route.recordId,
+            subTab: route.subTab,
+            skipHashUpdate: true
+          });
+        }
       }
     });
 
@@ -428,19 +714,34 @@ const App = (() => {
 
     lastSessionUserId = currentUser.id || currentUser.username || null;
     syncAuthVisibility(true);
-    const initialWs = parseHashWorkspace();
-    activeWorkspace = Auth.canAccessWorkspace(initialWs) ? initialWs : 'dashboard';
+    applyDesktopSidebarState();
+    const initialRoute = parseHashRoute();
+    const isDeniedInitial = Boolean(initialRoute.rawWorkspace && !Auth.canAccessWorkspace(initialRoute.rawWorkspace));
+    activeWorkspace = Auth.canAccessWorkspace(initialRoute.workspace) ? initialRoute.workspace : 'dashboard';
 
     updateHeaderContext();
     updateDrawerNavAccess();
-    switchWorkspace(activeWorkspace, { skipHashUpdate: !window.location.hash, instantScroll: true });
+    switchWorkspace(activeWorkspace, {
+      recordId: !isDeniedInitial ? initialRoute.recordId : null,
+      subTab: !isDeniedInitial ? initialRoute.subTab : null,
+      skipHashUpdate: !initialRoute.hasExplicitRoute,
+      instantScroll: true,
+      skipAudit: true
+    });
+    if (isDeniedInitial) {
+      showWorkspaceAccessDenied(initialRoute.rawWorkspace, currentUser);
+    }
   }
 
   function showToast(message, type = 'success') {
     if (!toastEl) return;
     toastEl.textContent = message;
-    toastEl.className = `fixed bottom-6 right-6 z-50 px-4 py-3 rounded shadow-xl text-white font-medium flex items-center gap-2 transition-all transform duration-300 ${
-      type === 'error' ? 'bg-red-700' : (type === 'warning' ? 'bg-amber-700' : 'bg-[#064E3B]')
+    toastEl.className = `fixed bottom-6 right-6 z-50 px-4 py-3 border-2 border-[#1B1712] border-l-4 shadow-float font-medium text-xs flex items-center gap-2 transition-all transform duration-300 ${
+      type === 'error'
+        ? 'border-l-[#B3261E] bg-[#9A2121] text-[#FAF6EC]'
+        : (type === 'warning'
+            ? 'border-l-[#E4572E] bg-[#7C2D12] text-[#FAF6EC]'
+            : 'border-l-[#E4572E] bg-[#1B1712] text-[#FAF6EC]')
     }`;
     toastEl.classList.remove('translate-y-20', 'opacity-0', 'pointer-events-none');
     setTimeout(() => {
@@ -454,8 +755,7 @@ const App = (() => {
         e.preventDefault();
         const target = btn.getAttribute('data-workspace');
         if (!Auth.canAccessWorkspace(target)) {
-          const user = Auth.getCurrentUser();
-          showToast(`Akses Dibatasi: Peran ${CONFIG.ROLES[user.role]?.label || user.role} tidak berwenang membuka Ruang Kerja ${target.toUpperCase()}.`, 'error');
+          showWorkspaceAccessDenied(target, Auth.getCurrentUser());
           return;
         }
         switchWorkspace(target);
@@ -468,43 +768,74 @@ const App = (() => {
     const user = Auth.getCurrentUser();
     if (!user) {
       onSessionLoggedOut({ skipToast: true });
-      return;
+      return false;
     }
     if (!Auth.canAccessWorkspace(workspaceId)) {
-      showToast(`Akses Ditolak: Peran ${CONFIG.ROLES[user.role]?.label || user.role} tidak berwenang membuka Ruang Kerja ${workspaceId.toUpperCase()}.`, 'error');
-      return;
+      showWorkspaceAccessDenied(workspaceId, user);
+      return false;
     }
 
+    if (!opts.preserveDeniedBanner) {
+      clearWorkspaceAccessDenied();
+    }
+
+    pendingFocusTarget = (opts && (opts.recordId || opts.subTab))
+      ? {
+          workspace: workspaceId,
+          recordId: opts.recordId || null,
+          subTab: opts.subTab || null,
+          setAt: Date.now()
+        }
+      : null;
+
     activeWorkspace = workspaceId;
-    if (!opts.skipHashUpdate && window.location.hash !== `#${workspaceId}`) {
+    activeDeepLinkRecord = (opts && opts.recordId)
+      ? { workspace: workspaceId, recordId: String(opts.recordId) }
+      : null;
+    const nextHash = (opts && opts.recordId)
+      ? `#${workspaceId}?id=${encodeURIComponent(String(opts.recordId))}`
+      : `#${workspaceId}`;
+    if (!opts.skipHashUpdate && window.location.hash !== nextHash) {
       try {
-        window.location.hash = `#${workspaceId}`;
+        window.location.hash = nextHash;
       } catch (e) {}
     }
 
-    // Sembunyikan semua workspace
     document.querySelectorAll('.workspace-pane').forEach(el => el.classList.add('hidden'));
 
-    // Tampilkan workspace aktif
     const activeEl = document.getElementById(`workspace-${workspaceId}`);
     if (activeEl) {
       activeEl.classList.remove('hidden');
     }
 
-    // Perbarui gaya navigasi aktif di sidebar Slate Navy (#0F172A) + Deep Emerald (#064E3B)
     document.querySelectorAll('[data-workspace]').forEach(btn => {
       if (btn.getAttribute('data-workspace') === workspaceId) {
-        btn.classList.add('bg-[#064E3B]', 'text-white', 'font-bold');
-        btn.classList.remove('text-slate-200', 'hover:bg-slate-800');
+        btn.classList.add('bg-[#1B1712]', 'text-[#FAF6EC]', 'font-bold', 'border-[#1B1712]', 'is-active-nav');
+        btn.classList.remove('text-[#1B1712]', 'hover:bg-[#C49A6C]/30', 'border-transparent');
       } else {
-        btn.classList.remove('bg-[#064E3B]', 'text-white', 'font-bold');
-        btn.classList.add('text-slate-200', 'hover:bg-slate-800');
+        btn.classList.remove('bg-[#1B1712]', 'text-[#FAF6EC]', 'font-bold', 'border-[#1B1712]', 'is-active-nav');
+        btn.classList.add('text-[#1B1712]', 'hover:bg-[#C49A6C]/30', 'border-transparent');
       }
     });
 
     renderCurrentWorkspace();
+    if (opts && opts.subTab && workspaceId === 'maktabah' && typeof App.switchMaktabahTab === 'function') {
+      App.switchMaktabahTab(opts.subTab);
+    }
+    const targetRecordId = activeDeepLinkRecord && activeDeepLinkRecord.recordId;
+    if (targetRecordId) {
+      setTimeout(() => highlightWorkspaceRecord(workspaceId, targetRecordId), 60);
+    }
     if (typeof Repo !== 'undefined' && typeof Repo.loadWorkspace === 'function' && typeof Repo.getModule === 'function' && Repo.getModule(workspaceId)) {
       Promise.resolve(Repo.loadWorkspace(workspaceId, { tenant: user.tenantId })).catch(() => {});
+    }
+
+    if (!opts.skipAudit && typeof Repo !== 'undefined' && typeof Repo.call === 'function') {
+      Promise.resolve(Repo.call('recordAuditNavigation', {
+        workspace: workspaceId,
+        sub_tab: (opts && opts.subTab) || '',
+        wilayah_id: user.tenantId || 'DPP_PUSAT'
+      }, { skipGlobalAuthHandling: true })).catch(() => {});
     }
 
     if (opts.instantScroll) {
@@ -512,6 +843,7 @@ const App = (() => {
     } else {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+    return true;
   }
 
   function updateDrawerNavAccess() {
@@ -521,7 +853,8 @@ const App = (() => {
 
     document.querySelectorAll('[data-workspace]').forEach(btn => {
       const ws = btn.getAttribute('data-workspace');
-      const isAllowed = Auth.canAccessWorkspace(ws);
+      const isSistemRestricted = ws === 'sistem' && user.role !== 'superadmin';
+      const isAllowed = !isSistemRestricted && Auth.canAccessWorkspace(ws);
 
       const oldLock = btn.querySelector('.workspace-lock-indicator');
       if (oldLock) oldLock.remove();
@@ -532,7 +865,7 @@ const App = (() => {
         btn.removeAttribute('aria-disabled');
       } else {
         btn.classList.add('hidden');
-        btn.classList.remove('bg-[#064E3B]', 'text-white', 'font-bold');
+        btn.classList.remove('bg-[#1B1712]', 'text-[#FAF6EC]', 'font-bold', 'border-[#1B1712]', 'is-active-nav', 'shadow-sm');
         btn.setAttribute('aria-disabled', 'true');
       }
     });
@@ -545,6 +878,17 @@ const App = (() => {
       } else {
         drawerTitleEl.textContent = `${visibleCount} Ruang Kerja Mandat (${roleLabel})`;
       }
+    }
+  }
+
+  function syncReadonlyBannerOffset() {
+    if (typeof document === 'undefined' || !document.documentElement || !document.documentElement.style) return;
+    const roBanner = document.getElementById('readonly-role-banner');
+    const h = roBanner && !roBanner.classList.contains('hidden') ? (roBanner.offsetHeight || 36) : 0;
+    if (typeof document.documentElement.style.setProperty === 'function') {
+      document.documentElement.style.setProperty('--readonly-banner-h', `${h}px`);
+    } else {
+      document.documentElement.style['--readonly-banner-h'] = `${h}px`;
     }
   }
 
@@ -563,10 +907,10 @@ const App = (() => {
     const lockInd = document.getElementById('tenant-lock-indicator');
     if (!user.isNationalExecutive) {
       if (lockIcon) lockIcon.textContent = 'lock';
-      if (lockInd) lockInd.className = 'w-2 h-2 rounded-full bg-amber-600';
+      if (lockInd) lockInd.className = 'w-2 h-2 rounded-full bg-[#9A3412]';
     } else {
       if (lockIcon) lockIcon.textContent = 'unfold_more';
-      if (lockInd) lockInd.className = 'w-2 h-2 rounded-full bg-emerald-700';
+      if (lockInd) lockInd.className = 'w-2 h-2 rounded-full bg-[#1E6B2E]';
     }
 
     // Header User
@@ -586,14 +930,38 @@ const App = (() => {
     // Read-Only Banner untuk Pembina / Pengawas
     const roBanner = document.getElementById('readonly-role-banner');
     const roText = document.getElementById('readonly-role-text');
-    if (user.isPembinaReadOnly) {
-      roBanner.classList.remove('hidden');
-      roText.textContent = 'MODE DEWAN PEMBINA: EKSEKUTIF MAKRO & PENGAWASAN KEBIJAKAN (READ-ONLY)';
-    } else if (user.isPengawasReadOnly) {
-      roBanner.classList.remove('hidden');
-      roText.textContent = 'MODE DEWAN PENGAWAS: FORENSIC AUDIT SYARIAH & REKONSILIASI KAS PSAK 409 (READ-ONLY)';
-    } else {
-      roBanner.classList.add('hidden');
+    if (roBanner && roText) {
+      if (user.isPembinaReadOnly) {
+        roBanner.classList.remove('hidden');
+        roText.textContent = 'MODE DEWAN PEMBINA: EKSEKUTIF MAKRO & PENGAWASAN KEBIJAKAN (READ-ONLY)';
+      } else if (user.isPengawasReadOnly) {
+        roBanner.classList.remove('hidden');
+        roText.textContent = 'MODE DEWAN PENGAWAS: FORENSIC AUDIT SYARIAH & REKONSILIASI KAS PSAK 409 (READ-ONLY)';
+      } else {
+        roBanner.classList.add('hidden');
+      }
+    }
+    syncReadonlyBannerOffset();
+
+    // Permanent Data Source Indicator Badge (Server GAS Aktif vs Mode Demo)
+    const dsBadge = document.getElementById('header-data-source-badge');
+    const dsLabelEl = document.getElementById('header-data-source-label');
+    const dsDotEl = document.getElementById('header-data-source-dot');
+    const isDemo = typeof CONFIG !== 'undefined' && typeof CONFIG.isDemoMode === 'function' ? CONFIG.isDemoMode() : false;
+    const dsLabel = (typeof CONFIG !== 'undefined' && typeof CONFIG.getDataSourceLabel === 'function')
+      ? CONFIG.getDataSourceLabel()
+      : (isDemo ? 'Mode Demo: data tersimpan lokal' : 'Server GAS Aktif');
+    if (dsBadge) {
+      dsBadge.className = isDemo
+        ? 'hidden md:inline-flex min-h-[32px] items-center gap-1.5 px-2.5 py-1 border border-[#A67C52] bg-[#FCF1DF] text-[#7A4B12] text-[11px] font-bold whitespace-nowrap'
+        : 'hidden md:inline-flex min-h-[32px] items-center gap-1.5 px-2.5 py-1 border border-[#1E6B2E] bg-[#EAF3E0] text-[#143D17] text-[11px] font-bold whitespace-nowrap';
+      dsBadge.title = dsLabel;
+      if (dsLabelEl) dsLabelEl.textContent = dsLabel;
+      if (dsDotEl) {
+        dsDotEl.className = isDemo
+          ? 'w-2 h-2 rounded-full bg-[#9A3412] shrink-0'
+          : 'w-2 h-2 rounded-full bg-[#1E6B2E] shrink-0';
+      }
     }
   }
 
@@ -609,7 +977,9 @@ const App = (() => {
 
     syncAuthVisibility(true);
     clearLoginError();
+    clearWorkspaceAccessDenied();
     resetTransientUiState(session);
+    applyDesktopSidebarState();
 
     updateHeaderContext();
     updateDrawerNavAccess();
@@ -652,7 +1022,7 @@ const App = (() => {
     window.scrollTo(0, 0);
 
     if (!opts.skipToast) {
-      showToast('Anda telah keluar dari Portal Pengurus. Silakan login kembali.', 'warning');
+      showToast('Anda telah keluar dari sistem. Silakan masuk kembali.', 'warning');
     }
   }
 
@@ -673,9 +1043,6 @@ const App = (() => {
     }
   }
 
-  // =========================================================================
-  // SMART WHATSAPP RELAY MODAL HELPER
-  // =========================================================================
   function showWhatsAppRelayModal(targetName, targetRole, targetPhone, messageText) {
     const modal = document.getElementById('modal-whatsapp-relay');
     if (!modal) return;
@@ -689,17 +1056,38 @@ const App = (() => {
     const elPreview = document.getElementById('wa-relay-preview-text');
     const btnSend = document.getElementById('btn-wa-send-direct');
     const btnCopy = document.getElementById('btn-wa-copy-group');
+    const fallbackNote = document.getElementById('wa-relay-fallback-note');
 
     if (elName) elName.textContent = targetName;
     if (elRole) elRole.textContent = (targetRole || '').toUpperCase();
     if (elPhone) elPhone.textContent = displayPhone;
     if (elPreview) elPreview.textContent = messageText;
 
-    if (btnSend) {
-      btnSend.onclick = () => {
-        window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(messageText)}`, '_blank');
-        modal.classList.add('hidden');
-      };
+    const copyDefaultCls = 'w-full min-h-[44px] py-2 border border-[#1B1712] bg-[#FAF6EC] hover:bg-[#F2ECDC] text-[#1B1712] font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors';
+    const copyPrimaryCls = 'w-full min-h-[44px] py-2.5 border border-[#1B1712] bg-[#9A3412] hover:bg-[#7C2D12] text-[#FAF6EC] font-bold text-sm shadow-btn flex items-center justify-center gap-1.5 transition-colors';
+
+    if (!cleanPhone) {
+      if (btnSend) {
+        btnSend.classList.add('hidden');
+        btnSend.disabled = true;
+        btnSend.onclick = null;
+      }
+      if (fallbackNote) {
+        fallbackNote.textContent = 'Nomor WA tujuan belum tercatat; silakan salin pesan dan kirim ke grup pengurus.';
+        fallbackNote.classList.remove('hidden');
+      }
+      if (btnCopy) btnCopy.className = copyPrimaryCls;
+    } else {
+      if (fallbackNote) fallbackNote.classList.add('hidden');
+      if (btnCopy) btnCopy.className = copyDefaultCls;
+      if (btnSend) {
+        btnSend.classList.remove('hidden');
+        btnSend.disabled = false;
+        btnSend.onclick = () => {
+          window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(messageText)}`, '_blank', 'noopener,noreferrer');
+          modal.classList.add('hidden');
+        };
+      }
     }
 
     if (btnCopy) {
@@ -711,9 +1099,6 @@ const App = (() => {
     modal.classList.remove('hidden');
   }
 
-  // =========================================================================
-  // KADER ACCESS DENIED MODAL
-  // =========================================================================
   function showKaderAccessDeniedModal(acc) {
     const modal = document.getElementById('modal-kader-denied');
     const nameEl = document.getElementById('kader-denied-name');
@@ -723,9 +1108,6 @@ const App = (() => {
     if (modal) modal.classList.remove('hidden');
   }
 
-  // =========================================================================
-  // TENANT SWITCHER MODAL
-  // =========================================================================
   function setupTenantSwitcher() {
     const btn = document.getElementById('workspaceSwitchBtn');
     const modal = document.getElementById('modal-tenant-switcher');
@@ -754,32 +1136,57 @@ const App = (() => {
 
     const wilayahOptions = getWilayahOptionsSafe();
     list.innerHTML = wilayahOptions.map(t => {
-      const isCurrent = user.tenantId === t.code;
+      const code = String(t.code || t.id || '');
+      const isCurrent = user.tenantId === code;
       const isLocked = !user.isNationalExecutive && !isCurrent;
+      const level = t.level || (code === 'DPP_PUSAT' ? 'DPP' : 'DPW');
       return `
-        <button type="button" ${isLocked ? 'disabled' : ''} onclick="App.switchTenant('${t.code}')" class="min-h-[44px] p-3 rounded border text-left flex items-center justify-between transition-colors ${
-          isCurrent ? 'border-[#064E3B] bg-emerald-50' : isLocked ? 'opacity-40 cursor-not-allowed bg-slate-100 border-slate-200' : 'border-slate-200 hover:bg-slate-50'
+        <button type="button" ${isLocked ? 'disabled' : ''} data-tenant-code="${escapeHtml(code)}" class="tenant-option-btn min-h-[44px] p-3 border text-left flex items-center justify-between transition-colors ${
+          isCurrent ? 'border-[#1B1712] bg-[#F8EAE2]' : isLocked ? 'opacity-45 cursor-not-allowed bg-[#F2ECDC] border-[#DCD5C2]' : 'border-[#DCD5C2] bg-[#FAF6EC] hover:bg-[#F2ECDC]'
         }">
           <div>
-            <span class="font-bold text-xs text-slate-900 block">${t.name}</span>
-            <span class="text-[10px] text-slate-600">${t.city || t.kota || ''} &bull; ${t.level || (t.code === 'DPP_PUSAT' ? 'DPP' : 'DPW')}</span>
+            <span class="font-bold text-xs text-[#1B1712] block">${escapeHtml(t.name)}</span>
+            <span class="text-[10px] text-[#4A4238]">${escapeHtml(t.city || t.kota || '')} &bull; ${escapeHtml(level)}</span>
           </div>
-          ${isLocked ? '<span class="material-symbols-outlined text-slate-600 text-[18px]">lock</span>' : isCurrent ? '<span class="material-symbols-outlined text-emerald-800 text-[18px]">check_circle</span>' : ''}
+          ${isLocked ? '<span class="material-symbols-outlined text-[#4A4238] text-[18px]">lock</span>' : isCurrent ? '<span class="material-symbols-outlined text-[#9A3412] text-[18px]">check_circle</span>' : ''}
         </button>
       `;
     }).join('');
+    list.querySelectorAll('.tenant-option-btn:not([disabled])').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const code = btn.getAttribute('data-tenant-code');
+        if (code) switchTenant(code);
+      });
+    });
   }
 
-  function switchTenant(tenantCode) {
+  async function switchTenant(tenantCode) {
     const user = Auth.getCurrentUser();
+    if (!user) return;
     if (!user.isNationalExecutive && user.tenantId !== tenantCode) {
-      showToast('Akses ditolak: Akun pengurus wilayah tidak dapat mengganti yurisdiksi.', 'error');
+      showToast('Akses ditolak: Pengurus wilayah tidak dapat berpindah wilayah kerja.', 'error');
       return;
     }
 
+    const prevTenantId = user.tenantId;
     user.tenantId = tenantCode;
     if (typeof Auth !== 'undefined' && typeof Auth.onTenantChanged === 'function') {
-      Promise.resolve(Auth.onTenantChanged(tenantCode, activeWorkspace)).catch(() => {});
+      try {
+        const result = await Auth.onTenantChanged(tenantCode, activeWorkspace);
+        if (result && result.ok === false) {
+          user.tenantId = prevTenantId;
+          updateHeaderContext();
+          renderCurrentWorkspace();
+          showToast(result.error || 'Gagal mengganti wilayah kerja.', 'error');
+          return;
+        }
+      } catch (err) {
+        user.tenantId = prevTenantId;
+        updateHeaderContext();
+        renderCurrentWorkspace();
+        showToast('Gagal mengganti wilayah kerja.', 'error');
+        return;
+      }
     } else if (typeof Repo !== 'undefined' && typeof Repo.loadWorkspace === 'function') {
       Promise.resolve(Repo.loadWorkspace(activeWorkspace, { tenant: tenantCode })).catch(() => {});
     }
@@ -822,7 +1229,7 @@ const App = (() => {
       if (copied) {
         showToast(doneMsg, 'success');
       } else {
-        showToast('Izin clipboard ditolak. Silakan salin teks yang sudah dipilih secara manual.', 'warning');
+        showToast('Gagal menyalin otomatis. Salin teks yang dipilih secara manual.', 'warning');
       }
       return copied;
     };
@@ -840,6 +1247,198 @@ const App = (() => {
       }
     }
     return Promise.resolve(manualFallback());
+  }
+
+  function consumeFocusTarget(workspaceId) {
+    if (!pendingFocusTarget || pendingFocusTarget.workspace !== workspaceId) {
+      return null;
+    }
+    const target = {
+      workspace: pendingFocusTarget.workspace,
+      recordId: pendingFocusTarget.recordId,
+      subTab: pendingFocusTarget.subTab
+    };
+    pendingFocusTarget = null;
+    return target;
+  }
+
+  function highlightFocusElement(elOrId) {
+    if (typeof document === 'undefined' || !elOrId) return false;
+    let el = null;
+    if (typeof elOrId === 'string') {
+      el = document.getElementById(elOrId);
+      if (!el && typeof document.querySelectorAll === 'function') {
+        const candidates = document.querySelectorAll('[data-record-id], [data-id]');
+        for (const node of candidates) {
+          if (node.getAttribute('data-record-id') === elOrId || node.getAttribute('data-id') === elOrId) {
+            el = node;
+            break;
+          }
+        }
+      }
+    } else {
+      el = elOrId;
+    }
+    if (!el) return false;
+    try {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } catch (e) {}
+    el.classList.add('ring-2', 'ring-[#9A3412]', 'bg-[#F8EAE2]', 'transition-colors');
+    setTimeout(() => {
+      el.classList.remove('ring-2', 'ring-[#9A3412]', 'bg-[#F8EAE2]');
+    }, 2600);
+    return true;
+  }
+
+  function highlightWorkspaceRecord(workspaceId, recordId) {
+    if (typeof document === 'undefined' || !recordId) return false;
+    const idStr = String(recordId).trim();
+    if (!idStr) return false;
+    const wsEl = workspaceId ? document.getElementById(`workspace-${workspaceId}`) : null;
+    let targetEl = null;
+    if (wsEl && typeof wsEl.querySelectorAll === 'function') {
+      const candidates = wsEl.querySelectorAll('[data-record-id], [data-id]');
+      for (const node of candidates) {
+        if (node.getAttribute('data-record-id') === idStr || node.getAttribute('data-id') === idStr) {
+          targetEl = node;
+          break;
+        }
+      }
+    }
+    const highlighted = highlightFocusElement(targetEl || idStr);
+    if (highlighted && activeDeepLinkRecord && activeDeepLinkRecord.recordId === idStr) {
+      activeDeepLinkRecord = null;
+    }
+    return highlighted;
+  }
+
+  function wrapResponsiveTable(tableHtml, hintText) {
+    const hint = hintText || 'Geser tabel ke kanan untuk melihat kolom lengkap.';
+    return `
+      <div class="responsive-table-scroll-wrap">
+        <p class="table-scroll-hint sm:hidden text-[11px] font-medium text-[#4A4238] mb-1.5 flex items-center gap-1">
+          <span class="material-symbols-outlined text-[14px]">swipe_right</span>
+          <span>${hint}</span>
+        </p>
+        <div class="responsive-table-scroll overflow-x-auto">${tableHtml || ''}</div>
+      </div>
+    `;
+  }
+
+  function getDeadlockQueue(userArg) {
+    const user = userArg || (typeof Auth !== 'undefined' && Auth.getCurrentUser ? Auth.getCurrentUser() : null);
+    if (!user || typeof State === 'undefined' || typeof State.getDb !== 'function') return [];
+    const db = State.getDb() || {};
+    const inScope = (recTenantId, recDivisi = null) => {
+      const tenantOk = user.isNationalExecutive || !recTenantId || recTenantId === user.tenantId;
+      if (!tenantOk) return false;
+      if ((user.role === 'ketua_divisi' || user.role === 'anggota_divisi') && user.divisi && recDivisi) {
+        if (Array.isArray(recDivisi)) return recDivisi.includes(user.divisi);
+        return recDivisi === user.divisi;
+      }
+      return true;
+    };
+
+    const items = [];
+    (db.surat || []).forEach(s => {
+      const isPending = s.status === 'AJUKAN' || s.status === 'PENDING_KETUA' || s.statusSignature === 'PENDING_KETUA';
+      if (isPending && inScope(s.tenantId || s.wilayah)) {
+        const effStatus = s.statusSignature === 'PENDING_KETUA' ? s.statusSignature : s.status;
+        items.push({
+          id: s.id,
+          type: 'surat',
+          docType: 'surat',
+          workspace: 'surat',
+          label: 'Persuratan',
+          nomor: s.nomorSurat || s.id,
+          title: s.perihal || 'Surat Menunggu Pengesahan',
+          tenantId: s.tenantId || s.wilayah || 'DPP_PUSAT',
+          status: effStatus,
+          stuckReason: `Surat menunggu otorisasi (${effStatus})`,
+          createdAt: s.updatedAt || s.createdAt || s.tanggalMasehi || s.tanggal || ''
+        });
+      }
+    });
+
+    (db.suratMasuk || []).forEach(d => {
+      const pendingStatus = ['PENDING_KETUA', 'DRAFT_DISPOSISI', 'DRAF_SEKRETARIS', 'MENUNGGU_DISPOSISI', 'MENUNGGU_ARAHAN_KETUA', 'DISPOSISI_BERJALAN', 'DALAM_PROGRES'].includes(String(d.statusDisposisi || '').toUpperCase());
+      if (pendingStatus && inScope(d.tenantId || d.wilayah, d.targetDivisi || d.divisiTujuan || d.divisi)) {
+        items.push({
+          id: d.id,
+          type: 'disposisi',
+          docType: 'disposisi',
+          workspace: 'disposisi',
+          label: 'Disposisi',
+          nomor: d.noAgenda || d.nomorSuratAsal || d.noSuratAsal || d.id,
+          title: d.perihal || d.asalSurat || 'Disposisi Menunggu Tindak Lanjut',
+          tenantId: d.tenantId || d.wilayah || 'DPP_PUSAT',
+          status: d.statusDisposisi,
+          stuckReason: `Disposisi status ${d.statusDisposisi}`,
+          createdAt: d.updatedAt || d.createdAt || d.tglTerima || d.tanggalTerima || ''
+        });
+      }
+    });
+
+    const kasTrx = (db.kas && Array.isArray(db.kas.transactions)) ? db.kas.transactions : [];
+    kasTrx.forEach(t => {
+      const kasStatus = t.statusApproval || t.status;
+      const isPendingKeluar = t.tipe === 'KELUAR' && ['DRAFT', 'VERIFIKASI_BENDAHARA', 'VERIFIED_BENDAHARA', 'VERIFIKASI_KETUM', 'PENDING_APPROVAL_1', 'PENDING_APPROVAL_2', 'PENDING'].includes(kasStatus);
+      const isLegacyPending = ['PENDING_APPROVAL_1', 'PENDING_APPROVAL_2', 'PENDING'].includes(t.status);
+      if ((isPendingKeluar || isLegacyPending) && inScope(t.tenantId || t.wilayah)) {
+        items.push({
+          id: t.id,
+          type: 'kas',
+          docType: 'kas',
+          workspace: 'kas',
+          label: 'Kas Syar\'i',
+          nomor: t.noVoucher || t.kodeBukti || t.id,
+          title: t.keterangan || t.uraian || 'Pencairan Kas Menunggu Otorisasi',
+          tenantId: t.tenantId || t.wilayah || 'DPP_PUSAT',
+          status: kasStatus,
+          nominal: Number(t.nominal || 0),
+          stuckReason: `Transaksi kas status ${kasStatus}`,
+          createdAt: t.updatedAt || t.createdAt || t.tanggal || ''
+        });
+      }
+    });
+
+    (db.anggota || []).forEach(a => {
+      if (['MENUNGGU_VERIFIKASI', 'PENDING', 'PENDING_SEKRETARIS', 'VERIFIED_SEKRETARIS'].includes(a.status) && inScope(a.tenantId || a.wilayah)) {
+        items.push({
+          id: a.id,
+          type: 'kta',
+          docType: 'kta',
+          workspace: 'keanggotaan',
+          label: 'Keanggotaan & KTA',
+          nomor: a.nia || a.id,
+          title: a.namaLengkap || 'Pendaftar KTA Menunggu Verifikasi',
+          tenantId: a.tenantId || a.wilayah || 'DPP_PUSAT',
+          status: a.status,
+          stuckReason: `Verifikasi KTA status ${a.status}`,
+          createdAt: a.updatedAt || a.createdAt || ''
+        });
+      }
+    });
+
+    (db.proker || []).forEach(p => {
+      if (['AJUKAN', 'DRAFT', 'PENDING_KETUA', 'PENDING_PENCAIRAN'].includes(p.status) && inScope(p.tenantId || p.wilayah, p.divisiKode || p.divisi)) {
+        items.push({
+          id: p.id,
+          type: 'proker',
+          docType: 'proker',
+          workspace: 'proker',
+          label: 'Program Kerja',
+          nomor: p.kodeProker || p.id,
+          title: p.namaProgram || p.namaProker || p.judul || 'Program Kerja Menunggu Persetujuan',
+          tenantId: p.tenantId || p.wilayah || 'DPP_PUSAT',
+          status: p.status,
+          stuckReason: `Proker status ${p.status}`,
+          createdAt: p.updatedAt || p.createdAt || ''
+        });
+      }
+    });
+
+    return items;
   }
 
   function wsCall(wsName, fnName, ...args) {
@@ -861,6 +1460,7 @@ const App = (() => {
     renderCurrentWorkspace,
     openDrawer,
     closeDrawer,
+    toggleDesktopSidebar,
     onSessionChanged,
     onSessionLoggedOut,
     handleLoginSubmit,
@@ -873,6 +1473,7 @@ const App = (() => {
       formatTanggal,
       formatWaktu,
       formatTanggalDisplay,
+      escapeHtml,
       resolveOfficerSafe,
       syncApiSafe,
       getWilayahOptionsSafe,
@@ -880,7 +1481,16 @@ const App = (() => {
       drawQrMatrix,
       renderWatermarkOverlay,
       setupTenantSwitcher,
-      copyTextSafe
+      copyTextSafe,
+      parseHashRoute,
+      getPortalBaseUrl,
+      buildPortalDeepLink,
+      renderWorkflowStepper,
+      consumeFocusTarget,
+      highlightFocusElement,
+      highlightWorkspaceRecord,
+      getDeadlockQueue,
+      wrapResponsiveTable
     },
 
     // A4 Library

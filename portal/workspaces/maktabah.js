@@ -81,7 +81,7 @@ window.AppWorkspaces.maktabah = (() => {
       errEl = document.createElement('div');
       errEl.id = 'risalah-form-error';
       errEl.setAttribute('role', 'alert');
-      errEl.className = 'hidden p-3 rounded-lg bg-red-50 border border-red-300 text-red-900 text-xs font-medium';
+      errEl.className = 'hidden p-3 rounded-lg bg-error-container border border-tertiary/35 text-on-error-container text-xs font-medium';
       keputusanEl.parentNode.parentNode.insertBefore(errEl, keputusanEl.parentNode.nextSibling);
     }
     return errEl;
@@ -124,7 +124,7 @@ window.AppWorkspaces.maktabah = (() => {
     const banner = ensureStatusBanner();
     if (!banner) return;
     if (repoStatus.state === 'loading') {
-      banner.className = 'p-3.5 rounded-lg bg-slate-100 border border-slate-300 text-slate-800 text-xs font-medium';
+      banner.className = 'p-3.5 rounded-lg bg-surface-container border border-surface-container-highest text-on-surface text-xs font-medium';
       banner.setAttribute('role', 'status');
       banner.innerHTML = hasAnyData
         ? 'Memperbarui data Maktabah, Konsultasi Aqidah, dan Risalah Pleno dari server...'
@@ -132,14 +132,14 @@ window.AppWorkspaces.maktabah = (() => {
       return;
     }
     if (repoStatus.state === 'error') {
-      banner.className = 'p-4 rounded-lg bg-red-50 border border-red-300 text-red-900 text-xs flex flex-wrap items-center justify-between gap-2';
+      banner.className = 'p-4 rounded-lg bg-error-container border border-tertiary/35 text-on-error-container text-xs flex flex-wrap items-center justify-between gap-2';
       banner.setAttribute('role', 'alert');
       banner.innerHTML = `
         <div>
           <strong class="block font-bold">Gagal Memuat Data Maktabah</strong>
           <span>${escapeHtml(repoStatus.error || 'Terjadi gangguan jaringan saat mengambil data dari server.')}</span>
         </div>
-        <button type="button" data-action="reload-maktabah" class="min-h-[44px] px-4 py-2 rounded-lg bg-red-800 hover:bg-red-900 text-white font-bold text-xs">
+        <button type="button" data-action="reload-maktabah" class="min-h-[44px] px-4 py-2 rounded-lg bg-tertiary hover:bg-[#5F210D] text-white font-bold text-xs">
           Coba Lagi
         </button>
       `;
@@ -168,20 +168,20 @@ window.AppWorkspaces.maktabah = (() => {
     if (containerMaktabah) {
       if (repoStatus.state === 'loading' && kbList.length === 0) {
         containerMaktabah.innerHTML = `
-          <div role="status" class="col-span-full p-6 rounded-lg bg-white border border-slate-200 text-xs text-slate-700">
-            <strong class="block text-slate-900 text-sm mb-1">Memuat Bank Dalil Maktabah...</strong>
+          <div role="status" class="col-span-full p-6 rounded-lg bg-surface-container-lowest border border-surface-container text-xs text-on-surface-variant">
+            <strong class="block text-on-surface text-sm mb-1">Memuat Bank Dalil Maktabah...</strong>
             <span>Mengambil koleksi dalil Al-Qur'an, Hadits, dan referensi manuskrip dari server.</span>
           </div>
         `;
       } else if (repoStatus.state === 'error' && kbList.length === 0) {
         containerMaktabah.innerHTML = `
-          <div role="alert" class="col-span-full p-6 rounded-lg bg-red-50 border border-red-300 text-xs text-red-900 flex flex-col gap-3">
+          <div role="alert" class="col-span-full p-6 rounded-lg bg-error-container border border-tertiary/35 text-xs text-on-error-container flex flex-col gap-3">
             <div>
               <strong class="block text-sm">Bank Dalil Tidak Dapat Dimuat</strong>
               <p class="mt-1">${escapeHtml(repoStatus.error || 'Gagal menghubungi server API.')}</p>
             </div>
             <div>
-              <button type="button" data-action="reload-maktabah" class="min-h-[44px] px-4 py-2 rounded-lg bg-red-800 hover:bg-red-900 text-white font-bold text-xs">
+              <button type="button" data-action="reload-maktabah" class="min-h-[44px] px-4 py-2 rounded-lg bg-tertiary hover:bg-[#5F210D] text-white font-bold text-xs">
                 Coba Lagi
               </button>
             </div>
@@ -205,28 +205,28 @@ window.AppWorkspaces.maktabah = (() => {
             ? 'Tidak ada entri dalil yang cocok dengan kata kunci pencarian. Coba hapus kata kunci atau muat ulang.'
             : 'Belum ada entri dalil tercatat di Maktabah Apologetika.';
           containerMaktabah.innerHTML = `
-            <div class="col-span-full p-6 rounded-lg bg-white border border-slate-200 text-xs text-slate-700 flex flex-col items-start gap-3">
+            <div class="col-span-full p-6 rounded-lg bg-surface-container-lowest border border-surface-container text-xs text-on-surface-variant flex flex-col items-start gap-3">
               <div>
-                <strong class="block text-sm text-slate-900">Data Maktabah Kosong</strong>
+                <strong class="block text-sm text-on-surface">Data Maktabah Kosong</strong>
                 <p class="mt-1">${escapeHtml(emptyMsg)}</p>
               </div>
-              <button type="button" data-action="reload-maktabah" class="min-h-[44px] px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs">
+              <button type="button" data-action="reload-maktabah" class="min-h-[44px] px-4 py-2 rounded-lg border border-surface-container-highest bg-surface-container-lowest hover:bg-surface-container text-on-surface font-semibold text-xs">
                 Muat Ulang
               </button>
             </div>
           `;
         } else {
           containerMaktabah.innerHTML = filteredKb.map(kb => `
-            <div class="p-5 rounded-lg bg-white border border-slate-200 shadow-sm flex flex-col justify-between gap-3">
+            <div class="p-5 rounded-lg bg-surface-container-lowest border border-surface-container shadow-sm flex flex-col justify-between gap-3">
               <div>
                 <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-100 text-emerald-900">${escapeHtml(kb.kategori)}</span>
-                <h4 class="font-bold text-sm text-slate-900 mt-2">${escapeHtml(kb.topik)}</h4>
-                <p class="text-xs text-slate-800 leading-relaxed mt-1.5 bg-slate-50 p-3 rounded border border-slate-200">${escapeHtml(kb.dalilText)}</p>
-                <p class="text-[11px] text-slate-700 italic mt-2">Sumber: ${escapeHtml(kb.sumberReferensi)}</p>
+                <h4 class="font-bold text-sm text-on-surface mt-2">${escapeHtml(kb.topik)}</h4>
+                <p class="text-xs text-on-surface leading-relaxed mt-1.5 bg-surface-container-low p-3 rounded border border-surface-container">${escapeHtml(kb.dalilText)}</p>
+                <p class="text-[11px] text-on-surface-variant italic mt-2">Sumber: ${escapeHtml(kb.sumberReferensi)}</p>
               </div>
-              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 text-xs">
-                <span class="text-[11px] text-slate-700">Kata Kunci: ${escapeHtml(kb.kataKunci)}</span>
-                <button type="button" onclick="App.copyMaktabahDalil('${escapeHtml(kb.id)}')" class="min-h-[44px] px-3 py-1.5 rounded text-xs font-bold text-[#064E3B] hover:bg-emerald-50">
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-surface-container text-xs">
+                <span class="text-[11px] text-on-surface-variant">Kata Kunci: ${escapeHtml(kb.kataKunci)}</span>
+                <button type="button" onclick="App.copyMaktabahDalil('${escapeHtml(kb.id)}')" class="min-h-[44px] px-3 py-1.5 rounded text-xs font-bold text-primary hover:bg-emerald-50">
                   Salin Dalil
                 </button>
               </div>
@@ -249,12 +249,12 @@ window.AppWorkspaces.maktabah = (() => {
       );
 
       let htmlK = `
-        <div class="p-4 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div class="p-4 rounded-lg bg-surface-container-low border border-surface-container flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 class="font-display font-bold text-sm text-slate-900">Meja Konsultasi Aqidah Rahasia (${tickets.length} Tiket)</h3>
-            <p class="text-xs text-slate-700 mt-0.5">Identitas penanya dirahasiakan secara kriptografis melalui SHA-256 Token Hash untuk menjaga privasi penuh jamaah &amp; pemohon.</p>
+            <h3 class="font-display font-bold text-sm text-on-surface">Meja Konsultasi Aqidah Rahasia (${tickets.length} Tiket)</h3>
+            <p class="text-xs text-on-surface-variant mt-0.5">Identitas penanya dirahasiakan secara kriptografis melalui SHA-256 Token Hash untuk menjaga privasi penuh jamaah &amp; pemohon.</p>
           </div>
-          <button type="button" data-action="reload-maktabah" class="min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs">
+          <button type="button" data-action="reload-maktabah" class="min-h-[44px] px-3 py-2 rounded-lg border border-surface-container-highest bg-surface-container-lowest hover:bg-surface-container text-on-surface font-semibold text-xs">
             Muat Ulang
           </button>
         </div>
@@ -268,48 +268,48 @@ window.AppWorkspaces.maktabah = (() => {
           </div>
         `;
       } else if (repoStatus.state === 'loading' && tickets.length === 0) {
-        htmlK += `<div role="status" class="p-6 rounded-lg bg-white border border-slate-200 text-xs text-slate-700">Memuat tiket konsultasi aqidah rahasia dari server...</div>`;
+        htmlK += `<div role="status" class="p-6 rounded-lg bg-surface-container-lowest border border-surface-container text-xs text-on-surface-variant">Memuat tiket konsultasi aqidah rahasia dari server...</div>`;
       } else if (repoStatus.state === 'error' && tickets.length === 0) {
         htmlK += `
-          <div role="alert" class="p-6 rounded-lg bg-red-50 border border-red-300 text-xs text-red-900 flex flex-col gap-3">
+          <div role="alert" class="p-6 rounded-lg bg-error-container border border-tertiary/35 text-xs text-on-error-container flex flex-col gap-3">
             <p>${escapeHtml(repoStatus.error || 'Gagal memuat daftar konsultasi aqidah.')}</p>
             <div>
-              <button type="button" data-action="reload-maktabah" class="min-h-[44px] px-4 py-2 rounded-lg bg-red-800 hover:bg-red-900 text-white font-bold text-xs">Coba Lagi</button>
+              <button type="button" data-action="reload-maktabah" class="min-h-[44px] px-4 py-2 rounded-lg bg-tertiary hover:bg-[#5F210D] text-white font-bold text-xs">Coba Lagi</button>
             </div>
           </div>
         `;
       } else if (tickets.length === 0) {
-        htmlK += `<div class="p-6 rounded-lg bg-white border border-slate-200 text-xs text-slate-700">Belum ada tiket konsultasi aqidah rahasia yang masuk.</div>`;
+        htmlK += `<div class="p-6 rounded-lg bg-surface-container-lowest border border-surface-container text-xs text-on-surface-variant">Belum ada tiket konsultasi aqidah yang masuk.</div>`;
       } else {
         htmlK += tickets.map(t => {
           const isAnswered = t.status === 'TERJAWAB' && t.jawaban;
           return `
-            <div class="p-5 rounded-lg bg-white border border-slate-200 shadow-sm flex flex-col gap-3">
-              <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
+            <div data-record-id="${escapeHtml(t.id)}" class="p-5 bg-[#FAF6EC] border border-[#1B1712] flex flex-col gap-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-surface-container">
                 <div class="flex items-center gap-2">
-                  <span class="tabular-nums font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-900 border border-slate-200">${escapeHtml(t.tiketNo)}</span>
-                  <span class="font-mono text-[11px] text-slate-700">Hash: ${escapeHtml((t.tokenHash || '').substring(0, 14))}...</span>
+                  <span class="tabular-nums font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-surface-container text-on-surface border border-surface-container">${escapeHtml(t.tiketNo)}</span>
+                  <span class="font-mono text-[11px] text-on-surface-variant">Hash: ${escapeHtml((t.tokenHash || '').substring(0, 14))}...</span>
                 </div>
                 <span class="px-2.5 py-0.5 rounded text-[11px] font-bold ${isAnswered ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}">
                   ${escapeHtml(t.status || 'MENUNGGU_JAWABAN')}
                 </span>
               </div>
               <div>
-                <h4 class="font-bold text-sm text-slate-900">${escapeHtml(t.topik)}</h4>
-                <p class="text-xs text-slate-800 mt-1.5 leading-relaxed bg-slate-50 p-3 rounded border border-slate-200">${escapeHtml(t.pertanyaan)}</p>
+                <h4 class="font-bold text-sm text-on-surface">${escapeHtml(t.topik)}</h4>
+                <p class="text-xs text-on-surface mt-1.5 leading-relaxed bg-surface-container-low p-3 rounded border border-surface-container">${escapeHtml(t.pertanyaan)}</p>
               </div>
               ${isAnswered ? `
                 <div class="p-3 rounded bg-emerald-50 border border-emerald-200 text-xs">
                   <span class="font-bold text-emerald-950 block mb-1">Jawaban Resmi (${escapeHtml(t.curatedBy || 'Tim Litbang APII')} &bull; ${escapeHtml(App.util.formatTanggalDisplay(t.answeredAt))}):</span>
-                  <p class="text-slate-900 leading-relaxed">${escapeHtml(t.jawaban)}</p>
+                  <p class="text-on-surface leading-relaxed">${escapeHtml(t.jawaban)}</p>
                 </div>
               ` : ''}
               ${canAnswer ? `
-                <div class="flex flex-col gap-2 pt-2 border-t border-slate-200">
-                  <label for="consult-reply-${escapeHtml(t.id)}" class="text-xs font-bold text-slate-800">${isAnswered ? 'Perbarui Jawaban Ilmiah:' : 'Tulis Jawaban Resmi &amp; Ilmiah:'}</label>
-                  <textarea id="consult-reply-${escapeHtml(t.id)}" rows="2" placeholder="Tuliskan jawaban apologetika berbasis dalil Al-Qur'an, Hadits, dan manuskrip..." class="w-full px-3 py-2 rounded border border-slate-300 text-xs text-slate-900">${escapeHtml(t.jawaban || '')}</textarea>
+                <div class="flex flex-col gap-2 pt-2 border-t border-surface-container">
+                  <label for="consult-reply-${escapeHtml(t.id)}" class="text-xs font-bold text-on-surface">${isAnswered ? 'Perbarui Jawaban Ilmiah:' : 'Tulis Jawaban Resmi &amp; Ilmiah:'}</label>
+                  <textarea id="consult-reply-${escapeHtml(t.id)}" rows="2" placeholder="Tuliskan jawaban apologetika berbasis dalil Al-Qur'an, Hadits, dan manuskrip..." class="w-full px-3 py-2 rounded border border-surface-container-highest text-xs text-on-surface">${escapeHtml(t.jawaban || '')}</textarea>
                   <div class="flex justify-end">
-                    <button type="button" id="btn-answer-consult-${escapeHtml(t.id)}" onclick="App.answerConsultation('${escapeHtml(t.id)}')" class="min-h-[44px] px-4 py-2 rounded bg-[#064E3B] hover:bg-[#003527] text-white font-bold text-xs disabled:opacity-60 disabled:cursor-not-allowed">
+                    <button type="button" id="btn-answer-consult-${escapeHtml(t.id)}" onclick="App.answerConsultation('${escapeHtml(t.id)}')" class="min-h-[44px] px-4 py-2 rounded bg-primary hover:bg-primary-container text-white font-bold text-xs disabled:opacity-60 disabled:cursor-not-allowed">
                       ${isAnswered ? 'Perbarui Jawaban Tiket' : 'Kirim Jawaban Tiket'}
                     </button>
                   </div>
@@ -327,13 +327,13 @@ window.AppWorkspaces.maktabah = (() => {
       const canCreateRisalah = !isRo && (user.role === 'superadmin' || user.role === 'sekretaris' || user.role === 'ketua');
       let html2 = `
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <p class="text-xs text-slate-700">Dokumentasi keputusan rapat pleno beserta pelacakan tindak lanjut ke Disposisi &amp; Program Kerja.</p>
+          <p class="text-xs text-on-surface-variant">Dokumentasi keputusan rapat pleno beserta pelacakan tindak lanjut ke Disposisi &amp; Program Kerja.</p>
           <div class="flex flex-wrap items-center gap-2 shrink-0">
-            <button type="button" data-action="reload-maktabah" class="min-h-[44px] px-3 py-2 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs">
+            <button type="button" data-action="reload-maktabah" class="min-h-[44px] px-3 py-2 rounded border border-surface-container-highest bg-surface-container-lowest hover:bg-surface-container text-on-surface font-semibold text-xs">
               Muat Ulang
             </button>
             ${canCreateRisalah ? `
-              <button type="button" onclick="App.openTambahRisalahModal()" class="min-h-[44px] px-4 py-2 rounded bg-[#064E3B] hover:bg-[#003527] text-white font-bold text-xs shadow-sm">
+              <button type="button" onclick="App.openTambahRisalahModal()" class="min-h-[44px] px-4 py-2 rounded bg-primary hover:bg-primary-container text-white font-bold text-xs shadow-sm">
                 + Catat Risalah Rapat Pleno
               </button>
             ` : ''}
@@ -342,64 +342,123 @@ window.AppWorkspaces.maktabah = (() => {
       `;
 
       if (repoStatus.state === 'loading' && scopedMeetings.length === 0) {
-        html2 += `<div role="status" class="p-6 rounded-lg bg-white border border-slate-200 text-xs text-slate-700">Memuat risalah musyawarah digital dari server...</div>`;
+        html2 += `<div role="status" class="p-6 rounded-lg bg-surface-container-lowest border border-surface-container text-xs text-on-surface-variant">Memuat risalah musyawarah digital dari server...</div>`;
       } else if (repoStatus.state === 'error' && scopedMeetings.length === 0) {
         html2 += `
-          <div role="alert" class="p-6 rounded-lg bg-red-50 border border-red-300 text-xs text-red-900 flex flex-col gap-3">
+          <div role="alert" class="p-6 rounded-lg bg-error-container border border-tertiary/35 text-xs text-on-error-container flex flex-col gap-3">
             <p>${escapeHtml(repoStatus.error || 'Gagal memuat risalah musyawarah pleno.')}</p>
             <div>
-              <button type="button" data-action="reload-maktabah" class="min-h-[44px] px-4 py-2 rounded-lg bg-red-800 hover:bg-red-900 text-white font-bold text-xs">Coba Lagi</button>
+              <button type="button" data-action="reload-maktabah" class="min-h-[44px] px-4 py-2 rounded-lg bg-tertiary hover:bg-[#5F210D] text-white font-bold text-xs">Coba Lagi</button>
             </div>
           </div>
         `;
       } else if (scopedMeetings.length === 0) {
         html2 += `
-          <div class="p-6 rounded-lg bg-white border border-slate-200 text-xs text-slate-700">
-            <strong class="block text-sm text-slate-900 mb-1">Belum Ada Risalah Rapat Pleno</strong>
-            <p>${canCreateRisalah ? 'Klik Catat Risalah Rapat Pleno untuk mendokumentasikan keputusan musyawarah pertama.' : 'Belum ada risalah rapat pleno pada wilayah ini.'}</p>
+          <div class="p-6 rounded-lg bg-surface-container-lowest border border-surface-container text-xs text-on-surface-variant">
+            <strong class="block text-sm text-on-surface mb-1">Belum Ada Risalah Rapat Pleno</strong>
+            <p>${canCreateRisalah ? 'Klik Catat Risalah Rapat Pleno untuk mencatat keputusan musyawarah.' : 'Belum ada risalah rapat pleno pada wilayah ini.'}</p>
           </div>
         `;
       } else {
+        const canParafRisalah = !isRo && (user.role === 'superadmin' || user.role === 'ketua');
+        const canCreateDisposisi = !isRo && ['superadmin', 'ketua', 'sekretaris'].includes(user.role);
+        const canOpenDisposisi = typeof Auth !== 'undefined' && typeof Auth.canAccessWorkspace === 'function'
+          ? Auth.canAccessWorkspace('disposisi')
+          : true;
+
         scopedMeetings.forEach(m => {
+          const hasKetuaParaf = Boolean(m.parafKetua) || /ketua|dio pratama/i.test(m.parafPimpinan || '');
+          const parafBadgeHtml = hasKetuaParaf
+            ? `<span class="px-2.5 py-1 rounded-[3px] bg-[#EAF3E0] text-[#143D17] font-mono font-bold text-xs border border-[#1E6B2E]">PARAF KETUA: ${escapeHtml(m.parafKetua || m.parafPimpinan)}</span>`
+            : `<span class="px-2.5 py-1 rounded-[3px] bg-[#FCF1DF] text-[#7A4B12] font-mono font-bold text-xs border border-[#A67C52]">MENUNGGU PARAF KETUA</span>`;
+
           html2 += `
-            <div class="p-5 rounded-lg bg-white border border-slate-200 shadow-sm flex flex-col gap-4">
-              <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
+            <div data-record-id="${escapeHtml(m.id)}" class="p-5 rounded-lg bg-surface-container-lowest border border-surface-container shadow-sm flex flex-col gap-4">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-surface-container">
                 <div>
-                  <h4 class="font-bold text-sm text-slate-900">${escapeHtml(m.judulRapat)}</h4>
-                  <span class="text-xs text-slate-700">Tanggal: ${escapeHtml(App.util.formatTanggalDisplay(m.tanggal))} &bull; Pimpinan: ${escapeHtml(m.pimpinanRapat)}${m.peserta ? ' &bull; Peserta: ' + escapeHtml(m.peserta) : ''}</span>
+                  <h4 class="font-bold text-sm text-on-surface">${escapeHtml(m.judulRapat)}</h4>
+                  <span class="text-xs text-on-surface-variant">Tanggal: ${escapeHtml(App.util.formatTanggalDisplay(m.tanggal))} &bull; Pimpinan: ${escapeHtml(m.pimpinanRapat)}${m.peserta ? ' &bull; Peserta: ' + escapeHtml(m.peserta) : ''}</span>
                 </div>
-                <span class="px-2.5 py-1 rounded bg-emerald-100 text-emerald-900 font-bold text-xs">BERPARAF DIGITAL</span>
+                <div class="flex flex-wrap items-center gap-2">
+                  ${parafBadgeHtml}
+                  ${(!hasKetuaParaf && canParafRisalah) ? `
+                    <button type="button" data-action="paraf-risalah" data-meeting-id="${escapeHtml(m.id)}" class="min-h-[44px] px-3.5 py-2 rounded bg-primary hover:bg-primary-container text-white font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shadow-sm">
+                      <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified</span>
+                      <span>Berikan Paraf Eksekutif Ketua</span>
+                    </button>
+                  ` : ''}
+                </div>
               </div>
-              <p class="text-xs text-slate-800 leading-relaxed">${escapeHtml(m.notulenText)}</p>
-              <div class="p-3 rounded bg-slate-50 border border-slate-200 flex flex-col gap-2 text-xs">
-                <span class="font-bold text-slate-900">Ekstraksi Action Items ke Divisi:</span>
+              <p class="text-xs text-on-surface leading-relaxed">${escapeHtml(m.notulenText)}</p>
+              <div class="p-3 rounded bg-surface-container-low border border-surface-container flex flex-col gap-2 text-xs">
+                <span class="font-bold text-on-surface">Ekstraksi Action Items ke Divisi:</span>
                 ${(m.actionItems || []).length === 0
-                  ? '<p class="text-xs text-slate-700">Tidak ada item tindak lanjut terpisah.</p>'
-                  : (m.actionItems || []).map((a, idx) => `
-                  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-2 border-b border-slate-200 last:border-none">
-                    <div>
-                      <span class="text-slate-900 font-medium">&bull; ${escapeHtml(a.task)}</span>
-                      <span class="text-[11px] text-slate-700 block sm:inline sm:ml-2">(PIC: <strong>${escapeHtml(a.pic || 'Divisi Terkait')}</strong>${a.dispatchedTo ? ' &bull; Terkait: ' + escapeHtml(a.dispatchedTo) : ''})</span>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-2 shrink-0">
-                      ${(!a.dispatchedTo && canCreateRisalah) ? `
-                        <button type="button" id="btn-dispatch-${escapeHtml(m.id)}-${idx}-disposisi" onclick="App.dispatchRisalahAction('${escapeHtml(m.id)}', ${idx}, 'disposisi')" class="min-h-[44px] px-3 py-1.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-900 border border-slate-300 text-xs font-semibold disabled:opacity-60 disabled:cursor-not-allowed">
-                          Kirim ke Disposisi
+                  ? '<p class="text-xs text-on-surface-variant">Tidak ada item tindak lanjut terpisah.</p>'
+                  : (m.actionItems || []).map((a, idx) => {
+                    const linkedDisposisiId = a.disposisiId || '';
+                    const linkedDisposisiNo = a.disposisiNo || '';
+                    const isLinkedDisposisi = Boolean(linkedDisposisiId || linkedDisposisiNo);
+                    const navTargetId = linkedDisposisiId || linkedDisposisiNo;
+                    const disposisiLabel = linkedDisposisiNo || linkedDisposisiId;
+                    let disposisiBtnHtml = '';
+                    if (isLinkedDisposisi) {
+                      if (canOpenDisposisi) {
+                        disposisiBtnHtml = `
+                          <button type="button" id="btn-open-disposisi-${escapeHtml(m.id)}-${idx}" data-action="open-disposisi" data-record-id="${escapeHtml(navTargetId)}" class="min-h-[44px] px-3 py-1.5 rounded bg-primary hover:bg-primary-container text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shadow-sm">
+                            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">open_in_new</span>
+                            <span>Buka Disposisi ${escapeHtml(disposisiLabel)}</span>
+                          </button>
+                        `;
+                      } else {
+                        disposisiBtnHtml = `<span class="px-2.5 py-1 rounded-[3px] bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E] text-[11px] font-mono font-bold">Disposisi Terkait: ${escapeHtml(disposisiLabel)}</span>`;
+                      }
+                    } else if (canCreateDisposisi) {
+                      disposisiBtnHtml = `
+                        <button type="button" id="btn-dispatch-${escapeHtml(m.id)}-${idx}-disposisi" onclick="App.dispatchRisalahAction('${escapeHtml(m.id)}', ${idx}, 'disposisi')" class="min-h-[44px] px-3 py-1.5 rounded bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed">
+                          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">add_task</span>
+                          <span>Buat Disposisi Baru</span>
                         </button>
-                        <button type="button" id="btn-dispatch-${escapeHtml(m.id)}-${idx}-proker" onclick="App.dispatchRisalahAction('${escapeHtml(m.id)}', ${idx}, 'proker')" class="min-h-[44px] px-3 py-1.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-300 text-xs font-semibold disabled:opacity-60 disabled:cursor-not-allowed">
+                      `;
+                    }
+
+                    const prokerBtnHtml = (!a.dispatchedTo && canCreateRisalah)
+                      ? `
+                        <button type="button" id="btn-dispatch-${escapeHtml(m.id)}-${idx}-proker" onclick="App.dispatchRisalahAction('${escapeHtml(m.id)}', ${idx}, 'proker')" class="min-h-[44px] px-3 py-1.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-300 text-xs font-semibold whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed">
                           Kirim ke Proker
                         </button>
-                      ` : ''}
-                      <span class="px-2 py-0.5 rounded text-[11px] font-bold ${a.status === 'SELESAI' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}">${escapeHtml(a.status)}</span>
-                    </div>
-                  </div>
-                `).join('')}
+                      `
+                      : '';
+
+                    return `
+                      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-2 border-b border-surface-container last:border-none">
+                        <div>
+                          <span class="text-on-surface font-medium">&bull; ${escapeHtml(a.task)}</span>
+                          <span class="text-[11px] text-on-surface-variant block sm:inline sm:ml-2">(PIC: <strong>${escapeHtml(a.pic || 'Divisi Terkait')}</strong>${a.dispatchedTo ? ' &bull; Terkait: ' + escapeHtml(a.dispatchedTo) : ''})</span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 shrink-0">
+                          ${disposisiBtnHtml}
+                          ${prokerBtnHtml}
+                          <span class="px-2 py-0.5 rounded text-[11px] font-bold ${a.status === 'SELESAI' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-950'}">${escapeHtml(a.status)}</span>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
               </div>
             </div>
           `;
         });
       }
       containerRisalah.innerHTML = html2;
+    }
+
+    if (typeof App !== 'undefined' && App.util && typeof App.util.consumeFocusTarget === 'function') {
+      const focusTarget = App.util.consumeFocusTarget('maktabah');
+      if (focusTarget) {
+        if (focusTarget.subTab) switchMaktabahSubTab(focusTarget.subTab);
+        if (focusTarget.recordId && typeof App.util.highlightFocusElement === 'function') {
+          App.util.highlightFocusElement(focusTarget.recordId);
+        }
+      }
     }
   }
 
@@ -448,7 +507,7 @@ window.AppWorkspaces.maktabah = (() => {
       mod.upsertConsultation(res.data.consultation);
     }
 
-    App.showToast(`Jawaban tiket ${ticket.tiketNo} berhasil dipublikasikan ke kanal verifikasi penanya!`);
+    App.showToast(`Jawaban tiket ${ticket.tiketNo} berhasil dikirim ke penanya.`);
     renderMaktabahWorkspace();
     return res;
   }
@@ -557,18 +616,10 @@ window.AppWorkspaces.maktabah = (() => {
     return res;
   }
 
-  async function dispatchRisalahAction(meetingId, itemIdx, targetType) {
-    if (Auth.isReadOnly()) {
-      App.showToast('Akses ditolak: Akun peninjau / read-only.', 'error');
-      return null;
-    }
-    const meeting = getMeetingsList().find(m => m.id === meetingId);
-    if (!meeting || !meeting.actionItems || !meeting.actionItems[itemIdx]) return null;
-
-    const item = meeting.actionItems[itemIdx];
+  async function executeDispatchRisalahAction(meeting, item, meetingId, itemIdx, targetType) {
     const user = Auth.getCurrentUser();
     const btn = document.getElementById(`btn-dispatch-${meetingId}-${itemIdx}-${targetType}`);
-    const origText = btn ? btn.textContent : '';
+    const origHtml = btn ? btn.innerHTML : '';
     if (btn) {
       btn.disabled = true;
       btn.textContent = 'Mengirim...';
@@ -577,8 +628,12 @@ window.AppWorkspaces.maktabah = (() => {
     let res;
     try {
       if (targetType === 'disposisi') {
+        const homeTenant = user.homeTenantId || user.tenantId || 'DPP_PUSAT';
+        const isDppCrossTarget = homeTenant === 'DPP_PUSAT' && user.tenantId && user.tenantId !== 'DPP_PUSAT';
         res = await Repo.call('saveSuratMasuk', {
+          source: 'maktabah_risalah',
           wilayah_id: user.tenantId,
+          target_wilayah_id: isDppCrossTarget ? user.tenantId : undefined,
           asal_surat: `Risalah Rapat: ${meeting.judulRapat}`,
           no_surat_asli: meeting.id,
           tgl_surat: meeting.tanggal || App.util.formatTanggal(),
@@ -606,7 +661,7 @@ window.AppWorkspaces.maktabah = (() => {
     } finally {
       if (btn) {
         btn.disabled = false;
-        btn.textContent = origText;
+        btn.innerHTML = origHtml;
       }
     }
 
@@ -616,9 +671,15 @@ window.AppWorkspaces.maktabah = (() => {
     }
 
     let dispatchedLabel = '';
+    const linkMeta = {};
     if (targetType === 'disposisi') {
-      const noAgenda = (res.data && res.data.surat_masuk && res.data.surat_masuk.no_agenda) || '';
-      dispatchedLabel = `Disposisi ${noAgenda || 'Baru'}`;
+      const sm = (res.data && res.data.surat_masuk) || {};
+      const disp = (res.data && res.data.disposisi) || sm.disposisi || {};
+      const noAgenda = sm.no_agenda || '';
+      const dispId = sm.id || disp.id || noAgenda;
+      dispatchedLabel = `Disposisi ${noAgenda || dispId || 'Baru'}`;
+      linkMeta.disposisiId = dispId;
+      linkMeta.disposisiNo = noAgenda || dispId;
       if (typeof window !== 'undefined' && window.AppModules?.disposisi?.upsertFromServerResponse) {
         window.AppModules.disposisi.upsertFromServerResponse(res.data);
       }
@@ -632,10 +693,73 @@ window.AppWorkspaces.maktabah = (() => {
 
     const mod = getModule();
     if (mod && typeof mod.markMeetingItemDispatched === 'function') {
-      mod.markMeetingItemDispatched(meetingId, itemIdx, dispatchedLabel);
+      mod.markMeetingItemDispatched(meetingId, itemIdx, dispatchedLabel, linkMeta);
     }
 
     App.showToast(`Action item berhasil dikirim ke ${dispatchedLabel}!`);
+    renderMaktabahWorkspace();
+    return res;
+  }
+
+  async function dispatchRisalahAction(meetingId, itemIdx, targetType) {
+    if (Auth.isReadOnly()) {
+      App.showToast('Akses ditolak: Akun peninjau / read-only.', 'error');
+      return null;
+    }
+    const user = Auth.getCurrentUser();
+    if (!user) return null;
+    const meeting = getMeetingsList().find(m => m.id === meetingId);
+    if (!meeting || !meeting.actionItems || !meeting.actionItems[itemIdx]) return null;
+
+    const item = meeting.actionItems[itemIdx];
+    if (targetType === 'disposisi') {
+      if (item.disposisiId || item.disposisiNo) {
+        App.switchWorkspace('disposisi', { recordId: item.disposisiId || item.disposisiNo });
+        return null;
+      }
+      if (!['superadmin', 'ketua', 'sekretaris'].includes(user.role)) {
+        App.showToast('Akses ditolak: Hanya Superadmin, Ketua, atau Sekretaris yang berwenang membuat disposisi baru.', 'error');
+        return null;
+      }
+      if (typeof App !== 'undefined' && typeof App.openConfirmDialog === 'function') {
+        App.openConfirmDialog(
+          'Konfirmasi Buat Disposisi Baru',
+          `Tindak lanjut "${item.task}" akan dicatat sebagai agenda Surat Masuk dan draf Disposisi baru. Lanjutkan?`,
+          () => executeDispatchRisalahAction(meeting, item, meetingId, itemIdx, 'disposisi')
+        );
+        return null;
+      }
+    }
+
+    return executeDispatchRisalahAction(meeting, item, meetingId, itemIdx, targetType);
+  }
+
+  async function parafRisalahKetua(meetingId) {
+    if (Auth.isReadOnly()) {
+      App.showToast('Akses ditolak: Akun peninjau / read-only.', 'error');
+      return null;
+    }
+    const user = Auth.getCurrentUser();
+    if (!user || !['superadmin', 'ketua'].includes(user.role)) {
+      App.showToast('Akses ditolak: Hanya Ketua atau Superadmin yang berwenang memberikan paraf eksekutif.', 'error');
+      return null;
+    }
+    const res = await Repo.call('parafMeetingPlenary', {
+      id: meetingId,
+      paraf_ketua: user.fullName
+    });
+    if (!res || !res.ok) {
+      const msg = (res && res.code === 'UNKNOWN_ACTION')
+        ? 'Endpoint paraf risalah belum tersedia di server GAS aktif.'
+        : ((res && res.error) || 'Gagal menyimpan paraf eksekutif Ketua.');
+      App.showToast(msg, 'error');
+      return res || null;
+    }
+    const mod = getModule();
+    if (mod && typeof mod.upsertMeeting === 'function' && res.data && res.data.meeting) {
+      mod.upsertMeeting(res.data.meeting);
+    }
+    App.showToast('Paraf eksekutif Ketua pada Risalah Rapat Pleno berhasil disimpan!');
     renderMaktabahWorkspace();
     return res;
   }
@@ -650,12 +774,12 @@ window.AppWorkspaces.maktabah = (() => {
       const b = document.getElementById(item.btn);
       const p = document.getElementById(item.pane);
       if (item.key === tab) {
-        b?.classList.remove('bg-slate-200', 'text-slate-900', 'font-semibold');
-        b?.classList.add('bg-[#064E3B]', 'text-white', 'font-bold');
+        b?.classList.remove('bg-slate-200', 'bg-surface-container', 'bg-surface-container-high', 'bg-[#FAF6EC]', 'text-slate-900', 'text-on-surface', 'text-[#1B1712]', 'border-[#DCD5C2]', 'font-semibold');
+        b?.classList.add('bg-[#1B1712]', 'text-[#FAF6EC]', 'border-[#1B1712]', 'font-bold');
         p?.classList.remove('hidden');
       } else {
-        b?.classList.remove('bg-[#064E3B]', 'text-white', 'font-bold');
-        b?.classList.add('bg-slate-200', 'text-slate-900', 'font-semibold');
+        b?.classList.remove('bg-[#064E3B]', 'bg-primary', 'bg-[#1B1712]', 'text-white', 'text-[#FAF6EC]', 'border-[#1B1712]', 'font-bold');
+        b?.classList.add('bg-[#FAF6EC]', 'text-[#1B1712]', 'border-[#DCD5C2]', 'font-semibold');
         p?.classList.add('hidden');
       }
     });
@@ -667,10 +791,30 @@ window.AppWorkspaces.maktabah = (() => {
     if (wsPane && (!wsPane.dataset || wsPane.dataset.boundMaktabahReload !== '1')) {
       if (wsPane.dataset) wsPane.dataset.boundMaktabahReload = '1';
       wsPane.addEventListener('click', (e) => {
-        const btn = e.target && typeof e.target.closest === 'function'
+        const reloadBtn = e.target && typeof e.target.closest === 'function'
           ? e.target.closest('[data-action="reload-maktabah"]')
           : null;
-        if (btn) reloadMaktabahWorkspace();
+        if (reloadBtn) {
+          reloadMaktabahWorkspace();
+          return;
+        }
+        const openDispBtn = e.target && typeof e.target.closest === 'function'
+          ? e.target.closest('[data-action="open-disposisi"]')
+          : null;
+        if (openDispBtn) {
+          const recId = openDispBtn.getAttribute('data-record-id') || '';
+          if (typeof App !== 'undefined' && typeof App.switchWorkspace === 'function') {
+            App.switchWorkspace('disposisi', { recordId: recId });
+          }
+          return;
+        }
+        const parafBtn = e.target && typeof e.target.closest === 'function'
+          ? e.target.closest('[data-action="paraf-risalah"]')
+          : null;
+        if (parafBtn) {
+          const mtgId = parafBtn.getAttribute('data-meeting-id');
+          if (mtgId) parafRisalahKetua(mtgId);
+        }
       });
     }
   }
@@ -714,6 +858,7 @@ window.AppWorkspaces.maktabah = (() => {
     answerConsultation,
     openTambahRisalahModal,
     submitRisalahForm,
-    dispatchRisalahAction
+    dispatchRisalahAction,
+    parafRisalahKetua
   };
 })();

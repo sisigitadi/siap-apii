@@ -10,6 +10,7 @@ window.AppWorkspaces.kas = (() => {
   const busyTrxIds = new Set();
   let pendingUpload = null;
   let boundEvents = false;
+  let activeFocusRecordId = null;
 
   const ALLOWED_MIMES = ['image/webp', 'image/jpeg', 'image/png', 'application/pdf'];
   const MAX_IMAGE_BYTES = 512000;
@@ -80,9 +81,9 @@ window.AppWorkspaces.kas = (() => {
     if (!banner) return;
 
     if (repoStatus.state === 'loading') {
-      banner.className = 'mb-3 p-3.5 rounded-lg border border-slate-300 bg-slate-50 text-slate-900 text-xs flex items-center gap-2.5';
+      banner.className = 'mb-3 p-3.5 rounded-lg border border-surface-container-highest bg-surface-container-low text-on-surface text-xs flex items-center gap-2.5';
       banner.innerHTML = `
-        <span class="material-symbols-outlined text-[18px] text-slate-700 shrink-0" aria-hidden="true">sync</span>
+        <span class="material-symbols-outlined text-[18px] text-on-surface-variant shrink-0" aria-hidden="true">sync</span>
         <span>Memuat data Buku Kas Umum dan saldo 4 kantong syar'i dari server...</span>
       `;
       banner.classList.remove('hidden');
@@ -91,17 +92,17 @@ window.AppWorkspaces.kas = (() => {
 
     if (repoStatus.state === 'error') {
       const errMsg = escapeHtml(repoStatus.error || 'Gagal memuat data kas syar\'i dari server.');
-      banner.className = 'mb-3 p-3.5 rounded-lg border border-red-300 bg-[#FEF2F2] text-[#991B1B] text-xs flex flex-wrap items-center justify-between gap-3';
+      banner.className = 'mb-3 p-3.5 rounded-lg border border-tertiary/35 bg-error-container text-on-error-container text-xs flex flex-wrap items-center justify-between gap-3';
       banner.setAttribute('role', 'alert');
       banner.innerHTML = `
         <div class="flex items-start gap-2 min-w-0">
-          <span class="material-symbols-outlined text-[18px] text-[#991B1B] shrink-0" aria-hidden="true">error</span>
+          <span class="material-symbols-outlined text-[18px] text-on-error-container shrink-0" aria-hidden="true">error</span>
           <div>
             <p class="font-bold">Gagal memuat data kas syar'i</p>
             <p class="mt-0.5 leading-relaxed">${errMsg}</p>
           </div>
         </div>
-        <button type="button" onclick="App.switchWorkspace('kas')" class="min-h-[44px] px-4 py-2 rounded-lg bg-[#991B1B] hover:bg-red-900 text-white font-bold text-xs shrink-0 focus:outline-none focus:ring-2 focus:ring-[#991B1B] focus:ring-offset-2">
+        <button type="button" onclick="App.switchWorkspace('kas')" class="min-h-[44px] px-4 py-2 rounded-lg bg-tertiary hover:bg-[#5F210D] text-white font-bold text-xs shrink-0 focus:outline-none focus:ring-2 focus:ring-tertiary focus:ring-offset-2">
           Coba Lagi
         </button>
       `;
@@ -122,17 +123,17 @@ window.AppWorkspaces.kas = (() => {
   function showWorkspaceInlineError(msg) {
     const banner = document.getElementById('kas-repo-status');
     if (!banner || !msg) return;
-    banner.className = 'mb-3 p-3.5 rounded-lg border border-red-300 bg-[#FEF2F2] text-[#991B1B] text-xs flex flex-wrap items-center justify-between gap-3';
+    banner.className = 'mb-3 p-3.5 rounded-lg border border-tertiary/35 bg-error-container text-on-error-container text-xs flex flex-wrap items-center justify-between gap-3';
     banner.setAttribute('role', 'alert');
     banner.innerHTML = `
       <div class="flex items-start gap-2 min-w-0">
-        <span class="material-symbols-outlined text-[18px] text-[#991B1B] shrink-0" aria-hidden="true">gpp_maybe</span>
+        <span class="material-symbols-outlined text-[18px] text-on-error-container shrink-0" aria-hidden="true">gpp_maybe</span>
         <div>
           <p class="font-bold">Tindakan Kas Ditolak</p>
           <p class="mt-0.5 leading-relaxed">${escapeHtml(msg)}</p>
         </div>
       </div>
-      <button type="button" data-kas-dismiss-alert="1" class="min-h-[44px] px-3 py-2 rounded-lg border border-red-300 bg-white hover:bg-red-50 text-[#991B1B] font-bold text-xs shrink-0">
+      <button type="button" data-kas-dismiss-alert="1" class="min-h-[44px] px-3 py-2 rounded-lg border border-tertiary/35 bg-surface-container-lowest hover:bg-error-container text-on-error-container font-bold text-xs shrink-0">
         Tutup Pesan
       </button>
     `;
@@ -168,8 +169,8 @@ window.AppWorkspaces.kas = (() => {
     if (!infoEl) return;
     infoEl.textContent = text || '';
     infoEl.className = isError
-      ? 'text-[11px] text-[#991B1B] font-semibold mt-1'
-      : 'text-[11px] text-slate-700 mt-1';
+      ? 'text-[11px] text-on-error-container font-semibold mt-1'
+      : 'text-[11px] text-on-surface-variant mt-1';
   }
 
   function readFileAsDataUrl(file) {
@@ -360,6 +361,7 @@ window.AppWorkspaces.kas = (() => {
     isSubmittingClosing = false;
     busyTrxIds.clear();
     pendingUpload = null;
+    activeFocusRecordId = null;
     setFormErrorAlert('');
     setShariaAlert('');
     setUploadInfo('');
@@ -403,11 +405,11 @@ window.AppWorkspaces.kas = (() => {
       const limit = getBufferLimit();
       bufferBanner.classList.remove('hidden');
       if (repoStatus.state === 'loading' && getCachedTransactions().length === 0) {
-        bufferBanner.className = 'p-3.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-xs flex items-center gap-2.5';
-        bufferBanner.innerHTML = '<span class="material-symbols-outlined text-[18px] text-slate-600 shrink-0" aria-hidden="true">hourglass_top</span><span>Memeriksa status Cash Buffer dan penjagaan 4 Kantong Syar\'i...</span>';
+        bufferBanner.className = 'p-3.5 rounded-lg border border-surface-container bg-surface-container-low text-on-surface-variant text-xs flex items-center gap-2.5';
+        bufferBanner.innerHTML = '<span class="material-symbols-outlined text-[18px] text-on-surface-variant shrink-0" aria-hidden="true">hourglass_top</span><span>Memeriksa status Cash Buffer dan penjagaan 4 Kantong Syar\'i...</span>';
       } else if (opsBal < limit) {
-        bufferBanner.className = 'p-3.5 rounded-lg border border-red-300 bg-[#FEF2F2] text-[#991B1B] text-xs flex items-center gap-2.5';
-        bufferBanner.innerHTML = `<span class="material-symbols-outlined text-[18px] text-[#991B1B] shrink-0" aria-hidden="true">warning</span><span><strong>PERINGATAN CASH BUFFER:</strong> Saldo Kas Operasional (<span class="tabular-nums font-bold">Rp ${opsBal.toLocaleString('id-ID')}</span>) berada di bawah batas aman <span class="tabular-nums font-bold">Rp ${limit.toLocaleString('id-ID')}</span>. Pengeluaran tunai di atas plafon Rp ${limit.toLocaleString('id-ID')} wajib via Transfer Bank Syariah.</span>`;
+        bufferBanner.className = 'p-3.5 rounded-lg border border-tertiary/35 bg-error-container text-on-error-container text-xs flex items-center gap-2.5';
+        bufferBanner.innerHTML = `<span class="material-symbols-outlined text-[18px] text-on-error-container shrink-0" aria-hidden="true">warning</span><span><strong>PERINGATAN CASH BUFFER:</strong> Saldo Kas Operasional (<span class="tabular-nums font-bold">Rp ${opsBal.toLocaleString('id-ID')}</span>) berada di bawah batas aman <span class="tabular-nums font-bold">Rp ${limit.toLocaleString('id-ID')}</span>. Pengeluaran tunai di atas plafon Rp ${limit.toLocaleString('id-ID')} wajib via Transfer Bank Syariah.</span>`;
       } else {
         bufferBanner.className = 'p-3.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-950 text-xs flex items-center gap-2.5';
         bufferBanner.innerHTML = `<span class="material-symbols-outlined text-[18px] text-emerald-800 shrink-0" aria-hidden="true">verified_user</span><span><strong>Cash Buffer Aman:</strong> Saldo Kas Operasional (<span class="tabular-nums font-bold">Rp ${opsBal.toLocaleString('id-ID')}</span>) memenuhi cadangan minimum <span class="tabular-nums font-bold">Rp ${limit.toLocaleString('id-ID')}</span>. Transaksi tunai dibatasi maksimal Rp ${limit.toLocaleString('id-ID')}.</span>`;
@@ -437,7 +439,7 @@ window.AppWorkspaces.kas = (() => {
     if (kasNotice && kasNoticeText) {
       if (user.role === 'ketua') {
         kasNotice.classList.remove('hidden');
-        kasNoticeText.innerHTML = '<strong>Mode Otorisasi Pimpinan Eksekutif (Dual-Approval Tahap 2):</strong> Pencatatan BKM dan Pengajuan BKK adalah wewenang eksklusif <strong>Bendahara Umum / Bendahara DPW</strong> (PRD Bab 2.2). Kewenangan Anda adalah memeriksa dan memberikan pengesahan pengeluaran kas (Tahap 2) sebelum dana dicairkan.';
+        kasNoticeText.innerHTML = '<strong>Tugas Ketua (Tahap 2):</strong> Pencatatan BKM dan pengajuan BKK dilakukan oleh <strong>Bendahara</strong>. Anda memeriksa dan mengesahkan pencairan kas.';
       } else if (user.isPembinaReadOnly || user.isPengawasReadOnly) {
         kasNotice.classList.remove('hidden');
         kasNoticeText.innerHTML = '<strong>Mode Tinjauan &amp; Forensic Audit (Read-Only):</strong> Pemantauan saldo 4 kantong syar\'i, inspeksi bukti nota kwitansi, dan rekonsiliasi bulanan PSAK 409 tanpa kewenangan mutasi kas.';
@@ -446,8 +448,39 @@ window.AppWorkspaces.kas = (() => {
       }
     }
 
+    const initialTbody = document.getElementById('kas-table-body');
+    const kasTable = initialTbody ? initialTbody.closest('table') : null;
+    if (kasTable) {
+      kasTable.querySelectorAll('thead th').forEach((th) => {
+        th.classList.remove('px-4');
+        th.classList.add('px-3', 'whitespace-nowrap');
+      });
+      if (!kasTable.closest('.responsive-table-scroll-wrap') && typeof App !== 'undefined' && App.util && typeof App.util.wrapResponsiveTable === 'function') {
+        const scrollContainer = kasTable.closest('.responsive-table-scroll') || kasTable.parentElement;
+        if (scrollContainer && scrollContainer.parentNode) {
+          const prevHint = scrollContainer.previousElementSibling;
+          if (prevHint && prevHint.tagName === 'P' && prevHint.textContent.includes('Geser tabel')) {
+            prevHint.remove();
+          }
+          const holder = document.createElement('div');
+          holder.innerHTML = App.util.wrapResponsiveTable(kasTable.outerHTML, 'Geser tabel ke kanan untuk melihat kolom lengkap.');
+          const wrappedNode = holder.firstElementChild;
+          if (wrappedNode) {
+            scrollContainer.parentNode.replaceChild(wrappedNode, scrollContainer);
+          }
+        }
+      }
+    }
+
     const tbody = document.getElementById('kas-table-body');
     if (!tbody) return;
+
+    const focusTarget = (typeof App !== 'undefined' && App.util && typeof App.util.consumeFocusTarget === 'function')
+      ? App.util.consumeFocusTarget('kas')
+      : null;
+    if (focusTarget && focusTarget.recordId) {
+      activeFocusRecordId = focusTarget.recordId;
+    }
 
     const visibleTrx = getCachedTransactions().filter(t => App.util.isScopedRecordVisible(t.tenantId));
     renderRepoStatusBanner(repoStatus, visibleTrx.length);
@@ -455,7 +488,7 @@ window.AppWorkspaces.kas = (() => {
     if (repoStatus.state === 'loading' && visibleTrx.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="7" class="p-6 text-center text-xs text-slate-700">
+          <td colspan="7" class="p-6 text-center text-xs text-on-surface-variant">
             Memuat transaksi kas dari server...
           </td>
         </tr>
@@ -466,7 +499,7 @@ window.AppWorkspaces.kas = (() => {
     if (repoStatus.state === 'error' && visibleTrx.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="7" class="p-6 text-center text-xs text-[#991B1B]">
+          <td colspan="7" class="p-6 text-center text-xs text-on-error-container">
             Data kas gagal dimuat. Periksa pemberitahuan galat di atas lalu tekan Coba Lagi.
           </td>
         </tr>
@@ -474,98 +507,214 @@ window.AppWorkspaces.kas = (() => {
       return;
     }
 
-    let rowsHtml = '';
-    visibleTrx.forEach((t) => {
+    const isSaldoAwalRow = (t) => String(t.noVoucher || '').startsWith('SALDO-AWAL-') || String(t.id || '').startsWith('SAW-');
+    const sawRows = visibleTrx.filter(isSaldoAwalRow);
+    const mutasiTrx = visibleTrx.filter(t => !isSaldoAwalRow(t));
+
+    const walletTotal = Number(balances.AMIL_OPERASIONAL || 0) +
+      Number(balances.ZAKAT || 0) +
+      Number(balances.INFAQ_DAKWAH || 0) +
+      Number(balances.WAKAF || 0);
+
+    const approvedMutasiNet = mutasiTrx.reduce((sum, t) => {
+      if (String(t.statusApproval || '').toUpperCase() !== 'APPROVED') return sum;
+      const amt = Number(t.nominal || 0);
+      return sum + (String(t.tipe || '').toUpperCase() === 'KELUAR' ? -amt : amt);
+    }, 0);
+
+    const db = (typeof State !== 'undefined' && typeof State.getDb === 'function') ? State.getDb() : {};
+    const saldoAwalMap = (db && db.kas && db.kas.saldoAwal) ? (db.kas.saldoAwal[tenantId] || null) : null;
+    let saldoAwalTotal = 0;
+    if (sawRows.length > 0) {
+      saldoAwalTotal = sawRows.reduce((sum, t) => {
+        if (String(t.statusApproval || '').toUpperCase() !== 'APPROVED') return sum;
+        const amt = Number(t.nominal || 0);
+        return sum + (String(t.tipe || '').toUpperCase() === 'KELUAR' ? -amt : amt);
+      }, 0);
+    } else if (saldoAwalMap) {
+      saldoAwalTotal = (Number(saldoAwalMap.AMIL_OPERASIONAL) || 0) +
+        (Number(saldoAwalMap.ZAKAT) || 0) +
+        (Number(saldoAwalMap.INFAQ_DAKWAH) || 0) +
+        (Number(saldoAwalMap.WAKAF) || 0);
+    } else {
+      saldoAwalTotal = Math.max(0, walletTotal - approvedMutasiNet);
+    }
+    const saldoAkhirTotal = saldoAwalTotal + approvedMutasiNet;
+
+    let rowsHtml = `
+      <tr class="bg-surface-container-low border-b-2 border-surface-container-highest font-semibold" data-kas-summary="saldo-awal">
+        <td class="whitespace-nowrap tabular-nums px-3 py-2.5 text-xs text-on-surface-variant">Awal Periode</td>
+        <td class="whitespace-nowrap tabular-nums px-3 py-2.5 font-mono font-bold text-xs text-on-surface">SALDO-AWAL</td>
+        <td class="px-3 py-2.5 text-xs text-on-surface font-bold max-w-[200px] xl:max-w-[260px]">Saldo Awal Periode (4 Kantong Syar'i)</td>
+        <td class="whitespace-nowrap px-3 py-2.5 text-xs font-semibold text-on-surface">4 KANTONG (${escapeHtml(tenantId)})</td>
+        <td class="whitespace-nowrap tabular-nums px-3 py-2.5 text-right font-mono font-bold text-xs text-emerald-900">
+          Rp ${saldoAwalTotal.toLocaleString('id-ID')}
+        </td>
+        <td class="whitespace-nowrap px-3 py-2.5 text-center">
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900">TERVERIFIKASI</span>
+        </td>
+        <td class="whitespace-nowrap px-3 py-2.5 text-right text-[11px] text-on-surface-variant font-medium">Pembukaan Buku</td>
+      </tr>
+    `;
+
+    mutasiTrx.forEach((t) => {
       const status = String(t.statusApproval || '').toUpperCase();
       const isBusy = busyTrxIds.has(t.id);
       const isAwaitingKetua = status === 'VERIFIKASI_KETUM' ||
         status === 'VERIFIED_BENDAHARA' ||
-        (status === 'VERIFIKASI_BENDAHARA' && Boolean(t.verifiedBendaharaBy));
+        status === 'MENUNGGU_OTORISASI_KETUA';
       const isAwaitingBendahara = status === 'DRAFT' ||
-        (status === 'VERIFIKASI_BENDAHARA' && !t.verifiedBendaharaBy);
+        status === 'PENDING_BENDAHARA' ||
+        status === 'VERIFIKASI_BENDAHARA';
+
+      const isMasuk = String(t.tipe || '').toUpperCase() === 'MASUK';
+      const isPublicDonationPending = Boolean(
+        isMasuk &&
+        isAwaitingBendahara &&
+        (String(t.createdBy || '').toUpperCase() === 'PUBLIK' ||
+          String(t.noVoucher || '').toUpperCase().startsWith('INV-') ||
+          String(t.pihakTerkait || '').toLowerCase().includes('donatur publik') ||
+          String(t.keterangan || '').toLowerCase().includes('infaq publik'))
+      );
 
       let approvalBadge = '';
       if (status === 'APPROVED') {
-        approvalBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-900">LUNAS / DISETUJUI</span>';
+        approvalBadge = '<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]">LUNAS / DISETUJUI</span>';
       } else if (status === 'REJECTED' || status === 'DITOLAK') {
-        approvalBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-[#991B1B]">DITOLAK</span>';
+        approvalBadge = '<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#FCEAEA] text-[#9A2121] border border-[#B3261E]">DITOLAK</span>';
       } else if (isAwaitingKetua) {
-        approvalBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-900">TAHAP 1: BENDAHARA OK</span>';
+        approvalBadge = '<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#F8EAE2] text-[#9A3412] border border-[#9A3412]">TAHAP 1: BENDAHARA OK</span>';
+      } else if (isPublicDonationPending) {
+        approvalBadge = '<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]">DONASI PUBLIK (CEK MUTASI)</span>';
       } else if (isAwaitingBendahara) {
-        approvalBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FEF3C7] text-[#78350F]">TAHAP 1: MENUNGGU BENDAHARA</span>';
+        approvalBadge = '<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#FCF1DF] text-[#7A4B12] border border-[#A67C52]">TAHAP 1: MENUNGGU BENDAHARA</span>';
       } else {
-        approvalBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-900">${escapeHtml(status || 'PROSES')}</span>`;
+        approvalBadge = `<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#F2ECDC] text-[#1B1712] border border-[#DCD5C2]">${escapeHtml(status || 'PROSES')}</span>`;
       }
 
       let actionsHtml = '';
       if (status === 'APPROVED') {
         actionsHtml = `
-          <button type="button" onclick="App.openKwitansiModal('${escapeHtml(t.id)}')" class="min-h-[44px] px-3 py-2 rounded bg-slate-200 hover:bg-slate-300 text-xs font-semibold text-slate-900">
-            Cetak Kwitansi Dual-Slip
+          <button type="button" onclick="App.openKwitansiModal('${escapeHtml(t.id)}')" class="min-h-[44px] whitespace-nowrap px-2.5 py-2 rounded bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface">
+            Cetak Kwitansi
           </button>
         `;
       } else if (status === 'REJECTED' || status === 'DITOLAK') {
-        actionsHtml = '<span class="px-2 py-1 text-[11px] text-[#991B1B] font-semibold">Pengajuan Ditolak</span>';
+        actionsHtml = '<span class="px-2 py-1 text-[11px] text-on-error-container font-semibold whitespace-nowrap">Pengajuan Ditolak</span>';
       } else if (isAwaitingKetua) {
         if (canApproveDual) {
           actionsHtml = `
             <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
-              <button type="button" ${isBusy ? 'disabled' : ''} data-kas-trx="${escapeHtml(t.id)}" onclick="App.approveKasKetua('${escapeHtml(t.id)}')" class="min-h-[44px] px-3 py-2 rounded bg-[#064E3B] text-white font-bold text-xs hover:bg-[#003527] shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+              <button type="button" ${isBusy ? 'disabled' : ''} data-kas-trx="${escapeHtml(t.id)}" onclick="App.approveKasKetua('${escapeHtml(t.id)}')" class="min-h-[44px] whitespace-nowrap px-2.5 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
                 ${isBusy ? 'Memproses...' : 'Sahkan Kas (Ketua)'}
               </button>
-              <button type="button" ${isBusy ? 'disabled' : ''} data-kas-reject="ketua" data-kas-id="${escapeHtml(t.id)}" class="min-h-[44px] px-3 py-2 rounded border border-red-300 bg-white hover:bg-red-50 text-[#991B1B] font-bold text-xs disabled:opacity-50 disabled:cursor-not-allowed">
+              <button type="button" ${isBusy ? 'disabled' : ''} data-kas-reject="ketua" data-kas-id="${escapeHtml(t.id)}" class="min-h-[44px] whitespace-nowrap px-2.5 py-2 rounded border border-tertiary/35 bg-surface-container-lowest hover:bg-error-container text-on-error-container font-bold text-xs disabled:opacity-50 disabled:cursor-not-allowed">
                 Tolak
               </button>
             </div>
           `;
         } else {
-          actionsHtml = '<span class="px-2 py-1 text-[11px] text-[#78350F] font-semibold">Menunggu Otorisasi Ketua</span>';
+          actionsHtml = '<span class="px-2 py-1 text-[11px] text-[#78350F] font-semibold whitespace-nowrap">Menunggu Otorisasi Ketua</span>';
         }
       } else if (isAwaitingBendahara) {
         if (canVerifyDual) {
+          const verifyLabel = isPublicDonationPending ? 'Cocokkan & Sahkan BKM' : 'Verifikasi Bendahara';
           actionsHtml = `
             <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
-              <button type="button" ${isBusy ? 'disabled' : ''} data-kas-trx="${escapeHtml(t.id)}" onclick="App.verifyKasBendahara('${escapeHtml(t.id)}')" class="min-h-[44px] px-3 py-2 rounded bg-blue-800 text-white font-bold text-xs hover:bg-blue-900 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
-                ${isBusy ? 'Memproses...' : 'Verifikasi Bendahara'}
+              <button type="button" ${isBusy ? 'disabled' : ''} data-kas-trx="${escapeHtml(t.id)}" onclick="App.verifyKasBendahara('${escapeHtml(t.id)}')" class="min-h-[44px] whitespace-nowrap px-2.5 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+                ${isBusy ? 'Memproses...' : verifyLabel}
               </button>
-              <button type="button" ${isBusy ? 'disabled' : ''} data-kas-reject="bendahara" data-kas-id="${escapeHtml(t.id)}" class="min-h-[44px] px-3 py-2 rounded border border-red-300 bg-white hover:bg-red-50 text-[#991B1B] font-bold text-xs disabled:opacity-50 disabled:cursor-not-allowed">
+              <button type="button" ${isBusy ? 'disabled' : ''} data-kas-reject="bendahara" data-kas-id="${escapeHtml(t.id)}" class="min-h-[44px] whitespace-nowrap px-2.5 py-2 rounded border border-tertiary/35 bg-surface-container-lowest hover:bg-error-container text-on-error-container font-bold text-xs disabled:opacity-50 disabled:cursor-not-allowed">
                 Tolak
               </button>
             </div>
           `;
         } else {
-          actionsHtml = '<span class="px-2 py-1 text-[11px] text-blue-900 font-semibold">Menunggu Verifikasi Bendahara</span>';
+          actionsHtml = '<span class="px-2 py-1 text-[11px] text-primary font-semibold whitespace-nowrap">Menunggu Verifikasi Bendahara</span>';
         }
       }
 
+      const safeTrxId = escapeHtml(t.id || '');
       const formattedDate = escapeHtml(App.util.formatTanggalDisplay(t.tanggal));
       const voucher = escapeHtml(t.noVoucher || '-');
       const ket = escapeHtml(t.keterangan || '-');
       const kantong = escapeHtml(t.kantongSyariah || 'INFAQ_DAKWAH');
-      const isMasuk = String(t.tipe || '').toUpperCase() === 'MASUK';
+      const tipeLabel = isMasuk ? 'Uang Masuk (BKM)' : 'Pengeluaran (BKK)';
+      const stepHtml = (!status || status === 'APPROVED' || status === 'REJECTED' || status === 'DITOLAK')
+        ? ''
+        : (typeof App !== 'undefined' && App.util && typeof App.util.renderWorkflowStepper === 'function'
+          ? `<div class="mt-1">${App.util.renderWorkflowStepper(
+            isPublicDonationPending ? ['Konfirmasi Donatur', 'Cek Mutasi Bendahara', 'Kwitansi Resmi'] : ['Diajukan', 'Diperiksa Bendahara', 'Disahkan Ketua'],
+            isAwaitingKetua ? 2 : 1,
+            isAwaitingKetua ? 'Ketua' : 'Bendahara'
+          )}</div>`
+          : '');
 
       rowsHtml += `
-        <tr class="border-b border-slate-200 hover:bg-slate-50 transition-colors">
-          <td class="tabular-nums px-4 py-3 text-xs text-slate-700">${formattedDate}</td>
-          <td class="tabular-nums px-4 py-3 font-mono font-bold text-xs text-slate-900">${voucher}</td>
-          <td class="px-4 py-3 text-xs text-slate-900 font-medium max-w-xs truncate">${ket}</td>
-          <td class="px-4 py-3 text-xs font-semibold text-slate-800">${kantong}</td>
-          <td class="tabular-nums px-4 py-3 text-right font-mono font-bold text-xs ${isMasuk ? 'text-emerald-800' : 'text-[#991B1B]'}">
+        <tr id="kas-row-${safeTrxId}" data-record-id="${safeTrxId}" data-voucher="${voucher}" class="border-b border-surface-container hover:bg-surface-container-low transition-colors">
+          <td class="whitespace-nowrap tabular-nums px-3 py-2.5 text-xs text-on-surface-variant">${formattedDate}</td>
+          <td class="whitespace-nowrap tabular-nums px-3 py-2.5 font-mono font-bold text-xs text-on-surface">${voucher}</td>
+          <td class="px-3 py-2.5 text-xs text-on-surface font-medium max-w-[240px] xl:max-w-[280px]">
+            <span class="block truncate" title="${ket}">${ket}</span>
+            <span class="text-[10px] text-on-surface-variant block">${tipeLabel}</span>
+            ${stepHtml}
+          </td>
+          <td class="whitespace-nowrap px-3 py-2.5 text-xs font-semibold text-on-surface">${kantong}</td>
+          <td class="whitespace-nowrap tabular-nums px-3 py-2.5 text-right font-mono font-bold text-xs ${isMasuk ? 'text-emerald-800' : 'text-on-error-container'}">
             ${isMasuk ? '+' : '-'} Rp ${Number(t.nominal || 0).toLocaleString('id-ID')}
           </td>
-          <td class="px-4 py-3 text-center">${approvalBadge}</td>
-          <td class="px-4 py-3 text-right">${actionsHtml}</td>
+          <td class="whitespace-nowrap px-3 py-2.5 text-center">${approvalBadge}</td>
+          <td class="px-3 py-2.5 text-right">${actionsHtml}</td>
         </tr>
       `;
     });
 
-    tbody.innerHTML = rowsHtml || `
-      <tr>
-        <td colspan="7" class="p-6 text-center text-xs text-slate-700">
-          Belum ada transaksi kas yang tercatat pada wilayah ini. Gunakan tombol Catat Kas Masuk (BKM) atau Ajukan Kas Keluar (BKK) di atas untuk memulai pembukuan.
+    if (mutasiTrx.length === 0) {
+      rowsHtml += `
+        <tr>
+          <td colspan="7" class="p-4 text-center text-xs text-on-surface-variant">
+            Belum ada mutasi kas berjalan pada periode ini di wilayah ${escapeHtml(tenantId)}.
+          </td>
+        </tr>
+      `;
+    }
+
+    const mutasiSign = approvedMutasiNet >= 0 ? '+' : '-';
+    rowsHtml += `
+      <tr class="bg-emerald-50 border-t-2 border-emerald-700 font-bold" data-kas-summary="saldo-akhir">
+        <td class="whitespace-nowrap tabular-nums px-3 py-3 text-xs text-emerald-950">Akhir Periode</td>
+        <td class="whitespace-nowrap tabular-nums px-3 py-3 font-mono text-xs text-emerald-950">SALDO-AKHIR</td>
+        <td class="px-3 py-3 text-xs text-emerald-950 max-w-[200px] xl:max-w-[260px]">
+          Saldo Akhir Terkonsolidasi
+          <span class="block text-[11px] font-medium text-emerald-900">Mutasi disetujui: ${mutasiSign} Rp ${Math.abs(approvedMutasiNet).toLocaleString('id-ID')}</span>
         </td>
+        <td class="whitespace-nowrap px-3 py-3 text-xs font-bold text-emerald-950">4 KANTONG (${escapeHtml(tenantId)})</td>
+        <td class="whitespace-nowrap tabular-nums px-3 py-3 text-right font-mono text-sm text-primary">
+          Rp ${saldoAkhirTotal.toLocaleString('id-ID')}
+        </td>
+        <td class="whitespace-nowrap px-3 py-3 text-center">
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary text-white">REKONSILIASI 100%</span>
+        </td>
+        <td class="whitespace-nowrap px-3 py-3 text-right text-[11px] font-bold text-emerald-950">Total 4 Kantong: Rp ${walletTotal.toLocaleString('id-ID')}</td>
       </tr>
     `;
+
+    tbody.innerHTML = rowsHtml;
+
+    if (activeFocusRecordId) {
+      const targetTrx = mutasiTrx.find(t => t.id === activeFocusRecordId || t.noVoucher === activeFocusRecordId);
+      if (targetTrx) {
+        const rowEl = document.getElementById(`kas-row-${targetTrx.id}`) ||
+          tbody.querySelector(`tr[data-record-id="${targetTrx.id}"]`) ||
+          tbody.querySelector(`tr[data-voucher="${targetTrx.noVoucher}"]`);
+        if (rowEl && typeof App !== 'undefined' && App.util && typeof App.util.highlightFocusElement === 'function') {
+          App.util.highlightFocusElement(rowEl);
+        }
+        if (repoStatus.state !== 'loading') {
+          activeFocusRecordId = null;
+        }
+      }
+    }
   }
 
   function openKasFormModal(mode, prefillData = null) {
@@ -584,8 +733,8 @@ window.AppWorkspaces.kas = (() => {
     const header = document.getElementById('kas-form-header');
     if (header) {
       header.className = isOut
-        ? 'p-4 bg-red-800 text-white flex items-center justify-between'
-        : 'p-4 bg-[#064E3B] text-white flex items-center justify-between';
+        ? 'p-4 bg-tertiary text-white flex items-center justify-between'
+        : 'p-4 bg-primary text-white flex items-center justify-between';
     }
 
     const walletEl = document.getElementById('kas-form-wallet');
@@ -832,8 +981,7 @@ window.AppWorkspaces.kas = (() => {
       `- *Nominal:* Rp ${nominal.toLocaleString('id-ID')}\n` +
       `- *Uraian:* ${keterangan}\n` +
       `- *Pemohon:* ${user.fullName}\n\n` +
-      `Silakan verifikasi melalui Portal Pengurus SIAP APII:\n` +
-      `https://apologetislamindonesia.or.id/portal/#kas`;
+      `Silakan verifikasi pada menu Kas Syar'i di SIAP APII (Kode: ${voucher}).`;
 
     App.showWhatsAppRelayModal(bendaharaPejabat.name, bendaharaPejabat.roleLabel, bendaharaPejabat.phone, msg);
   }
@@ -870,21 +1018,32 @@ window.AppWorkspaces.kas = (() => {
     return { res, trx };
   }
 
+  function getKasPortalLink(trxId) {
+    if (typeof App !== 'undefined' && App.util && typeof App.util.buildPortalDeepLink === 'function') {
+      return App.util.buildPortalDeepLink('kas', trxId);
+    }
+    return `#kas${trxId ? '?id=' + encodeURIComponent(trxId) : ''}`;
+  }
+
   function verifyKasBendahara(trxId) {
     if (!Auth.hasPermission('kas:verify_dual')) {
       App.showToast('Akses ditolak: Hanya Bendahara yang berwenang melakukan Verifikasi Kas Tahap 1.', 'error');
       return Promise.resolve(null);
     }
+    const existing = getCachedTransactions().find(t => t.id === trxId);
+    const isPublicMasuk = Boolean(existing && String(existing.tipe || '').toUpperCase() === 'MASUK' &&
+      (String(existing.createdBy || '').toUpperCase() === 'PUBLIK' || String(existing.noVoucher || '').toUpperCase().startsWith('INV-')));
     return (async () => {
       const out = await performKasWorkflowCall(trxId, 'verifyKasBendahara', {
         keuangan_id: trxId,
-        is_verified: true
+        is_verified: true,
+        is_public_donation: isPublicMasuk
       }, { fallbackError: 'Gagal memverifikasi voucher kas.' });
       if (!out) return null;
 
       const { res, trx } = out;
       App.showToast((res.data && res.data.message) || `Kas ${(trx && trx.noVoucher) || trxId} lolos verifikasi Bendahara!`);
-      if (trx) {
+      if (trx && String(trx.statusApproval || '').toUpperCase() !== 'APPROVED') {
         const ketumPejabat = App.util.resolveOfficerSafe('ketua', trx.tenantId || 'DPP_PUSAT');
         const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
           `*DUAL-APPROVAL KAS KELUAR TAHAP 2 (KETUA)*\n\n` +
@@ -894,8 +1053,7 @@ window.AppWorkspaces.kas = (() => {
           `- *Kantong:* ${trx.kantongSyariah}\n` +
           `- *Nominal:* Rp ${Number(trx.nominal || 0).toLocaleString('id-ID')}\n` +
           `- *Uraian:* ${trx.keterangan}\n\n` +
-          `Mohon otorisasi akhir pencairan dana:\n` +
-          `https://apologetislamindonesia.or.id/portal/#kas`;
+          `Mohon otorisasi akhir pencairan dana pada menu Kas Syar'i di SIAP APII (Voucher: ${trx.noVoucher || trx.id}).`;
         App.showWhatsAppRelayModal(ketumPejabat.name, ketumPejabat.roleLabel, ketumPejabat.phone, msg);
       }
       return out.res;
@@ -944,8 +1102,7 @@ window.AppWorkspaces.kas = (() => {
           `- *Kantong Syariah:* ${trx.kantongSyariah}\n` +
           `- *Keperluan:* ${trx.keterangan || trx.kategori}\n` +
           `- *Disahkan Oleh:* ${user ? user.fullName : 'Ketua APII'}\n\n` +
-          `Saldo pembukuan resmi telah dipotong. Silakan cetak kwitansi dual-slip:\n` +
-          `https://apologetislamindonesia.or.id/portal/#kas`;
+          `Saldo pembukuan telah diperbarui. Silakan cetak kwitansi pada menu Kas Syar'i di SIAP APII (Voucher: ${trx.noVoucher || trx.id}).`;
         App.showWhatsAppRelayModal(targetBendahara.name, targetBendahara.roleLabel, targetBendahara.phone, msg);
       }
       return out.res;
@@ -981,10 +1138,10 @@ window.AppWorkspaces.kas = (() => {
     const box = document.getElementById('sim-result-box');
     if (box) {
       box.innerHTML = `
-        <div class="flex justify-between"><span>Ketahanan Kas Operasional:</span><strong class="tabular-nums text-slate-900">${runwayMonths} Bulan</strong></div>
+        <div class="flex justify-between"><span>Ketahanan Kas Operasional:</span><strong class="tabular-nums text-on-surface">${runwayMonths} Bulan</strong></div>
         <div class="flex justify-between"><span>Saldo Zakat Siap Salur (8 Ashnaf):</span><strong class="tabular-nums text-amber-800">Rp ${zakatNow.toLocaleString('id-ID')}</strong></div>
         <div class="flex justify-between"><span>Proyeksi Infaq Dakwah (6 Bulan):</span><strong class="tabular-nums text-emerald-800">Rp ${infaq6M.toLocaleString('id-ID')}</strong></div>
-        <div class="flex justify-between"><span>Saldo Wakaf Produktif (Aset Abadi):</span><strong class="tabular-nums text-blue-800">Rp ${wakafNow.toLocaleString('id-ID')}</strong></div>
+        <div class="flex justify-between"><span>Saldo Wakaf Produktif (Aset Abadi):</span><strong class="tabular-nums text-primary">Rp ${wakafNow.toLocaleString('id-ID')}</strong></div>
       `;
     }
   }
@@ -1020,7 +1177,7 @@ window.AppWorkspaces.kas = (() => {
     const box = document.getElementById('closing-psak-summary');
     if (box) {
       box.innerHTML = `
-        <div class="p-3 rounded bg-slate-50 border border-slate-200 space-y-1.5">
+        <div class="p-3 rounded bg-surface-container-low border border-surface-container space-y-1.5">
           <div class="flex justify-between"><span>Wilayah Pembukuan:</span><strong>${escapeHtml(tenantId)}</strong></div>
           <div class="flex justify-between"><span>Total Transaksi Tercatat:</span><strong class="tabular-nums">${scopedTrx.length} Voucher</strong></div>
           <div class="flex justify-between"><span>Total Saldo 4 Kantong Syar'i:</span><strong class="tabular-nums text-emerald-900">Rp ${totalSaldo.toLocaleString('id-ID')}</strong></div>
@@ -1097,6 +1254,9 @@ window.AppWorkspaces.kas = (() => {
     const isMasuk = String(trx.tipe || '').toUpperCase() === 'MASUK';
     const verifikator = trx.verifiedBendaharaBy || bendahara.name;
     const pengesah = trx.approvedKetuaBy || ketua.name;
+    const wilayahLabel = (typeof CONFIG !== 'undefined' && CONFIG.TENANTS && CONFIG.TENANTS[trx.tenantId]?.name) || (trx.tenantId === 'DPW_JABO' ? 'DPW Jabodetabek' : 'Dewan Pimpinan Pusat (Nasional)');
+
+    setTxt('kwitansi-main-wilayah', wilayahLabel);
 
     setTxt('kwitansi-arsip-no', trx.noKwitansi || trx.noVoucher || '-');
     setTxt('kwitansi-arsip-tgl', tglFormatted);

@@ -243,7 +243,7 @@ const KeanggotaanModule = (() => {
       kode_etik_versi: rec.kodeEtikVersi || 'Kode Etik APII v2026 (5 Butir)',
       kta_drive_url: driveUrl,
       kta_file_id: rec.ktaFileId || extractDriveFileId(driveUrl),
-      qr_verify_url: rec.qrVerifyUrl || `https://apologetislamindonesia.or.id/public/#/verifikasi?token=${encodeURIComponent(nia || rec.id)}`,
+      qr_verify_url: rec.qrVerifyUrl || `#/verifikasi?token=${encodeURIComponent(nia || rec.id)}`,
       is_active: rec.isActive !== false
     };
   }
@@ -443,6 +443,57 @@ const KeanggotaanModule = (() => {
     return { ok: true };
   }
 
+  function isMemberOwnedByUser(rec, user) {
+    if (!rec || !user) return false;
+    const uEmail = String(user.email || '').trim().toLowerCase();
+    const rEmail = String(rec.email || '').trim().toLowerCase();
+    if (uEmail && rEmail && uEmail === rEmail) return true;
+    const uPhone = String(user.phone || '').replace(/\D/g, '');
+    const rPhone = String(rec.telepon || rec.noWa || '').replace(/\D/g, '');
+    if (uPhone && rPhone && uPhone === rPhone) return true;
+    const uName = String(user.fullName || '').trim().toLowerCase();
+    const rName = String(rec.namaLengkap || rec.nama || '').trim().toLowerCase();
+    if (uName && rName && uName === rName) return true;
+    return false;
+  }
+
+  function getPublicKtaGate() {
+    let status = 'BUKA';
+    let message = '';
+    if (typeof State !== 'undefined') {
+      if (typeof State.getPublicControls === 'function') {
+        const ctrl = State.getPublicControls() || {};
+        status = ctrl.ktaStatus || ctrl.kta_status || ctrl.PUBLIC_KTA_STATUS || status;
+        message = ctrl.ktaMessage || ctrl.kta_message || ctrl.PUBLIC_KTA_MESSAGE || message;
+      } else if (typeof State.getDb === 'function') {
+        const db = State.getDb() || {};
+        const s = db.settings || {};
+        const ctrl = s.publicControls || {};
+        status = ctrl.ktaStatus || ctrl.kta_status || ctrl.PUBLIC_KTA_STATUS || s.PUBLIC_KTA_STATUS || status;
+        message = ctrl.ktaMessage || ctrl.kta_message || ctrl.PUBLIC_KTA_MESSAGE || s.PUBLIC_KTA_MESSAGE || message;
+      }
+    }
+    const normStatus = String(status || 'BUKA').trim().toUpperCase();
+    const cleanMsg = String(message || '').trim();
+    if (normStatus === 'PENDING') {
+      return {
+        ok: false,
+        code: 'REGISTRATION_PENDING',
+        status: 'PENDING',
+        error: cleanMsg || 'Pendaftaran KTA sedang ditunda sementara.'
+      };
+    }
+    if (normStatus === 'TUTUP') {
+      return {
+        ok: false,
+        code: 'REGISTRATION_CLOSED',
+        status: 'TUTUP',
+        error: cleanMsg || 'Pendaftaran KTA saat ini ditutup.'
+      };
+    }
+    return { ok: true, status: 'BUKA' };
+  }
+
   function registerModuleAndDemoHandlers() {
     if (typeof Repo !== 'undefined' && typeof Repo.registerModule === 'function') {
       Repo.registerModule('keanggotaan', {
@@ -481,15 +532,97 @@ const KeanggotaanModule = (() => {
     }
 
     if (typeof DemoBackend !== 'undefined' && typeof DemoBackend.register === 'function') {
+      DemoBackend.register('registerMember', (payload = {}, _session, ctx) => {
+        const gate = getPublicKtaGate();
+        if (!gate.ok) return gate;
+        if (payload.pdp_consent_accepted !== true) {
+          return {
+            ok: false,
+            code: 'VALIDATION',
+            error: 'Persetujuan Pelindungan Data Pribadi (UU PDP No. 27/2022) wajib dicentang sebelum mendaftar.'
+          };
+        }
+        const nama = String(payload.nama || payload.namaLengkap || '').trim();
+        const nik = String(payload.nik || '').replace(/\s+/g, '').trim();
+        const noWa = String(payload.no_wa || payload.telepon || '').replace(/\D/g, '');
+        if (!nama || nik.length < 16 || !noWa) {
+          return { ok: false, code: 'VALIDATION', error: 'Nama lengkap, NIK 16 digit, dan nomor WhatsApp wajib diisi.' };
+        }
+        const db = (ctx && typeof ctx.getDb === 'function' ? ctx.getDb() : (typeof State !== 'undefined' && State.getDb ? State.getDb() : null)) || {};
+        if (!Array.isArray(db.anggota)) db.anggota = [];
+        const masked = maskNikSafe(nik);
+        const dup = db.anggota.some(a => a.nikRaw === nik || a.nik === masked);
+        if (dup) {
+          return { ok: false, code: 'VALIDATION', error: 'NIK sudah terdaftar sebelumnya.' };
+        }
+        const wilayahId = String(payload.wilayah_id || 'DPP_PUSAT').trim() || 'DPP_PUSAT';
+        const nowStr = (typeof State !== 'undefined' && typeof State.formatWaktu === 'function') ? State.formatWaktu(new Date()) : '';
+        const newId = 'MBR-' + String(db.anggota.length + 1).padStart(3, '0') + '-' + Math.random().toString(36).substring(2, 5).toUpperCase();
+        const rec = {
+          id: newId,
+          tenantId: wilayahId,
+          nia: 'MENUNGGU_PENGESAHAN',
+          namaLengkap: nama,
+          nik: masked,
+          nikRaw: nik,
+          kota: payload.alamat || payload.kota || 'Indonesia',
+          wilayah: wilayahId,
+          divisiMinat: payload.divisi_minat || 'dakwah',
+          tingkatLisensi: 1,
+          keahlian: payload.keahlian || 'Kader Dakwah APII',
+          status: 'MENUNGGU_VERIFIKASI',
+          telepon: noWa,
+          email: payload.email || '',
+          fotoUrl: getMonogramAvatar(nama, 'anggota_divisi'),
+          ktpWatermarkUrl: payload.ktp_watermark_url || '#',
+          pdpConsentAccepted: true,
+          pdpConsentVersion: 'v1.0',
+          pdpConsentAt: nowStr,
+          kodeEtikVersi: 'APII-ETIK-2026-V1'
+        };
+        db.anggota.unshift(rec);
+        if (ctx && typeof ctx.saveDb === 'function') ctx.saveDb();
+        else if (typeof State !== 'undefined' && typeof State.saveDatabase === 'function') State.saveDatabase();
+        if (typeof State !== 'undefined' && typeof State.logAudit === 'function') {
+          State.logAudit('REGISTER_MEMBER_PDP_CONSENT', 'Pendaftar', newId, { wilayah_id: wilayahId, pdp_consent_version: 'v1.0' });
+        }
+        return {
+          ok: true,
+          data: {
+            pendaftar: {
+              id: rec.id,
+              wilayah_id: rec.tenantId,
+              nik_masked: rec.nik,
+              nama: rec.namaLengkap,
+              no_wa: rec.telepon,
+              email: rec.email,
+              divisi_minat: rec.divisiMinat,
+              status: rec.status,
+              pdp_consent_version: 'v1.0',
+              pdp_consent_at: nowStr
+            },
+            message: 'Pendaftaran kader berhasil dikirim.'
+          }
+        };
+      });
+
       DemoBackend.register('getPendaftarList', (payload = {}, session, ctx) => {
         const authCheck = validateDemoSessionAndRole(session, null);
         if (!authCheck.ok) return authCheck;
         const db = ctx.getDb() || { anggota: [] };
         const targetWilayah = getDemoAuthorizedWilayah(session, payload.wilayah_id);
-        const list = (db.anggota || [])
-          .filter(a => targetWilayah === 'ALL' || !a.tenantId || a.tenantId === targetWilayah)
-          .map(toServerPendaftar);
-        return { ok: true, data: { list } };
+        const all = Array.isArray(db.anggota) ? db.anggota : [];
+        const matched = all.filter(a => targetWilayah === 'ALL' || !a.tenantId || a.tenantId === targetWilayah);
+        if (session && session.user && session.user.role === 'anggota_divisi') {
+          const seen = new Set(matched.map(m => m.id));
+          all.forEach((candidate) => {
+            if (candidate && !seen.has(candidate.id) && isMemberOwnedByUser(candidate, session.user)) {
+              matched.push(candidate);
+              seen.add(candidate.id);
+            }
+          });
+        }
+        return { ok: true, data: { list: matched.map(toServerPendaftar) } };
       });
 
       DemoBackend.register('getKtaList', (payload = {}, session, ctx) => {
@@ -582,7 +715,10 @@ const KeanggotaanModule = (() => {
           if (typeof State !== 'undefined' && typeof State.generateNextNia === 'function') {
             anggota.nia = State.generateNextNia(anggota.tenantId || 'DPP_PUSAT');
           } else {
-            const prefix = (anggota.tenantId === 'DPP_PUSAT') ? 'PUSAT' : (anggota.tenantId || 'DPW').replace('DPW_', '');
+            const rawTenant = String(anggota.tenantId || 'DPP_PUSAT').toUpperCase();
+            const prefix = rawTenant === 'DPP_PUSAT'
+              ? 'PUSAT'
+              : (rawTenant.replace(/^DPW[_-]/i, '').replace(/^DPP[_-]/i, '').replace(/[^A-Z0-9]/g, '') || 'PUSAT');
             anggota.nia = `APII-${prefix}-${new Date().getFullYear()}-${String((db.anggota || []).length + 101).padStart(5, '0')}`;
           }
         }
@@ -661,12 +797,16 @@ const KeanggotaanModule = (() => {
             (memberMatch && (memberMatch.ktpFileId === fileId || extractDriveFileId(memberMatch.ktpWatermarkUrl) === fileId || memberMatch.ktpWatermarkUrl === ref)) ||
             fileId.toLowerCase().includes('ktp');
 
-          if (isKtpOrKta && !['superadmin', 'ketua', 'sekretaris'].includes(session.user.role)) {
-            return {
-              ok: false,
-              code: 'FORBIDDEN_ROLE',
-              error: 'Akses Ditolak: Berkas KTP/KTA hanya dapat diakses oleh Sekretaris, Ketua, atau Superadmin wilayah terkait.'
-            };
+          if (isKtpOrKta) {
+            const isBphSameTenant = ['ketua', 'sekretaris', 'bendahara'].includes(session.user.role) && (!fileWilayah || fileWilayah === session.user.tenantId);
+            const isOwner = isMemberOwnedByUser(memberMatch, session.user);
+            if (session.user.role !== 'superadmin' && !isBphSameTenant && !isOwner) {
+              return {
+                ok: false,
+                code: 'FORBIDDEN_ROLE',
+                error: 'Akses Ditolak (UU PDP): Berkas KTP/KTA hanya dapat diakses oleh Superadmin, BPH wilayah terkait, atau pemilik berkas.'
+              };
+            }
           }
 
           const dataUrl = (driveEntry && (driveEntry.data_url || driveEntry.dataUrl)) ||
@@ -717,7 +857,8 @@ const KeanggotaanModule = (() => {
     parseLicenseLevel,
     formatLicenseServerLabel,
     extractDriveFileId,
-    maskNikSafe
+    maskNikSafe,
+    getPublicKtaGate
   };
 })();
 

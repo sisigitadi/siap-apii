@@ -1,15 +1,20 @@
 {
   "name": "siap-apii-enterprise",
-  "version": "3.2.0",
+  "version": "3.6.0",
   "private": true,
   "type": "module",
-  "description": "SIAP APII Enterprise - Sistem Informasi & Administrasi Terpadu Yayasan Apologet Islam Indonesia",
+  "description": "SIAP APII - Sistem Informasi Administrasi Pengurus Apologet Islam Indonesia",
   "scripts": {
     "dev": "node scripts/dev-server.mjs",
     "build:gas": "node scripts/build-apps-script.mjs",
+    "build:css": "node scripts/build-css.mjs",
     "build:docs": "node scripts/generate-html.mjs",
-    "build": "npm run build:gas && npm run build:docs",
+    "build": "npm run build:gas && npm run build:css && npm run build:docs",
+    "package:cpanel": "node scripts/package-cpanel.mjs",
     "test": "node scripts/test-superadmin-suite.mjs && node scripts/test-fullstack-e2e.mjs"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.19"
   },
   "engines": {
     "node": ">=18.0.0"

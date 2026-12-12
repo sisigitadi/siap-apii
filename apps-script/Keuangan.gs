@@ -1,9 +1,9 @@
 /**
- * SIAP APII v3.2.0 Enterprise - Keuangan.gs
+ * SIAP APII v3.3.1 Enterprise - Keuangan.gs
  * Pembukuan Kas Syar'i 4 Kantong, Alur Dual-Approval, Batas Kas Tunai & Rekonsiliasi Bulanan
  *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
- * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
+ * Hak Cipta: Yayasan Apologet Islam Indonesia (APII)
  */
 
 function mapKeuanganRow_(row) {
@@ -22,7 +22,8 @@ function mapKeuanganRow_(row) {
     verified_bendahara_by: row[COL_KEUANGAN.VERIFIED_BENDAHARA_BY] || '',
     approved_ketua_by: row[COL_KEUANGAN.APPROVED_KETUA_BY] || '',
     no_kwitansi: row[COL_KEUANGAN.NO_KWITANSI] || '',
-    created_at: row[COL_KEUANGAN.CREATED_AT] || ''
+    created_at: row[COL_KEUANGAN.CREATED_AT] || '',
+    created_by: row[COL_KEUANGAN.CREATED_BY] || ''
   };
 }
 
@@ -69,6 +70,9 @@ function computeKasBalancesForRows_(rawRows) {
 function validateCashBufferRule_(metode, nominal) {
   var cleanMethod = String(metode || '').toUpperCase().trim();
   var limit = getCashBufferLimit_();
+  if (cleanMethod && ['TUNAI', 'CASH', 'TRANSFER', 'TRANSFER_BANK', 'QRIS', 'VA', 'GIRO'].indexOf(cleanMethod) === -1) {
+    return apiErr_('VALIDATION', 'Metode pembayaran "' + metode + '" tidak dikenali. Gunakan TUNAI atau TRANSFER_BANK.');
+  }
   if ((cleanMethod === 'TUNAI' || cleanMethod === 'CASH') && Number(nominal) > limit) {
     return apiErr_('VALIDATION', 'Aturan Cash Buffer: Transaksi tunai melebihi batas maksimal Rp ' + limit.toLocaleString('id-ID') + '. Transaksi di atas plafon wajib menggunakan TRANSFER_BANK resmi yayasan.');
   }
@@ -77,10 +81,12 @@ function validateCashBufferRule_(metode, nominal) {
 
 function handleGetKeuanganList_(session, payload) {
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
-  var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
+  var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
+  if (!wilGuard.ok) return wilGuard;
+  var targetWilayah = wilGuard.wilayah_id;
 
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
-  var rawList = dbFind('Sheet_Keuangan', filter, 500);
+  var rawList = dbFind('Sheet_Keuangan', filter);
   var computed = computeKasBalancesForRows_(rawList);
   var list = rawList.map(mapKeuanganRow_);
 
@@ -93,9 +99,11 @@ function handleGetKeuanganList_(session, payload) {
 
 function handleGetKasBalances_(session, payload) {
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
-  var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
+  var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
+  if (!wilGuard.ok) return wilGuard;
+  var targetWilayah = wilGuard.wilayah_id;
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
-  var rawList = dbFind('Sheet_Keuangan', filter, 1000);
+  var rawList = dbFind('Sheet_Keuangan', filter);
   var computed = computeKasBalancesForRows_(rawList);
 
   return apiOk_({
@@ -106,11 +114,11 @@ function handleGetKasBalances_(session, payload) {
   });
 }
 
-function recordInternalKasMasuk_(wilayahId, nominal, kantong, kategori, keterangan, actorUsername, actorUserId, tanggal, buktiUrl) {
+function recordInternalKasMasuk_(wilayahId, nominal, kantong, kategori, keterangan, actorUsername, actorUserId, tanggal, buktiUrl, statusOverride) {
   return withScriptLock_(function() {
     var now = new Date();
     var numNominal = Number(nominal) || 0;
-    if (numNominal <= 0) {
+    if (!isFinite(numNominal) || numNominal <= 0) {
       return apiErr_('VALIDATION', 'Nominal kas masuk harus lebih besar dari 0.');
     }
 
@@ -118,8 +126,9 @@ function recordInternalKasMasuk_(wilayahId, nominal, kantong, kategori, keterang
     var padSeq = ('000' + seqBkm).slice(-3);
     var ym = Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMM');
     var noVoucher = 'BKM-' + ym + '-' + padSeq;
-    var noKwitansi = 'KW-IN-' + ym + '-' + padSeq;
-    var id = 'KEU-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 1000);
+    var finalStatus = statusOverride === 'VERIFIKASI_BENDAHARA' ? 'VERIFIKASI_BENDAHARA' : 'APPROVED';
+    var noKwitansi = finalStatus === 'APPROVED' ? ('KW-IN-' + ym + '-' + padSeq) : '';
+    var id = 'KEU-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().substring(0, 6).toUpperCase();
 
     var rowArray = [
       id,
@@ -131,17 +140,18 @@ function recordInternalKasMasuk_(wilayahId, nominal, kantong, kategori, keterang
       numNominal,
       tanggal || Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
       keterangan || 'Penerimaan Infaq / Donasi Dakwah',
-      buktiUrl || '',
-      'APPROVED',
-      actorUsername || 'SYSTEM',
-      actorUsername || 'SYSTEM',
+      sanitizeSafeUrl_(buktiUrl || ''),
+      finalStatus,
+      finalStatus === 'APPROVED' ? (actorUsername || 'SYSTEM') : '',
+      finalStatus === 'APPROVED' ? (actorUsername || 'SYSTEM') : '',
       noKwitansi,
-      Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss')
+      Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss'),
+      actorUsername || 'SYSTEM'
     ];
 
     dbInsert('Sheet_Keuangan', rowArray);
     var savedRow = dbFindOne('Sheet_Keuangan', { id: id });
-    var balRows = dbFind('Sheet_Keuangan', { wilayah_id: wilayahId }, 1000);
+    var balRows = dbFind('Sheet_Keuangan', { wilayah_id: wilayahId });
     var computed = computeKasBalancesForRows_(balRows);
 
     logAudit(actorUserId || 'SYSTEM', wilayahId, 'KAS_MASUK', 'Keuangan', id, { no_voucher: noVoucher, nominal: numNominal, kantong: kantong || 'INFAQ_DAKWAH' });
@@ -158,16 +168,21 @@ function handleSaveKasMasuk_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'bendahara', 'ketua']);
   if (!roleGuard.ok) return roleGuard;
 
-  var wilayahId = resolveAuthorizedWilayah_(session, payload && payload.wilayah_id);
+  var wilGuard = assertAuthorizedWriteWilayah_(session, payload && payload.wilayah_id);
+  if (!wilGuard.ok) return wilGuard;
+  var wilayahId = wilGuard.wilayah_id;
   var numNominal = Number(payload && payload.nominal) || 0;
+  if (!isFinite(numNominal) || numNominal <= 0) {
+    return apiErr_('VALIDATION', 'Nominal kas masuk harus lebih besar dari 0.');
+  }
   var bufferGuard = validateCashBufferRule_(payload && payload.metode, numNominal);
   if (!bufferGuard.ok) return bufferGuard;
 
-  var buktiUrl = (payload && (payload.bukti_url || payload.bukti_file_id || payload.file_id)) || '';
+  var buktiUrl = sanitizeSafeUrl_(payload && (payload.bukti_url || payload.bukti_file_id || payload.file_id));
   if (payload && payload.bukti_base64) {
     var valUpload = validateAndDecodeUpload_(payload.bukti_base64, payload.mime_type, payload.file_name || 'bukti-kas.webp', { category: '03_BUKTI_KAS' });
     if (!valUpload.ok) return valUpload;
-    var savedFile = saveBase64FileToVault(wilayahId, '03_BUKTI_KAS', payload.file_name || ('bkm-' + new Date().getTime() + '.webp'), payload.bukti_base64, valUpload.mimeType, true);
+    var savedFile = saveBase64FileToVault(wilayahId, '03_BUKTI_KAS', payload.file_name || ('bkm-' + new Date().getTime() + '.webp'), payload.bukti_base64, valUpload.mimeType, true, session.username);
     if (!savedFile.ok) return savedFile;
     buktiUrl = savedFile.url;
   }
@@ -189,10 +204,12 @@ function handleAjukanKasKeluar_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'bendahara', 'ketua', 'sekretaris', 'ketua_divisi']);
   if (!roleGuard.ok) return roleGuard;
 
-  var wilayahId = resolveAuthorizedWilayah_(session, payload && payload.wilayah_id);
-  var now = new Date();
+  var wilGuard = assertAuthorizedWriteWilayah_(session, payload && payload.wilayah_id);
+  if (!wilGuard.ok) return wilGuard;
+  var wilayahId = wilGuard.wilayah_id;
+
   var nominal = Number(payload && payload.nominal) || 0;
-  if (nominal <= 0) {
+  if (!isFinite(nominal) || nominal <= 0) {
     return apiErr_('VALIDATION', 'Nominal pengeluaran kas harus lebih besar dari 0.');
   }
 
@@ -208,43 +225,124 @@ function handleAjukanKasKeluar_(session, payload) {
     return apiErr_('SHARIA_GUARD', shariaCheck.error);
   }
 
-  var buktiUrl = (payload && (payload.bukti_url || payload.bukti_file_id || payload.file_id)) || '';
+  var buktiUrl = sanitizeSafeUrl_(payload && (payload.bukti_url || payload.bukti_file_id || payload.file_id));
   if (payload && payload.bukti_base64) {
     var valUpload = validateAndDecodeUpload_(payload.bukti_base64, payload.mime_type, payload.file_name || 'nota-bkk.webp', { category: '03_BUKTI_KAS' });
     if (!valUpload.ok) return valUpload;
-    var savedFile = saveBase64FileToVault(wilayahId, '03_BUKTI_KAS', payload.file_name || ('bkk-' + new Date().getTime() + '.webp'), payload.bukti_base64, valUpload.mimeType, true);
+    var savedFile = saveBase64FileToVault(wilayahId, '03_BUKTI_KAS', payload.file_name || ('bkk-' + new Date().getTime() + '.webp'), payload.bukti_base64, valUpload.mimeType, true, session.username);
     if (!savedFile.ok) return savedFile;
     buktiUrl = savedFile.url;
   }
 
-  var id = 'KEU-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 1000);
-  var draftVoucher = 'DRAFT-BKK-' + Math.floor(1000 + Math.random() * 9000);
+  return withScriptLock_(function() {
+    var now = new Date();
+    var id = 'KEU-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().substring(0, 6).toUpperCase();
+    var draftVoucher = 'DRAFT-BKK-' + Utilities.getUuid().substring(0, 6).toUpperCase();
 
-  dbInsert('Sheet_Keuangan', [
-    id,
-    wilayahId,
-    draftVoucher,
-    'KELUAR',
-    kantong,
-    kategori,
-    nominal,
-    (payload && payload.tanggal) || Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
-    keterangan,
-    buktiUrl,
-    'VERIFIKASI_BENDAHARA',
-    '',
-    '',
-    '',
-    Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss')
-  ]);
+    dbInsert('Sheet_Keuangan', [
+      id,
+      wilayahId,
+      draftVoucher,
+      'KELUAR',
+      kantong,
+      kategori,
+      nominal,
+      (payload && payload.tanggal) || Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
+      keterangan,
+      buktiUrl,
+      'VERIFIKASI_BENDAHARA',
+      '',
+      '',
+      '',
+      Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss'),
+      session.username
+    ]);
 
-  var savedRow = dbFindOne('Sheet_Keuangan', { id: id });
-  logAudit(session.userId, wilayahId, 'AJUKAN_KAS_KELUAR', 'Keuangan', id, { nominal: nominal, kantong: kantong });
+    var savedRow = dbFindOne('Sheet_Keuangan', { id: id });
+    logAudit(session.userId, wilayahId, 'AJUKAN_KAS_KELUAR', 'Keuangan', id, { nominal: nominal, kantong: kantong });
 
-  return apiOk_({
-    transaction: mapKeuanganRow_(savedRow),
-    message: 'Permohonan kas keluar berhasil diajukan untuk verifikasi nota oleh Bendahara.'
-  });
+    return apiOk_({
+      transaction: mapKeuanganRow_(savedRow),
+      message: 'Permohonan kas keluar berhasil diajukan untuk verifikasi nota oleh Bendahara.'
+    });
+  }, 10000);
+}
+
+function handleSubmitPublicDonationIntent_(payload) {
+  if (!payload) {
+    return apiErr_('VALIDATION', 'Data konfirmasi donasi wajib diisi.');
+  }
+  var nominal = Number(payload.nominal) || 0;
+  if (nominal <= 0) {
+    return apiErr_('VALIDATION', 'Nominal donasi harus lebih besar dari 0.');
+  }
+  var donorName = String(payload.donor_name || payload.nama_donatur || payload.nama || '').trim();
+  if (!donorName) {
+    return apiErr_('VALIDATION', 'Nama donatur wajib diisi.');
+  }
+
+  var wilayahId = String(payload.wilayah_id || 'DPP_PUSAT').trim();
+  var wilRow = dbFindOne('Sheet_Wilayah', { id: wilayahId });
+  if (!wilRow || !isTrueFlag_(wilRow[COL_WILAYAH.IS_ACTIVE])) {
+    return apiErr_('VALIDATION', 'Wilayah tujuan donasi "' + wilayahId + '" tidak terdaftar atau nonaktif.');
+  }
+
+  var validWallets = ['ZAKAT', 'INFAQ_DAKWAH', 'WAKAF', 'AMIL_OPERASIONAL'];
+  var kantong = String(payload.kantong_syariah || 'INFAQ_DAKWAH').trim().toUpperCase();
+  if (validWallets.indexOf(kantong) === -1) {
+    return apiErr_('VALIDATION', 'Pos kantong syariah "' + kantong + '" tidak valid.');
+  }
+
+  var causeId = String(payload.cause_id || '').trim().replace(/[^A-Za-z0-9_-]/g, '');
+  var catatan = String(payload.catatan || '').trim().replace(/\[(?:CAUSE:)?[A-Za-z0-9_-]+\]/gi, '');
+
+  return withScriptLock_(function() {
+    var now = new Date();
+    var uid = Utilities.getUuid().substring(0, 6).toUpperCase();
+    var id = 'KEU-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + uid;
+    var noVoucher = 'PUB-DON-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMdd') + '-' + uid;
+    if (causeId) {
+      var causePre = dbFindOne('Sheet_Causes', { id: causeId });
+      if (!causePre || String(causePre[COL_CAUSES.WILAYAH_ID] || '') !== wilayahId || String(causePre[COL_CAUSES.STATUS] || 'AKTIF').toUpperCase() !== 'AKTIF') {
+        causeId = '';
+      }
+    }
+    var kategori = causeId ? ('Donasi Publik Program [' + causeId + ']') : 'Donasi Publik Portal';
+    var keterangan = 'Donasi Publik a.n. ' + donorName + (causeId ? (' [CAUSE:' + causeId + ']') : '') + (catatan ? (' - ' + catatan) : '');
+
+    dbInsert('Sheet_Keuangan', [
+      id,
+      wilayahId,
+      noVoucher,
+      'MASUK',
+      kantong,
+      kategori,
+      nominal,
+      Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
+      keterangan,
+      '',
+      'VERIFIKASI_BENDAHARA',
+      '',
+      '',
+      '',
+      Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss'),
+      'PUBLIK'
+    ]);
+
+    var savedRow = dbFindOne('Sheet_Keuangan', { id: id });
+    logAudit('PUBLIC_DONOR', wilayahId, 'SUBMIT_PUBLIC_DONATION_INTENT', 'Keuangan', id, {
+      no_voucher: noVoucher,
+      nominal: nominal,
+      kantong: kantong,
+      cause_id: causeId
+    });
+
+    return apiOk_({
+      transaction: mapKeuanganRow_(savedRow),
+      no_voucher: savedRow[COL_KEUANGAN.NO_VOUCHER],
+      message: 'Konfirmasi donasi Anda telah masuk ke antrean verifikasi Bendahara wilayah.'
+    });
+  }, 10000);
 }
 
 function handleVerifyKasBendahara_(session, payload) {
@@ -254,33 +352,92 @@ function handleVerifyKasBendahara_(session, payload) {
   var keuId = payload && (payload.keuangan_id || payload.id);
   if (!keuId) return apiErr_('VALIDATION', 'ID transaksi kas wajib diisi.');
 
-  var row = dbFindOne('Sheet_Keuangan', { id: keuId });
-  if (!row) return apiErr_('NOT_FOUND', 'Voucher kas tidak ditemukan.');
+  return withScriptLock_(function() {
+    var row = dbFindOne('Sheet_Keuangan', { id: keuId });
+    if (!row) return apiErr_('NOT_FOUND', 'Voucher kas tidak ditemukan.');
 
-  var tenantGuard = assertRecordTenantAccess_(session, row[COL_KEUANGAN.WILAYAH_ID]);
-  if (!tenantGuard.ok) return tenantGuard;
+    var wilayahId = row[COL_KEUANGAN.WILAYAH_ID];
+    var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
+    if (!tenantGuard.ok) return tenantGuard;
 
-  var currentStatus = row[COL_KEUANGAN.STATUS_APPROVAL];
-  if (currentStatus !== 'VERIFIKASI_BENDAHARA' && currentStatus !== 'VERIFIED_BENDAHARA') {
-    return apiErr_('VALIDATION', 'Status voucher saat ini (' + currentStatus + ') tidak berada pada antrean verifikasi Bendahara.');
-  }
+    var currentStatus = row[COL_KEUANGAN.STATUS_APPROVAL];
+    if (currentStatus !== 'VERIFIKASI_BENDAHARA') {
+      return apiErr_('VALIDATION', 'Status voucher saat ini (' + currentStatus + ') tidak berada pada antrean verifikasi Bendahara.');
+    }
 
-  var isVerified = payload.is_verified !== false;
-  var catatan = payload.catatan || '';
-  var status = isVerified ? 'VERIFIKASI_KETUM' : 'REJECTED';
+    var submitter = String(row[COL_KEUANGAN.CREATED_BY] || '').trim();
+    if (session.role !== 'superadmin' && submitter && submitter === session.username) {
+      return apiErr_('FORBIDDEN_ROLE', 'Pemisahan Tugas (SoD): Pengaju transaksi kas tidak dapat memverifikasi pengajuannya sendiri.');
+    }
 
-  var updateMap = {};
-  updateMap[COL_KEUANGAN.STATUS_APPROVAL] = status;
-  updateMap[COL_KEUANGAN.VERIFIED_BENDAHARA_BY] = session.username;
-  dbUpdate('Sheet_Keuangan', COL_KEUANGAN.ID, keuId, updateMap);
+    var isVerified = payload.is_verified !== false;
+    var catatan = payload.catatan || '';
+    var isPublicInbound = (row[COL_KEUANGAN.TIPE] === 'MASUK' && submitter.toUpperCase() === 'PUBLIK');
 
-  var updatedRow = dbFindOne('Sheet_Keuangan', { id: keuId });
-  logAudit(session.userId, row[COL_KEUANGAN.WILAYAH_ID], 'VERIFY_KAS_BENDAHARA', 'Keuangan', keuId, { status: status, catatan: catatan });
+    if (isVerified && isPublicInbound) {
+      var now = new Date();
+      var seqBkm = getNextSequence(wilayahId, 'KAS_BKM');
+      var padSeq = ('000' + seqBkm).slice(-3);
+      var ym = Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMM');
+      var noKwitansi = 'KW/BKM/' + ym + '/' + padSeq;
+      var existingVoucher = String(row[COL_KEUANGAN.NO_VOUCHER] || '').trim();
+      var finalVoucher = existingVoucher || ('BKM-' + ym + '-' + padSeq);
 
-  return apiOk_({
-    transaction: mapKeuanganRow_(updatedRow),
-    message: isVerified ? 'Voucher lolos verifikasi Bendahara, diteruskan ke Ketua.' : 'Pengajuan kas keluar ditolak Bendahara.'
-  });
+      var pubUpdate = {};
+      pubUpdate[COL_KEUANGAN.NO_VOUCHER] = finalVoucher;
+      pubUpdate[COL_KEUANGAN.STATUS_APPROVAL] = 'APPROVED';
+      pubUpdate[COL_KEUANGAN.VERIFIED_BENDAHARA_BY] = session.username;
+      pubUpdate[COL_KEUANGAN.APPROVED_KETUA_BY] = 'Otomatis BKM Terverifikasi';
+      pubUpdate[COL_KEUANGAN.NO_KWITANSI] = noKwitansi;
+      dbUpdate('Sheet_Keuangan', COL_KEUANGAN.ID, keuId, pubUpdate);
+
+      var textSrc = String(row[COL_KEUANGAN.KATEGORI] || '') + ' ' + String(row[COL_KEUANGAN.KETERANGAN] || '');
+      var causeMatch = textSrc.match(/\[(?:CAUSE:)?([A-Za-z0-9_-]+)\]/i);
+      var targetCauseId = (payload && payload.cause_id) || (causeMatch ? causeMatch[1] : '');
+      if (targetCauseId) {
+        var causeRow = dbFindOne('Sheet_Causes', { id: targetCauseId });
+        if (causeRow &&
+            String(causeRow[COL_CAUSES.WILAYAH_ID] || '') === String(wilayahId) &&
+            String(causeRow[COL_CAUSES.STATUS] || 'AKTIF').toUpperCase() === 'AKTIF') {
+          var nextCollected = (Number(causeRow[COL_CAUSES.TERKUMPUL_NOMINAL]) || 0) + (Number(row[COL_KEUANGAN.NOMINAL]) || 0);
+          dbUpdate('Sheet_Causes', COL_CAUSES.ID, targetCauseId, {
+            terkumpul_nominal: nextCollected
+          });
+        }
+      }
+
+      var verifiedPubRow = dbFindOne('Sheet_Keuangan', { id: keuId });
+      var pubBalRows = dbFind('Sheet_Keuangan', { wilayah_id: wilayahId });
+      var pubComputed = computeKasBalancesForRows_(pubBalRows);
+
+      logAudit(session.userId, wilayahId, 'VERIFY_PUBLIC_DONATION_BKM', 'Keuangan', keuId, {
+        no_voucher: finalVoucher,
+        no_kwitansi: noKwitansi,
+        nominal: Number(row[COL_KEUANGAN.NOMINAL]) || 0,
+        catatan: catatan
+      });
+
+      return apiOk_({
+        transaction: mapKeuanganRow_(verifiedPubRow),
+        balances: pubComputed.total,
+        message: 'Mutasi donasi publik terverifikasi. Kwitansi resmi ' + noKwitansi + ' telah diterbitkan dan saldo kas diperbarui.'
+      });
+    }
+
+    var status = isVerified ? 'VERIFIKASI_KETUM' : 'REJECTED';
+    var updateMap = {};
+    updateMap[COL_KEUANGAN.STATUS_APPROVAL] = status;
+    updateMap[COL_KEUANGAN.VERIFIED_BENDAHARA_BY] = session.username;
+    dbUpdate('Sheet_Keuangan', COL_KEUANGAN.ID, keuId, updateMap);
+
+    var updatedRow = dbFindOne('Sheet_Keuangan', { id: keuId });
+    logAudit(session.userId, wilayahId, 'VERIFY_KAS_BENDAHARA', 'Keuangan', keuId, { status: status, catatan: catatan });
+
+    return apiOk_({
+      transaction: mapKeuanganRow_(updatedRow),
+      message: isVerified ? 'Voucher lolos verifikasi Bendahara, diteruskan ke Ketua.' : 'Pengajuan kas keluar ditolak Bendahara.'
+    });
+  }, 10000);
 }
 
 function handleApproveKasKetua_(session, payload) {
@@ -298,8 +455,18 @@ function handleApproveKasKetua_(session, payload) {
     var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
     if (!tenantGuard.ok) return tenantGuard;
 
-    if (row[COL_KEUANGAN.STATUS_APPROVAL] === 'APPROVED') {
+    var currentStatus = row[COL_KEUANGAN.STATUS_APPROVAL];
+    if (currentStatus === 'APPROVED') {
       return apiErr_('VALIDATION', 'Voucher kas ini sudah berstatus APPROVED sebelumnya.');
+    }
+    if (currentStatus !== 'VERIFIKASI_KETUM' && currentStatus !== 'VERIFIED_BENDAHARA') {
+      return apiErr_('VALIDATION', 'Pengesahan Ketua wajib melewati verifikasi Bendahara terlebih dahulu (Status saat ini: ' + currentStatus + ').');
+    }
+
+    var submitter = String(row[COL_KEUANGAN.CREATED_BY] || '').trim();
+    var verifier = String(row[COL_KEUANGAN.VERIFIED_BENDAHARA_BY] || '').trim();
+    if (session.role !== 'superadmin' && ((submitter && submitter === session.username) || (verifier && verifier === session.username))) {
+      return apiErr_('FORBIDDEN_ROLE', 'Pemisahan Tugas (SoD): Pengaju atau verifikator Bendahara tidak dapat mengesahkan pencairan kas yang sama.');
     }
 
     var isApproved = payload.is_approved !== false;
@@ -327,6 +494,22 @@ function handleApproveKasKetua_(session, payload) {
       return apiErr_('SHARIA_GUARD', shariaCheck.error);
     }
 
+    var keluarNominal = Number(row[COL_KEUANGAN.NOMINAL]) || 0;
+    var keluarKantong = String(row[COL_KEUANGAN.KANTONG_SYARIAH] || 'INFAQ_DAKWAH').toUpperCase();
+    var preBalRows = dbFind('Sheet_Keuangan', { wilayah_id: wilayahId });
+    var preComputed = computeKasBalancesForRows_(preBalRows);
+    var balKeyMap = {
+      ZAKAT: 'zakat',
+      INFAQ_DAKWAH: 'infaq_dakwah',
+      WAKAF: 'wakaf',
+      AMIL_OPERASIONAL: 'amil_operasional'
+    };
+    var walletKey = balKeyMap[keluarKantong] || 'infaq_dakwah';
+    var currentWalletBal = (preComputed && preComputed.total && preComputed.total[walletKey]) || 0;
+    if (keluarNominal > currentWalletBal) {
+      return apiErr_('VALIDATION', 'Saldo kantong ' + keluarKantong + ' wilayah "' + wilayahId + '" tidak mencukupi untuk pencairan Rp ' + keluarNominal + ' (Saldo tersedia: Rp ' + currentWalletBal + ').');
+    }
+
     var seqBkk = getNextSequence(wilayahId, 'KAS_BKK');
     var padSeq = ('000' + seqBkk).slice(-3);
     var ym = Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMM');
@@ -341,7 +524,7 @@ function handleApproveKasKetua_(session, payload) {
     dbUpdate('Sheet_Keuangan', COL_KEUANGAN.ID, keuId, approveMap);
 
     var approvedRow = dbFindOne('Sheet_Keuangan', { id: keuId });
-    var balRows = dbFind('Sheet_Keuangan', { wilayah_id: wilayahId }, 1000);
+    var balRows = dbFind('Sheet_Keuangan', { wilayah_id: wilayahId });
     var computed = computeKasBalancesForRows_(balRows);
 
     logAudit(session.userId, wilayahId, 'APPROVE_KAS_KETUA', 'Keuangan', keuId, { no_voucher: noVoucherResmi, no_kwitansi: noKwitansi });
@@ -357,7 +540,9 @@ function handleGenerateMonthlyClosing_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'bendahara', 'ketua']);
   if (!roleGuard.ok) return roleGuard;
 
-  var wilayahId = resolveAuthorizedWilayah_(session, payload && payload.wilayah_id);
+  var wilGuard = assertAuthorizedWilayah_(session, payload && payload.wilayah_id);
+  if (!wilGuard.ok) return wilGuard;
+  var wilayahId = wilGuard.wilayah_id;
   var keuRes = handleGetKeuanganList_(session, { wilayah_id: wilayahId });
   var keuData = keuRes.ok ? keuRes.data : { saldo: {}, list: [] };
 

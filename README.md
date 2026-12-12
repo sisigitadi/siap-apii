@@ -1,50 +1,47 @@
-# SIAP APII Enterprise (v3.2.0)
-### Sistem Informasi & Administrasi Terpadu Yayasan Apologet Islam Indonesia
-**SK Kemenkumham RI No. AHU-0014970.AH.01.04.Tahun 2023**
+# SIAP APII Enterprise (v3.6.0)
+### Sistem Informasi Administrasi Pengurus Apologet Islam Indonesia
 
 ---
 
-## 🌟 Tentang SIAP APII Enterprise
+## Tentang SIAP APII Enterprise
 
-**SIAP APII Enterprise** adalah sistem tata kelola kelembagaan, persuratan dinas digital, transparansi keuangan syariah, dan pembinaan anggota berskala nasional yang dikembangkan khusus untuk **Yayasan Apologet Islam Indonesia (APII)**.
+**SIAP APII** (**Sistem Informasi Administrasi Pengurus Apologet Islam Indonesia**) adalah sistem tata kelola kelembagaan, persuratan dinas digital, transparansi keuangan syariah, dan pembinaan anggota berskala nasional untuk **Yayasan Apologet Islam Indonesia (APII)**.
 
-Sistem dirancang dengan arsitektur **Serverless Zero-Cloud-Cost** memanfaatkan ekosistem Google Workspace (Google Apps Script, Google Sheets 28 Tabel ACID, dan Google Drive Vault) yang dipadukan dengan **Dwi-Portal Responsive** (Portal Publik Adaptif dan Portal Pengurus Private SPA 10-Workspace).
+Sistem berjalan dengan arsitektur **Serverless Zero-Cloud-Cost** di atas Google Workspace (Google Apps Script, Google Sheets 28 Tabel ACID, dan Google Drive Vault) yang dipadukan dengan antarmuka **Dwi-Zona Responsive** (Layanan Publik Berkelanjutan dan Ruang Kerja Pengurus Private SPA 10-Workspace).
 
 ---
 
-## 🏛️ Legalitas & Standar Entitas
+## Identitas & Standar Entitas
 
 * **Nama Entitas:** Yayasan Apologet Islam Indonesia (APII)
-* **Nomor SK Kemenkumham RI:** `AHU-0014970.AH.01.04.Tahun 2023`
-* **Domain Dasar:**
-  * DPP Nasional: `apologetislamindonesia.or.id`
-  * DPW Wilayah: `{wilayah}.apologetislamindonesia.or.id` (contoh: `jabodetabek.apologetislamindonesia.or.id`)
+* **Struktur Tenant:** DPP Nasional (`DPP_PUSAT`) dan DPW Wilayah (`DPW_*`) yang terisolasi per wilayah
 * **Pengembang Resmi:** Sigit Adi Irianto (Freelance Software Engineer) | [WhatsApp](https://wa.me/6281358575678) | [sigitadi.id](https://sigitadi.id)
+* **Kontak Sekretariat:** `sekretariat@apologetislamindonesia.org`
 
 ---
 
-## 📐 Arsitektur Sistem
+## Arsitektur Sistem
 
 ```
 +-----------------------------------------------------------------------------------+
-|                            WILDCARD DNS CLOUDFLARE                                |
-|  *.apologetislamindonesia.or.id  /  apologetislamindonesia.or.id                 |
+|                    MULTI-TENANT EDGE ROUTING (DPP & DPW)                          |
 +-----------------------------------------------------------------------------------+
                                    |
          +-------------------------+-------------------------+
          |                                                   |
          v                                                   v
 +----------------------------------+   +--------------------------------------------+
-|     ZONA 1: PORTAL PUBLIK        |   |       ZONA 2: PORTAL PENGURUS SPA          |
+|     ZONA 1: LAYANAN PUBLIK       |   |     ZONA 2: RUANG KERJA PENGURUS SPA       |
 |         (Directory: /public)     |   |          (Directory: /portal)              |
 |                                  |   |                                            |
-|  - Subdomain Sniffer (DPP / DPW) |   |  - Topbar Multi-Tenant Switcher            |
-|  - Pendaftaran Anggota 100% Free |   |  - 10 Workspaces Operasional Pimpinan      |
-|  - KTP Watermarker UU PDP <200KB |   |  - Live Virtual A4 Composer & Stamp Blend  |
-|  - Transparansi Infaq & QRIS     |   |  - Pembukuan Kas Dual-Approval & 4 Dompet  |
-|  - Warta, Maklumat & Agenda      |   |  - Kwitansi Proporsional Dual-Slip 30%:70% |
-|  - Unified Public Verif Hub      |   |  - KTA Digital CR80 ISO/IEC 7810 Canvas    |
-|  - Konsultasi Kristologi Anonim  |   |  - Smart WhatsApp Handover Relay           |
+|  - Deteksi Wilayah Otomatis      |   |  - Topbar Multi-Tenant Switcher            |
+|  - Alur Gulir Vertikal Terpadu   |   |  - 10 Workspaces Operasional Pimpinan      |
+|  - Pendaftaran Anggota 100% Free |   |  - Live Virtual A4 Composer & Stamp Blend  |
+|  - KTP Watermarker UU PDP <200KB |   |  - Pembukuan Kas Dual-Approval & 4 Dompet  |
+|  - Transparansi Infaq & QRIS     |   |  - Kwitansi Proporsional Dual-Slip 30%:70% |
+|  - Warta, Maklumat & Agenda      |   |  - KTA Digital CR80 ISO/IEC 7810 Canvas    |
+|  - Pusat Verifikasi (Opsional)   |   |  - Smart WhatsApp Handover Relay           |
+|  - Konsultasi Kristologi Anonim  |   |  - Kontrol Tampilan Layanan Publik         |
 +----------------------------------+   +--------------------------------------------+
          |                                                   |
          +-------------------------+-------------------------+
@@ -66,7 +63,7 @@ Sistem dirancang dengan arsitektur **Serverless Zero-Cloud-Cost** memanfaatkan e
 
 ---
 
-## 📂 Struktur Direktori Proyek
+## Struktur Direktori Proyek
 
 ```
 Development Website DPP APII/
@@ -92,8 +89,10 @@ Development Website DPP APII/
 │   └── dist_Code.gs                    # Single-file Bundle siap salin ke Google Apps Script
 ├── docs/
 │   ├── API_CONTRACT.md                 # Kontrak resmi envelope & aksi GET/POST Portal <-> GAS
+│   ├── DEPLOY_GUIDE.md                 # Runbook deploy produksi (GAS, Vercel, cPanel & QRIS)
 │   └── FULLSTACK_V3.2.md               # Keputusan arsitektur fullstack server-authoritative
-├── portal/                             # ZONA 2: Portal Pengurus Private SPA
+├── portal/                             # ZONA 2: Ruang Kerja Pengurus Private SPA
+│   ├── env.js                          # Konfigurasi __APII_CONFIG__.API_URL spesifik lingkungan
 │   ├── config.js                       # Deteksi API_URL, RUNTIME_MODE (server/demo) & ApiClient
 │   ├── state.js                        # Cache in-memory (tanpa localStorage db pada mode server)
 │   ├── repo.js                         # Layer sinkronisasi Repo.call / loadWorkspace / gate sandi
@@ -101,36 +100,48 @@ Development Website DPP APII/
 │   ├── auth.js                         # Sesi token UUID, bootstrap, login & ganti sandi wajib
 │   ├── app.js                          # Shell inti SPA, navigasi & router 10 workspace
 │   ├── lib/a4.js                       # Builder dokumen virtual A4, KOP dinamis & stempel
+│   ├── lib/qr.js                       # Encoder QR ISO/IEC 18004 & EMVCo CRC-16 mandiri
 │   ├── modules/*.js                    # Adapter server & handler demo per workspace
-│   ├── workspaces/*.js                 # Antarmuka UI per workspace (10 modul)
+│   ├── workspaces/*.js                 # Antarmuka UI per workspace (10 modul + audit.js)
 │   ├── demo/{core,accounts}.js         # Mesin mock lokal & 21 akun Demo123 (khusus mode demo)
+│   ├── src.css                         # Sumber CSS Tailwind & komponen cetak Field Notes
+│   ├── styles.css                      # CSS terkompilasi produksi (via npm run build:css)
 │   ├── index.html                      # Single-File SPA Shell Lengkap
 │   ├── manifest.json                   # Web App Manifest PWA Pengurus
-│   └── sw.js                           # Service Worker Offline Caching
-├── public/                             # ZONA 1: Portal Publik Adaptif
+│   └── sw.js                           # Service Worker Offline Caching (v3.6.0)
+├── public/                             # ZONA 1: Layanan Publik Berkelanjutan
+│   ├── env.js                          # Konfigurasi __APII_CONFIG__.API_URL spesifik lingkungan
 │   ├── config.js                       # Pengaturan publik, RUNTIME_MODE & ApiClient
+│   ├── lib/qr.js                       # Encoder QR ISO/IEC 18004 & EMVCo QRIS CRC-16 mandiri
 │   ├── app.js                          # Subdomain Sniffer, Hash Router, KTP Watermarker
+│   ├── src.css                         # Sumber CSS Tailwind & utilitas Field Notes
+│   ├── styles.css                      # CSS terkompilasi produksi (via npm run build:css)
 │   ├── index.html                      # Landing Page Publik Adaptif & Verification Hub
 │   ├── manifest.json                   # Web App Manifest PWA Publik
-│   └── sw.js                           # Service Worker Offline Caching
+│   └── sw.js                           # Service Worker Offline Caching (v3.6.0)
 ├── scripts/
 │   ├── lib/gas-vm.mjs                  # Runtime VM Google Apps Script untuk dev & pengujian
 │   ├── dev-server.mjs                  # Server lokal + jembatan /api GAS VM (setup + fixtures)
 │   ├── build-apps-script.mjs           # Node.js Syntax Gate & Single-file Bundler
-│   ├── test-superadmin-suite.mjs       # Suite pengujian RBAC, VM, Antislop & Route Parity
-│   ├── test-fullstack-e2e.mjs          # Suite pengujian E2E Fullstack Portal <-> GAS VM
+│   ├── build-css.mjs                   # Kompiler Tailwind CSS statis untuk public/ & portal/
+│   ├── package-cpanel.mjs              # Pengemas dist/cpanel + .htaccess CSP & env.example.js
+│   ├── test-superadmin-suite.mjs       # Suite pengujian RBAC, VM, Antislop & Route Parity (23 uji)
+│   ├── test-fullstack-e2e.mjs          # Suite pengujian E2E Fullstack Portal <-> GAS VM (24 uji)
+│   ├── test-audit-verification.mjs     # Suite Chrome CDP 6-viewport & regresi UI (31 langkah)
 │   ├── generate-diagrams.mjs           # Image Exporter 7 Diagram Alur SIAP APII
 │   └── generate-html.mjs               # Kompiler Dokumen Panduan Eksekutif Base64
 ├── assets/diagrams/                    # 7 Diagram Arsitektur Format PNG & JPG
+├── DESIGN.md                           # Sistem Desain Field Notes v3.5.1 (Kertas, Kraft, Tinta)
 ├── prd.md                              # Blueprint Teknis Lengkap 28 Tabel & 10 Workspace
-├── revisi.md                           # Catatan Revisi Resmi v3.0.0 - v3.2.0
+├── revisi.md                           # Catatan Revisi Resmi v3.0.0 - v3.6.0
+├── vercel.json                         # Konfigurasi Edge Rewrite & Output Terisolasi dist/cpanel
 ├── PANDUAN_EKSEKUTIF_DAN_FITUR_SIAP_APII.md   # Dokumen Presentasi Klien
 └── README.md                           # Dokumentasi Panduan Utama (Berkas ini)
 ```
 
 ---
 
-## 🚀 Panduan Instalasi & Deployment
+## Panduan Instalasi & Deployment
 
 ### 1. Deploy Backend ke Google Apps Script (Manual)
 
@@ -148,38 +159,51 @@ Development Website DPP APII/
 5. Buka tab **Executions** di editor Apps Script dan catat kata sandi acak sementara milik `admin` dari log `Logger.log` (`Password Sementara: ...`).
 6. Klik **Deploy -> New deployment**:
    * Pilih tipe: **Web App**.
-   * Description: `SIAP APII v3.2.0 Production`.
+   * Description: `SIAP APII v3.6.0 Production`.
    * Execute as: **Me (akun Google Anda)**.
-   * Who has access: **Anyone** (wajib agar Portal Publik & Pengurus dapat mengakses endpoint Web App).
-7. Salin URL Web App yang dihasilkan (`https://script.google.com/macros/s/.../exec`), lalu konfigurasikan pada frontend:
-   * Tetapkan `CONFIG.API_URL` di `portal/config.js` dan `public/config.js`, **atau** simpan override di peramban pada `localStorage.setItem('siap_apii_api_url', 'https://script.google.com/macros/s/.../exec')`.
-8. Login ke Portal Pengurus menggunakan `admin` dan kata sandi sementara dari langkah 5. Sistem akan memunculkan modal wajib ganti kata sandi (`PASSWORD_CHANGE_REQUIRED`) sebelum membuka workspace. Akun pengurus lain dibuat oleh Superadmin melalui menu **Sistem -> Manajemen Pengurus (IAM)** yang menerbitkan kata sandi sementara satu kali pakai.
+   * Who has access: **Anyone** (wajib agar Layanan Publik dan Ruang Kerja Pengurus dapat mengakses endpoint Web App).
+7. Salin URL Web App yang dihasilkan (`https://script.google.com/macros/s/.../exec`), lalu konfigurasikan tanpa mengubah source code inti:
+   * Isi `window.__APII_CONFIG__ = { API_URL: 'https://script.google.com/macros/s/.../exec' };` di `public/env.js` dan `portal/env.js`, **atau** uji sementara lewat `localStorage.setItem('siap_apii_api_url', 'https://script.google.com/macros/s/.../exec')`.
+8. Masuk ke aplikasi pengurus menggunakan `admin` dan kata sandi sementara dari langkah 5. Sistem akan memunculkan modal wajib ganti kata sandi (`PASSWORD_CHANGE_REQUIRED`) sebelum membuka ruang kerja. Akun pengurus lain dibuat oleh Superadmin melalui menu **Sistem -> Manajemen Pengurus (IAM)** yang menerbitkan kata sandi sementara satu kali pakai.
+
+### 2. Deploy Frontend ke Vercel (Otomatis via GitHub)
+
+Berkas `vercel.json` dikonfigurasi untuk membangun bundel terisolasi (`buildCommand: "npm run package:cpanel"`, `outputDirectory: "dist/cpanel"`) sehingga direktori backend (`apps-script/`), skrip internal (`scripts/`), dan dokumentasi tidak pernah ikut terekspose ke CDN publik. Konfigurasi ini juga menyertakan header HSTS, Permissions-Policy, Content-Security-Policy, `Cache-Control: no-cache` pada `sw.js`/`env.js`, serta redirect `/verifikasi` -> `/#/verifikasi`.
+
+### 3. Deploy Frontend ke cPanel / Shared Hosting (Apache / LiteSpeed)
+
+1. Jalankan `npm run build && npm run package:cpanel` untuk menghasilkan `dist/cpanel/` (atau arsip `dist/siap-apii-v3.6.0-cpanel.zip`).
+2. Unggah isi `dist/cpanel/` (termasuk file tersembunyi `.htaccess`) ke direktori root domain (`public_html/`).
+3. Salin contoh konfigurasi dari `env.example.js` ke `public/env.js` serta `portal/env.js`, lalu isikan URL Web App GAS produksi pada `window.__APII_CONFIG__.API_URL`.
+4. Pastikan modul Apache `mod_headers` dan `mod_rewrite` aktif agar proteksi `env.example.js`, CSP (`script-src-attr 'unsafe-inline'`), dan redirect `/verifikasi` berjalan normal.
+
+> Lihat runbook lengkap pasca-deploy, konfigurasi EMVCo QRIS, dan smoke test produksi di [docs/DEPLOY_GUIDE.md](./docs/DEPLOY_GUIDE.md).
 
 ---
 
-### 2. Frontend & Mode Demo (`RUNTIME_MODE`)
+### 4. Mode Runtime & Pengembangan Lokal (`RUNTIME_MODE`)
 
-Frontend (`/public` dan `/portal`) berupa berkas statis murni tanpa bundler dan dapat di-host di Cloudflare Pages, Netlify, Vercel, atau GitHub Pages:
+Frontend (`/public` dan `/portal`) berupa berkas statis murni tanpa bundler dan dapat di-host di cPanel, Cloudflare Pages, Netlify, Vercel, atau GitHub Pages:
 
 * **Mode Server (Default Produksi & Localhost `/api`):**
-  * Seluruh host selain domain demo berjalan dalam `RUNTIME_MODE = 'server'`.
-  * Portal membaca dan menulis langsung ke Google Apps Script Web App (`CONFIG.API_URL` atau `/api` saat dijalankan via `npm run dev`).
-  * Tidak ada fallback diam-diam ke `localStorage`, dan pada Portal Pengurus snapshot database tidak pernah ditulis ke `localStorage` (kepatuhan UU PDP No. 27/2022). Bila API belum dikonfigurasi atau jaringan terputus, tampilan menampilkan status error beserta tombol **Coba Lagi**.
+  * Seluruh lingkungan produksi berjalan dalam `RUNTIME_MODE = 'server'`.
+  * Aplikasi membaca dan menulis langsung ke Google Apps Script Web App (`CONFIG.API_URL` atau `/api` saat dijalankan via `npm run dev`).
+  * Tidak ada fallback diam-diam ke `localStorage`, dan pada aplikasi pengurus snapshot database tidak pernah ditulis ke `localStorage` (kepatuhan UU PDP No. 27/2022). Bila API belum dikonfigurasi atau jaringan terputus, tampilan menampilkan status error beserta tombol **Coba Lagi**.
 * **Mode Demo (`MODE DEMO`):**
-  * Hanya aktif secara eksplisit apabila hostname cocok dengan `siapii.sigitadi.id` (atau `www.siapii.sigitadi.id`) **atau** URL dibuka dengan parameter query `?demo=1` (status disimpan per tab di `sessionStorage`, dan dapat dimatikan dengan `?demo=0`).
+  * Hanya aktif secara eksplisit apabila URL dibuka dengan parameter query `?demo=1` (status disimpan per tab di `sessionStorage`, dan dapat dimatikan dengan `?demo=0`) atau pada host demo terkonfigurasi.
   * Menampilkan banner **MODE DEMO** yang jelas dan menggunakan handler `DemoBackend` serta 21 akun fixture (`Demo123`) yang diisolasi di `portal/demo/`.
 * **Pengembangan Lokal (Dev Server + GAS VM Bridge):**
-  * Jalankan `npm run dev` untuk membuka Portal Publik (`http://localhost:3000/`), Portal Pengurus (`http://localhost:3000/portal/`), dan jembatan GAS lokal (`http://localhost:3000/api`) yang mengeksekusi `setup()` diikuti `seedDevFixtures_()` secara otomatis.
+  * Jalankan `npm run dev` untuk membuka Layanan Publik (`http://localhost:3000/`), Ruang Kerja Pengurus (`http://localhost:3000/portal/`), dan jembatan GAS lokal (`http://localhost:3000/api`) yang mengeksekusi `setup()` diikuti `seedDevFixtures_()` secara otomatis.
 
 ---
 
-## 🔑 Fitur Utama & Keunggulan
+## Fitur Utama & Keunggulan
 
 ### 1. Naskah Surat Keluar (Live Virtual A4 Composer)
 * Tampilan visual presisi kertas **A4 ($210 \times 297\text{ mm}$)** dengan KOP resmi dinamis (DPP Pusat / DPW Wilayah), basmalah kaligrafi Arab, dan penomoran otomatis berurutan (`005/SM-DPP-APII/XI/2026`).
 * Otorisasi pengesahan berstempel basah digital dengan teknologi CSS blend mode `multiply`.
 * Terintegrasi cetak langsung atau simpan sebagai PDF beresolusi tinggi via fitur cetak browser.
-* Dilengkapi kode verifikasi hash integrity SHA-256 dan footer rujukan ke portal publik.
+* Dilengkapi kode verifikasi hash integrity SHA-256 untuk pencocokan keabsahan naskah.
 
 ### 2. Pembukuan Kas 4 Dompet Syariah & Dual-Approval
 * **Pemisahan 4 Dompet:**
@@ -200,7 +224,7 @@ Frontend (`/public` dan `/portal`) berupa berkas statis murni tanpa bundler dan 
 * Tombol unduh langsung gambar KTA berkualitas tinggi dalam format PNG.
 
 ### 4. Proteksi KTP Kepatuhan UU PDP No. 27/2022
-* Saat calon anggota mengunggah foto KTP pada Portal Publik, foto diproses langsung di peramban pengguna (*client-side HTML5 Canvas*).
+* Saat calon anggota mengunggah foto KTP pada halaman pendaftaran publik, foto diproses langsung di peramban pengguna (*client-side HTML5 Canvas*).
 * Otomatis dibubuhi stempel watermark diagonal berulang:
   `"HANYA UNTUK PENDAFTARAN ANGGOTA YAYASAN APOLOGET ISLAM INDONESIA • [WAKTU/TANGGAL] • UU PDP NO. 27/2022"`
 * Otomatis dikompresi ke format WebP di bawah **200 KB**, mencegah penyalahgunaan data pribadi oleh pihak yang tidak bertanggung jawab.
@@ -209,34 +233,48 @@ Frontend (`/public` dan `/portal`) berupa berkas statis murni tanpa bundler dan 
 * Notifikasi pendaftaran anggota diarahkan melalui tautan pre-filled WhatsApp resmi (`wa.me` standar E.164) **khusus antar-pengurus internal** (Pemohon $\to$ Sekretaris $\to$ Ketua $\to$ Sekretaris).
 * **Prinsip Privasi Ketat:** Sistem tidak pernah mengirim pesan WhatsApp spam ke nomor pelamar umum.
 
-### 6. Unified Public Verification Hub
-* Menyediakan pusat pemeriksaan keabsahan satu pintu bagi masyarakat umum:
+### 6. Pusat Verifikasi Dokumen (Opsional via Superadmin)
+* Menyediakan layanan pemeriksaan keabsahan dokumen yang dapat diaktifkan atau dinonaktifkan oleh Superadmin:
   * **Cek Surat Dinas:** Berdasarkan nomor naskah surat atau hash SHA-256.
   * **Cek KTA Digital:** Berdasarkan Nomor Induk Anggota (NIA) atau NIK terdaftar.
   * **Cek Kwitansi Kas:** Berdasarkan nomor bukti kas masuk (BKM) atau kas keluar (BKK).
-* Mengeluarkan lencana verifikasi berstempel legalitas SK Kemenkumham RI.
+* Menampilkan hasil verifikasi resmi yayasan secara langsung sesuai status pengesahan.
 
 ---
 
-## 🛠️ Perintah Uji Coba & Build
+## Perintah Uji Coba & Build
 
 ```bash
-# Re-build dan validasi bundle Google Apps Script (menghasilkan build/dist_Code.gs)
+# 1. Validasi & gabungkan modul backend GAS -> build/dist_Code.gs
 npm run build:gas
 
-# Build lengkap backend GAS + dokumentasi HTML
+# 2. Kompilasi CSS Field Notes statis -> public/styles.css & portal/styles.css
+npm run build:css
+
+# 3. Kompilasi dokumentasi eksekutif -> PANDUAN_EKSEKUTIF_DAN_FITUR_SIAP_APII.html
+npm run build:docs
+
+# 4. Build lengkap (build:gas + build:css + build:docs)
 npm run build
 
-# Jalankan dev server lokal + jembatan /api GAS VM (setup + seedDevFixtures_)
+# 5. Kemas paket siap unggah cPanel & output produksi Vercel -> dist/cpanel/
+npm run package:cpanel
+
+# 6. Jalankan dev server lokal + jembatan /api GAS VM (setup + seedDevFixtures_)
 npm run dev
 
-# Jalankan seluruh suite pengujian (unit, RBAC, antislop, route parity & fullstack E2E)
+# 7. Jalankan suite Superadmin/VM (23 uji) & Fullstack E2E (24 uji)
 npm test
+
+# 8. Jalankan audit end-to-end Headless Chrome CDP (6 viewport & 31 langkah)
+node scripts/test-audit-verification.mjs
 ```
 
 ---
 
-## 📞 Dukungan Teknis & Konsultasi
+* **Rencana & Panduan Desain:** Lihat [DESIGN.md](./DESIGN.md) untuk standar visual **Field Notes v3.5.1 / v3.6.0** (`#FAF6EC` kertas, `#C49A6C` kraft, `#1B1712` tinta, `#9A3412` aksen stempel, sudut tajam `0px`, encoder QR ISO/IEC 18004 mandiri di `public/lib/qr.js` & `portal/lib/qr.js`, kontras WCAG AA, tap target minimal `44px`, dan navigasi workspace `audit` khusus Pembina/Pengawas).
+
+## Dukungan Teknis & Konsultasi
 
 Untuk pertanyaan implementasi, integrasi domain kustom, atau kustomisasi fitur lebih lanjut:
 

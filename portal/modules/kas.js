@@ -132,7 +132,8 @@
       createdAt,
       pihakTerkait: r.pihak_terkait || r.pihakTerkait || '',
       metode: r.metode || (nominal > limit ? 'TRANSFER_BANK' : 'TUNAI'),
-      prokerId: r.proker_id || r.prokerId || null
+      prokerId: r.proker_id || r.prokerId || null,
+      createdBy: r.created_by || r.createdBy || ''
     };
   }
 
@@ -153,7 +154,8 @@
       verified_bendahara_by: t.verifiedBendaharaBy || '',
       approved_ketua_by: t.approvedKetuaBy || '',
       no_kwitansi: t.noKwitansi || '',
-      created_at: t.createdAt || t.tanggal || ''
+      created_at: t.createdAt || t.tanggal || '',
+      created_by: t.createdBy || ''
     };
   }
 
@@ -211,8 +213,19 @@
               const others = kas.transactions.filter(t => t.tenantId && t.tenantId !== targetW);
               kas.transactions = [...list, ...others];
             }
-            if (data && data.saldo && targetW !== 'ALL' && !kas.balances[targetW]) {
+            if (data && data.saldo && targetW !== 'ALL') {
               kas.balances[targetW] = fromServerBalances(data.saldo);
+            }
+            if (!kas.saldoAwal || typeof kas.saldoAwal !== 'object') {
+              kas.saldoAwal = {};
+            }
+            if (data && data.saldo_awal && targetW !== 'ALL') {
+              kas.saldoAwal[targetW] = fromServerBalances(data.saldo_awal);
+            }
+            if (data && data.saldo_awal_by_wilayah && typeof data.saldo_awal_by_wilayah === 'object') {
+              Object.keys(data.saldo_awal_by_wilayah).forEach((wKey) => {
+                kas.saldoAwal[wKey] = fromServerBalances(data.saldo_awal_by_wilayah[wKey]);
+              });
             }
           }
         },
@@ -227,6 +240,17 @@
             if (data && data.by_wilayah && typeof data.by_wilayah === 'object') {
               Object.keys(data.by_wilayah).forEach((wKey) => {
                 kas.balances[wKey] = fromServerBalances(data.by_wilayah[wKey]);
+              });
+            }
+            if (!kas.saldoAwal || typeof kas.saldoAwal !== 'object') {
+              kas.saldoAwal = {};
+            }
+            if (data && data.saldo_awal && targetW !== 'ALL') {
+              kas.saldoAwal[targetW] = fromServerBalances(data.saldo_awal);
+            }
+            if (data && data.saldo_awal_by_wilayah && typeof data.saldo_awal_by_wilayah === 'object') {
+              Object.keys(data.saldo_awal_by_wilayah).forEach((wKey) => {
+                kas.saldoAwal[wKey] = fromServerBalances(data.saldo_awal_by_wilayah[wKey]);
               });
             }
             if (data && Number(data.cash_buffer_limit) > 0) {
@@ -597,7 +621,8 @@
       }
 
       const awaitingStage1 = trx.statusApproval === 'DRAFT' ||
-        (trx.statusApproval === 'VERIFIKASI_BENDAHARA' && !trx.verifiedBendaharaBy);
+        trx.statusApproval === 'PENDING_BENDAHARA' ||
+        trx.statusApproval === 'VERIFIKASI_BENDAHARA';
       if (!awaitingStage1 && trx.statusApproval !== 'VERIFIED_BENDAHARA') {
         return {
           ok: false,
@@ -607,6 +632,45 @@
       }
 
       const isVerified = payload.is_verified !== false;
+      const isPublicDonation = Boolean(
+        String(trx.tipe || '').toUpperCase() === 'MASUK' &&
+        (String(trx.createdBy || '').toUpperCase() === 'PUBLIK' ||
+          String(trx.noVoucher || '').toUpperCase().startsWith('INV-') ||
+          payload.is_public_donation)
+      );
+
+      if (isVerified && isPublicDonation) {
+        const ym = getCurrentYm();
+        const seq = nextDemoVoucherSeq(kas.transactions.map(item => ({ noVoucher: item.noKwitansi || '' })), `KW/BKM/${ym}/`);
+        const wilayahId = trx.tenantId || 'DPP_PUSAT';
+        if (!kas.balances[wilayahId]) {
+          kas.balances[wilayahId] = { ZAKAT: 0, INFAQ_DAKWAH: 0, WAKAF: 0, AMIL_OPERASIONAL: 0 };
+        }
+        const kantong = normalizeKantong(trx.kantongSyariah);
+        trx.statusApproval = 'APPROVED';
+        trx.verifiedBendaharaBy = auth.user.fullName || auth.user.username;
+        trx.approvedKetuaBy = 'Otomatis BKM Terverifikasi';
+        trx.noKwitansi = `KW/BKM/${ym}/${seq}`;
+        kas.balances[wilayahId][kantong] = (Number(kas.balances[wilayahId][kantong]) || 0) + Number(trx.nominal || 0);
+
+        if (typeof State !== 'undefined' && typeof State.logAudit === 'function') {
+          State.logAudit('VERIFY_PUBLIC_DONATION_BKM', 'Keuangan', keuId, {
+            voucher: trx.noVoucher,
+            kwitansi: trx.noKwitansi,
+            nominal: trx.nominal
+          });
+        }
+        saveDb();
+        return {
+          ok: true,
+          data: {
+            transaction: toServerTransaction(trx),
+            balances: toServerBalances(kas.balances[wilayahId]),
+            message: `Mutasi infaq publik cocok! Kwitansi resmi ${trx.noKwitansi} terbit.`
+          }
+        };
+      }
+
       trx.statusApproval = isVerified ? 'VERIFIKASI_KETUM' : 'REJECTED';
       trx.verifiedBendaharaBy = auth.user.fullName || auth.user.username;
 

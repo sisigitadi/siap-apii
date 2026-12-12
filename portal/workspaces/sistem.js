@@ -1,5 +1,5 @@
 /**
- * SIAP APII Enterprise v3.2.0 - Workspace 10: Sistem, IAM, Sessions, Deadlock Breaker, Master Settings, Federasi, Mini-CMS, Drive & Audit WORM
+ * SIAP APII Enterprise v3.2.1 - Workspace 10: Sistem, IAM, Sessions, Deadlock Breaker, Master Settings, Federasi, Mini-CMS, Drive & Audit WORM
  * Reads from Repo-populated cache and persists every mutation via await Repo.call(...) with R-27 UI states.
  */
 window.AppWorkspaces = window.AppWorkspaces || {};
@@ -10,7 +10,62 @@ window.AppWorkspaces.sistem = (() => {
   let currentActiveSistemTab = 'iam';
   let auditSearchQuery = '';
   let currentIamView = 'users'; // 'users' | 'matrix' | 'sod'
+  let selectedDriveFolder = 'ALL';
+  let editingWilayahCode = null;
+  let editingCmsId = null;
+  let eventsBound = false;
   let busy = false;
+  const busyUserIds = new Set();
+  const busySessionIds = new Set();
+  const busyWilayahCodes = new Set();
+  const busyCmsIds = new Set();
+
+  const ALLOWED_PREVIEW_MIMES = new Set(['image/webp', 'image/jpeg', 'image/png', 'application/pdf']);
+
+  function sanitizeMediaUrl(rawUrl, mimeHint) {
+    const clean = String(rawUrl || '').trim();
+    if (!clean) return '';
+    const normMime = String(mimeHint || '').toLowerCase() === 'image/jpg'
+      ? 'image/jpeg'
+      : String(mimeHint || '').toLowerCase().trim();
+    const dataMatch = clean.match(/^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/i);
+    if (dataMatch) {
+      const m = dataMatch[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : dataMatch[1].toLowerCase();
+      if (!ALLOWED_PREVIEW_MIMES.has(m)) return '';
+      if (mimeHint && mimeHint.startsWith('image/') && !m.startsWith('image/')) return '';
+      return `data:${m};base64,${dataMatch[2].replace(/\s+/g, '')}`;
+    }
+    if (/^https?:\/\//i.test(clean) && (!normMime || ALLOWED_PREVIEW_MIMES.has(normMime))) {
+      return clean;
+    }
+    return '';
+  }
+
+  function buildSafeBlobOrDataUrl(dataUrl, mimeHint) {
+    const safeUrl = sanitizeMediaUrl(dataUrl, mimeHint);
+    if (!safeUrl) return '';
+    if (typeof Blob === 'function' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && safeUrl.startsWith('data:')) {
+      try {
+        const mime = safeUrl.slice(5, safeUrl.indexOf(';'));
+        const b64 = safeUrl.split(',')[1] || '';
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return URL.createObjectURL(new Blob([bytes], { type: mime }));
+      } catch (_e) {
+        return safeUrl;
+      }
+    }
+    return safeUrl;
+  }
+
+  const AUDIT_CATEGORIES = [
+    { key: 'ALL', label: 'Semua' },
+    { key: 'SUPERADMIN_OVERRIDE', label: 'Override' },
+    { key: 'APPROVE', label: 'Pengesahan' },
+    { key: 'AUTH', label: 'Autentikasi' },
+    { key: 'SISTEM', label: 'Sistem & KOP' }
+  ];
 
   function esc(val) {
     if (typeof App !== 'undefined' && App.util && typeof App.util.escapeHtml === 'function') {
@@ -23,6 +78,33 @@ window.AppWorkspaces.sistem = (() => {
       .replace(/"/g, '&quot;');
   }
 
+  function wrapTable(tableHtml, hint) {
+    if (typeof App !== 'undefined' && App.util && typeof App.util.wrapResponsiveTable === 'function') {
+      return App.util.wrapResponsiveTable(tableHtml, hint);
+    }
+    return `<div class="responsive-table-scroll overflow-x-auto">${tableHtml}</div>`;
+  }
+
+  function requireSuperadmin(actionLabel) {
+    const user = (typeof Auth !== 'undefined' && typeof Auth.getCurrentUser === 'function')
+      ? Auth.getCurrentUser()
+      : null;
+    if (!user || user.role !== 'superadmin') {
+      const pane = document.getElementById('workspace-sistem');
+      if (pane) pane.classList.add('hidden');
+      if (typeof App !== 'undefined') {
+        if (typeof App.showToast === 'function') {
+          App.showToast(`Akses ditolak: ${actionLabel || 'Ruang Kerja Sistem'} hanya berwenang diakses oleh Superadmin Nasional.`, 'error');
+        }
+        if (typeof App.switchWorkspace === 'function') {
+          App.switchWorkspace(user && user.role === 'pengawas' ? 'audit' : 'dashboard', { skipAudit: true });
+        }
+      }
+      return false;
+    }
+    return true;
+  }
+
   function renderSistemRepoBanner() {
     const banner = document.getElementById('sistem-repo-status');
     if (!banner) return { state: 'ready' };
@@ -32,18 +114,18 @@ window.AppWorkspaces.sistem = (() => {
       : { state: 'ready', error: null };
 
     if (st.state === 'loading') {
-      banner.className = 'p-3.5 rounded-xl bg-slate-100 border border-slate-300 text-slate-800 text-xs font-medium flex items-center gap-2';
+      banner.className = 'p-3.5 rounded-xl bg-surface-container border border-surface-container-highest text-on-surface text-xs font-medium flex items-center gap-2';
       banner.innerHTML = '<span class="material-symbols-outlined text-[18px]">sync</span><span>Memuat konfigurasi sistem, IAM, sesi, dan log audit dari server...</span>';
       banner.classList.remove('hidden');
     } else if (st.state === 'error') {
-      banner.className = 'p-3.5 rounded-xl bg-red-50 border border-red-300 text-[#991B1B] text-xs font-medium flex flex-wrap items-center justify-between gap-2';
+      banner.className = 'p-3.5 rounded-xl bg-error-container border border-tertiary/35 text-on-error-container text-xs font-medium flex flex-wrap items-center justify-between gap-2';
       banner.setAttribute('role', 'alert');
       banner.innerHTML = `
         <div class="flex items-center gap-2 min-w-0">
           <span class="material-symbols-outlined text-[18px] shrink-0">error</span>
           <span>Gagal memuat data sistem: ${esc(st.error || 'Gangguan koneksi server.')}</span>
         </div>
-        <button type="button" onclick="App.switchWorkspace('sistem')" class="min-h-[44px] px-3.5 py-1.5 rounded-lg bg-[#991B1B] hover:bg-red-900 text-white font-bold text-xs shrink-0">Coba Lagi</button>
+        <button type="button" onclick="App.switchWorkspace('sistem')" class="min-h-[44px] px-3.5 py-1.5 rounded-lg bg-tertiary hover:bg-[#5F210D] text-white font-bold text-xs shrink-0">Coba Lagi</button>
       `;
       banner.classList.remove('hidden');
     } else {
@@ -51,6 +133,37 @@ window.AppWorkspaces.sistem = (() => {
       banner.classList.add('hidden');
     }
     return st;
+  }
+
+  function safeAssetUrl(val) {
+    const raw = String(val || '').trim();
+    if (!raw) return '';
+    if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(raw)) return raw;
+    if (/^https?:\/\//i.test(raw)) return raw;
+    return '';
+  }
+
+  function renderSubtabRepoStateHtml(label, emptyFallbackHtml) {
+    const st = (typeof Repo !== 'undefined' && typeof Repo.status === 'function')
+      ? Repo.status('sistem')
+      : { state: 'ready', error: null };
+    if (st.state === 'loading') {
+      return `
+        <div class="p-6 rounded-xl bg-surface-container-low border border-surface-container text-xs text-on-surface-variant flex items-center gap-2">
+          <span class="material-symbols-outlined text-[18px] animate-spin text-primary">sync</span>
+          <span>Sedang memuat ${esc(label)} dari server...</span>
+        </div>
+      `;
+    }
+    if (st.state === 'error') {
+      return `
+        <div role="alert" class="p-5 rounded-xl bg-error-container border border-tertiary/35 text-xs text-on-error-container flex flex-wrap items-center justify-between gap-3">
+          <span>Gagal memuat ${esc(label)}: ${esc(st.error || 'Gangguan koneksi server.')}</span>
+          <button type="button" onclick="App.switchWorkspace('sistem')" class="min-h-[44px] px-3.5 py-1.5 rounded-lg bg-tertiary hover:bg-[#5F210D] text-white font-bold text-xs shrink-0">Coba Lagi</button>
+        </div>
+      `;
+    }
+    return emptyFallbackHtml;
   }
 
   function showTempPasswordModal(username, fullName, tempPassword, phone) {
@@ -67,7 +180,7 @@ window.AppWorkspaces.sistem = (() => {
     if (waEl) {
       const cleanPhone = String(phone || '').replace(/\D/g, '');
       if (cleanPhone) {
-        const msg = `Assalamu'alaikum Wr. Wb. Yth. *${fullName || username}*,\n\nBerikut kata sandi sementara akun SIAP APII Anda:\n- Username: *${username}*\n- Password Sementara: *${tempPassword}*\n\nHarap segera login melalui Portal Pengurus dan perbarui kata sandi Anda.\n\n_Sekretariat DPP APII_`;
+        const msg = `Assalamu'alaikum Wr. Wb. Yth. *${fullName || username}*,\n\nBerikut kata sandi sementara akun SIAP APII Anda:\n- Username: *${username}*\n- Password Sementara: *${tempPassword}*\n\nHarap segera masuk ke SIAP APII dan perbarui kata sandi Anda.\n\n_Sekretariat DPP APII_`;
         waEl.href = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
         waEl.classList.remove('hidden');
       } else {
@@ -93,7 +206,121 @@ window.AppWorkspaces.sistem = (() => {
     }
   }
 
+  function ensureBound() {
+    if (eventsBound || typeof document === 'undefined') return;
+    const ws = document.getElementById('workspace-sistem');
+    if (!ws) return;
+    eventsBound = true;
+
+    ws.addEventListener('click', (e) => {
+      const target = e.target;
+      if (!target || typeof target.closest !== 'function') return;
+
+      const wEdit = target.closest('[data-wilayah-edit]');
+      if (wEdit) {
+        openEditWilayahModal(wEdit.getAttribute('data-wilayah-edit'));
+        return;
+      }
+      const wToggle = target.closest('[data-wilayah-toggle]');
+      if (wToggle) {
+        toggleWilayahActive(wToggle.getAttribute('data-wilayah-toggle'));
+        return;
+      }
+      const wDel = target.closest('[data-wilayah-delete]');
+      if (wDel) {
+        confirmDeleteWilayah(wDel.getAttribute('data-wilayah-delete'));
+        return;
+      }
+
+      const cEdit = target.closest('[data-cms-edit]');
+      if (cEdit) {
+        openEditCmsModal(cEdit.getAttribute('data-cms-edit'));
+        return;
+      }
+      const cToggle = target.closest('[data-cms-toggle]');
+      if (cToggle) {
+        toggleCmsPublishStatus(cToggle.getAttribute('data-cms-toggle'));
+        return;
+      }
+      const cDel = target.closest('[data-cms-delete]');
+      if (cDel) {
+        confirmDeleteCms(cDel.getAttribute('data-cms-delete'));
+        return;
+      }
+
+      const dFolder = target.closest('[data-drive-folder]');
+      if (dFolder) {
+        selectDriveFolder(dFolder.getAttribute('data-drive-folder'));
+        return;
+      }
+      const dAll = target.closest('[data-drive-folder-all]');
+      if (dAll) {
+        selectDriveFolder('ALL');
+        return;
+      }
+      const dPrev = target.closest('[data-drive-preview]');
+      if (dPrev) {
+        openDriveFilePreview(dPrev.getAttribute('data-drive-preview'), dPrev);
+        return;
+      }
+
+      const aCat = target.closest('[data-sistem-audit-cat]');
+      if (aCat) {
+        setAuditFilter(aCat.getAttribute('data-sistem-audit-cat'));
+        return;
+      }
+      const aReset = target.closest('[data-sistem-audit-reset]');
+      if (aReset) {
+        auditSearchQuery = '';
+        currentAuditFilter = 'ALL';
+        const inp = document.getElementById('sistem-audit-search-input');
+        if (inp) inp.value = '';
+        updateAuditFilterUi();
+        renderAuditTableBody();
+        return;
+      }
+
+      const ktaStatusBtn = target.closest('[data-pub-kta-status]');
+      if (ktaStatusBtn) {
+        selectPublicKtaStatus(ktaStatusBtn.getAttribute('data-pub-kta-status'));
+        return;
+      }
+
+      const savePubBtn = target.closest('#btn-save-public-controls');
+      if (savePubBtn) {
+        savePublicPortalControls();
+      }
+    });
+
+    ws.addEventListener('change', (e) => {
+      const target = e.target;
+      if (!target) return;
+      if (target.matches && target.matches('[data-pub-toggle]')) {
+        const key = target.getAttribute('data-pub-toggle');
+        const stateEl = document.querySelector(`[data-pub-toggle-state="${key}"]`);
+        if (stateEl) {
+          stateEl.textContent = target.checked ? 'Tampil' : 'Tersembunyi';
+          stateEl.className = target.checked
+            ? 'text-[10px] font-mono font-bold px-2 py-0.5 rounded-[3px] bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E] shrink-0'
+            : 'text-[10px] font-mono font-bold px-2 py-0.5 rounded-[3px] bg-[#F2ECDC] text-[#4A4238] border border-[#DCD5C2] shrink-0';
+        }
+      }
+    });
+
+    ws.addEventListener('submit', (e) => {
+      if (e.target && e.target.id === 'form-drive-vault-upload') {
+        e.preventDefault();
+        submitDriveUploadForm();
+      } else if (e.target && e.target.id === 'form-public-portal-controls') {
+        e.preventDefault();
+        savePublicPortalControls();
+      }
+    });
+  }
+
   function renderSistemWorkspace() {
+    if (!requireSuperadmin('Ruang Kerja Sistem')) return;
+    ensureBound();
     renderSistemRepoBanner();
     renderIamSubTab();
     renderSessionsSubTab();
@@ -106,18 +333,19 @@ window.AppWorkspaces.sistem = (() => {
   }
 
   function switchSistemSubTab(tab) {
+    if (!requireSuperadmin('Sub-tab Sistem')) return;
     currentActiveSistemTab = tab;
     const tabs = ['iam', 'sessions', 'deadlock', 'settings', 'wilayah', 'minicms', 'drive', 'audit'];
     tabs.forEach(t => {
       const btn = document.getElementById(`tab-btn-${t}`);
       const pane = document.getElementById(`subtab-${t}-content`);
       if (t === tab) {
-        btn?.classList.remove('bg-surface-container', 'text-on-surface', 'font-semibold');
-        btn?.classList.add('bg-primary', 'text-white', 'font-bold');
+        btn?.classList.remove('bg-slate-200', 'bg-surface-container', 'bg-surface-container-high', 'bg-[#FAF6EC]', 'text-slate-900', 'text-on-surface', 'text-[#1B1712]', 'border-[#DCD5C2]', 'font-semibold');
+        btn?.classList.add('bg-[#1B1712]', 'text-[#FAF6EC]', 'border-[#1B1712]', 'font-bold');
         pane?.classList.remove('hidden');
       } else {
-        btn?.classList.remove('bg-primary', 'text-white', 'font-bold');
-        btn?.classList.add('bg-surface-container', 'text-on-surface', 'font-semibold');
+        btn?.classList.remove('bg-[#064E3B]', 'bg-primary', 'bg-[#1B1712]', 'text-white', 'text-[#FAF6EC]', 'border-[#1B1712]', 'font-bold');
+        btn?.classList.add('bg-[#FAF6EC]', 'text-[#1B1712]', 'border-[#DCD5C2]', 'font-semibold');
         pane?.classList.add('hidden');
       }
     });
@@ -133,6 +361,7 @@ window.AppWorkspaces.sistem = (() => {
   }
 
   function switchIamView(view) {
+    if (!requireSuperadmin('Tampilan IAM')) return;
     currentIamView = view;
     renderIamSubTab();
   }
@@ -145,9 +374,9 @@ window.AppWorkspaces.sistem = (() => {
       case 'superadmin':
         return '<span class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-100 text-amber-950 border border-amber-300">SUPERADMIN</span>';
       case 'ketua':
-        return `<span class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-100 text-emerald-950 border border-emerald-300">KETUA${suffix} (BPH)</span>`;
+        return `<span class="px-2.5 py-1 rounded-[3px] text-[10px] font-mono font-bold bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]">KETUA${suffix} (BPH)</span>`;
       case 'sekretaris':
-        return `<span class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-blue-100 text-blue-950 border border-blue-300">SEKRETARIS${suffix} (BPH)</span>`;
+        return `<span class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-primary-fixed text-primary border border-primary/30">SEKRETARIS${suffix} (BPH)</span>`;
       case 'bendahara':
         return `<span class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-cyan-100 text-cyan-950 border border-cyan-300">BENDAHARA${suffix} (BPH)</span>`;
       case 'pembina':
@@ -155,7 +384,7 @@ window.AppWorkspaces.sistem = (() => {
       case 'pengawas':
         return '<span class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-orange-100 text-orange-950 border border-orange-300">PENGAWAS (FORENSIK)</span>';
       case 'ketua_divisi':
-        return `<span class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-teal-100 text-teal-950 border border-teal-300">KADIV: ${esc((divisi || 'DIVISI').toUpperCase())}${suffix}</span>`;
+        return `<span class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-teal-100 text-on-surface border border-primary/30">KADIV: ${esc((divisi || 'DIVISI').toUpperCase())}${suffix}</span>`;
       case 'anggota_divisi':
         return `<span class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-indigo-100 text-indigo-950 border border-indigo-300">ANGGOTA (${esc((divisi || 'DAKWAH').toUpperCase())})${suffix}</span>`;
       case 'kader_biasa':
@@ -246,19 +475,19 @@ window.AppWorkspaces.sistem = (() => {
 
       if (!isSuperadmin) {
         html += `
-          <div class="p-6 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
+          <div class="p-6 rounded-xl bg-surface-container-low border border-surface-container text-xs text-on-surface-variant">
             Daftar akun IAM hanya dapat diakses oleh peran <strong>Superadmin Nasional</strong>. Silakan gunakan tab <strong>Master Pengaturan &amp; KOP</strong> atau <strong>Audit Log</strong> sesuai wewenang Anda.
           </div>
         `;
       } else if (accounts.length === 0) {
-        html += `
-          <div class="p-8 rounded-xl bg-white border border-slate-200 text-center text-xs text-slate-600">
+        html += renderSubtabRepoStateHtml('data akun pengurus', `
+          <div class="p-8 rounded-xl bg-surface-container-lowest border border-surface-container text-center text-xs text-on-surface-variant">
             Belum ada data akun pengurus yang dimuat. Klik <strong>Muat Ulang</strong> atau tambahkan pengurus baru.
           </div>
-        `;
+        `);
       } else {
-        html += `
-          <div class="overflow-x-auto rounded-xl border border-surface-container bg-surface-container-lowest shadow-sm">
+        html += wrapTable(`
+          <div class="rounded-xl border border-surface-container bg-surface-container-lowest shadow-sm">
             <table class="w-full text-left text-xs">
               <thead class="bg-surface-container font-bold text-on-surface-variant border-b border-surface-container-high">
                 <tr>
@@ -279,7 +508,7 @@ window.AppWorkspaces.sistem = (() => {
                   const designation = Auth.getRoleTitleByYurisdiksi ? Auth.getRoleTitleByYurisdiksi(u.role, u.tenantId, u.divisi) : (u.category || u.role.toUpperCase());
 
                   return `
-                    <tr class="hover:bg-surface-container-low transition-colors ${!isActive ? 'opacity-60 bg-gray-50' : isNonPengurus ? 'bg-rose-50/20' : ''}">
+                    <tr class="hover:bg-surface-container-low transition-colors ${!isActive ? 'opacity-60 bg-surface-container-low' : isNonPengurus ? 'bg-rose-50/20' : ''}">
                       <td class="px-4 py-3">
                         <div class="flex items-center gap-2.5">
                           <div class="w-8 h-8 rounded-full ${isNonPengurus ? 'bg-rose-700' : 'bg-primary'} text-white flex items-center justify-center font-bold text-[11px] shrink-0">
@@ -292,11 +521,11 @@ window.AppWorkspaces.sistem = (() => {
                         </div>
                       </td>
                       <td class="px-4 py-3">
-                        <span class="font-mono text-gray-700 block">${esc(u.username)}</span>
+                        <span class="font-mono text-on-surface-variant block">${esc(u.username)}</span>
                         <span class="text-[11px] text-on-surface-variant">${u.phone ? '+' + esc(u.phone) : '-'}</span>
                       </td>
                       <td class="px-4 py-3">${roleBadge}</td>
-                      <td class="px-4 py-3"><span class="font-medium text-gray-700">${esc(u.tenantId || 'DPP_PUSAT')}</span></td>
+                      <td class="px-4 py-3"><span class="font-medium text-on-surface-variant">${esc(u.tenantId || 'DPP_PUSAT')}</span></td>
                       <td class="px-4 py-3 text-center">
                         ${isNonPengurus
                           ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">Kader Biasa (Akses Ditolak)</span>'
@@ -314,9 +543,9 @@ window.AppWorkspaces.sistem = (() => {
                             <span class="material-symbols-outlined text-[16px]">lock_reset</span>
                           </button>
                           ${!isNonPengurus ? (isActive
-                            ? `<button type="button" onclick="App.toggleUserStatus('${esc(u.id)}', false)" title="Tandai Demisioner & Cabut Sesi" class="min-h-[44px] px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-bold transition-all">Nonaktifkan</button>`
-                            : `<button type="button" onclick="App.toggleUserStatus('${esc(u.id)}', true)" title="Aktifkan Kembali Pengurus" class="min-h-[44px] px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold transition-all">Aktifkan</button>`
-                          ) : '<span class="text-[10px] text-slate-600 italic">Non-Pengurus</span>'}
+                            ? `<button type="button" ${busyUserIds.has(u.id) ? 'disabled' : ''} onclick="App.toggleUserStatus('${esc(u.id)}', false)" title="Tandai Demisioner & Cabut Sesi" class="min-h-[44px] px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed">${busyUserIds.has(u.id) ? 'Memproses...' : 'Nonaktifkan'}</button>`
+                            : `<button type="button" ${busyUserIds.has(u.id) ? 'disabled' : ''} onclick="App.toggleUserStatus('${esc(u.id)}', true)" title="Aktifkan Kembali Pengurus" class="min-h-[44px] px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed">${busyUserIds.has(u.id) ? 'Memproses...' : 'Aktifkan'}</button>`
+                          ) : '<span class="text-[10px] text-on-surface-variant italic">Non-Pengurus</span>'}
                         </div>
                       </td>
                     </tr>
@@ -325,18 +554,18 @@ window.AppWorkspaces.sistem = (() => {
               </tbody>
             </table>
           </div>
-        `;
+        `, 'Geser tabel akun IAM ke kanan untuk melihat kolom aksi.');
       }
     } else if (currentIamView === 'matrix') {
       const rolesData = [
-        { id: 'superadmin', label: 'Superadmin Nasional', category: 'Administrator Utama', workspaces: '10 Ruang Kerja (Akses Mutlak Global)', desc: 'Administrator sistem pusat untuk seluruh tenant DPP dan DPW.', approval: 'Bypass darurat teknis dan Deadlock Breaker dengan audit WORM permanen.', sod: 'Seluruh tindakan override tercatat permanen.', badgeColor: 'bg-amber-100 text-amber-950 border border-amber-300' },
-        { id: 'ketua', label: 'Ketua Umum (DPP) / Ketua DPW', category: 'Pimpinan Eksekutif (BPH)', workspaces: '9 Ruang Kerja Mandat', desc: 'Pemutus kebijakan eksekutif, pengesah surat dinas, kas tahap 2, disposisi, dan KTA.', approval: 'Pengesahan surat, kas tahap 2, disposisi, RAB proker, dan KTA.', sod: 'Dilarang mencairkan kas sebelum verifikasi Bendahara.', badgeColor: 'bg-emerald-100 text-emerald-950 border border-emerald-300' },
-        { id: 'sekretaris', label: 'Sekretaris Umum / Sekretaris DPW', category: 'Pimpinan Kesekretariatan (BPH)', workspaces: '5 Ruang Kerja Mandat', desc: 'Konseptor surat keluar A4, agenda surat masuk, dan verifikasi KTA tahap 1.', approval: 'Draft surat, SK 1-klik, draf disposisi, dan verifikasi KTP.', sod: 'Dilarang mencatat BKM atau mencairkan kas.', badgeColor: 'bg-blue-100 text-blue-950 border border-blue-300' },
-        { id: 'bendahara', label: 'Bendahara Umum / Bendahara DPW', category: 'Pimpinan Keuangan (BPH)', workspaces: '3 Ruang Kerja Mandat', desc: 'Penjaga 4 kantong kas syar\'i, cash buffer Rp 2 Juta, dan rekonsiliasi PSAK 409.', approval: 'Verifikasi kas tahap 1, kas masuk BKM, dan kwitansi dual-slip.', sod: 'Dilarang membuat surat dinas atau mengesahkan KTA.', badgeColor: 'bg-cyan-100 text-cyan-950 border border-cyan-300' },
-        { id: 'pembina', label: 'Dewan Pembina Yayasan', category: 'Dewan Pimpinan Tinggi', workspaces: '6 Ruang Kerja Mandat (Read-Only)', desc: 'Pengarah visi dakwah dan pemantau makro nasional.', approval: 'Pemantauan strategis (tanpa mutasi).', sod: 'Mode Read-Only permanen.', badgeColor: 'bg-purple-100 text-purple-950 border border-purple-300' },
-        { id: 'pengawas', label: 'Dewan Pengawas Yayasan', category: 'Dewan Pengawas Independen', workspaces: '6 Ruang Kerja Mandat (Forensic Audit)', desc: 'Pengawas kepatuhan hukum, syariah kas, dan audit trail WORM.', approval: 'Audit forensik dan rekonsiliasi.', sod: 'Mode Forensic Read-Only tanpa mutasi.', badgeColor: 'bg-orange-100 text-orange-950 border border-orange-300' },
-        { id: 'ketua_divisi', label: 'Ketua Divisi (7 Divisi Resmi ART Ps 16)', category: 'Pelaksana Program Divisi', workspaces: '4-5 Ruang Kerja Mandat', desc: 'Pemimpin operasional program kerja sektoral.', approval: 'Usulan proker, pencairan dana bertahap, LPJ, dan tindak lanjut disposisi.', sod: 'Terkunci pada modul divisinya.', badgeColor: 'bg-teal-100 text-teal-950 border border-teal-300' },
-        { id: 'anggota_divisi', label: 'Anggota Divisi / Da\'i Lapangan', category: 'Kader & Pelaksana Lapangan', workspaces: '3-4 Ruang Kerja Mandat', desc: 'Pelaksana lapangan dan da\'i bersertifikasi.', approval: 'Presensi kajian QR dan akses Maktabah.', sod: 'Dilarang menerbitkan dokumen eksekutif atau kas.', badgeColor: 'bg-indigo-100 text-indigo-950 border border-indigo-300' }
+        { id: 'superadmin', label: 'Superadmin Nasional', category: 'Administrator Utama', workspaces: '10 Ruang Kerja (#dashboard, #surat, #disposisi, #kas, #proker, #keanggotaan, #advokasi, #muallaf, #maktabah, #sistem)', desc: 'Administrator sistem pusat untuk seluruh tenant DPP dan DPW.', approval: 'Bypass darurat teknis dan Deadlock Breaker dengan audit WORM permanen.', sod: 'Seluruh tindakan override tercatat permanen.', badgeColor: 'bg-amber-100 text-amber-950 border border-amber-300' },
+        { id: 'ketua', label: 'Ketua Umum (DPP) / Ketua DPW', category: 'Pimpinan Eksekutif (BPH)', workspaces: '8 Ruang Kerja Mandat (Dashboard, Persuratan, Disposisi, Kas Syar\'i, Program Kerja, Keanggotaan & KTA, Advokasi & Tabayyun, Maktabah)', desc: 'Pemutus kebijakan eksekutif, pengesah surat dinas, kas tahap 2, disposisi, advokasi, dan KTA.', approval: 'Pengesahan surat, kas tahap 2, disposisi, RAB proker, dan KTA.', sod: 'Dilarang mencairkan kas sebelum verifikasi Bendahara atau mengubah Pengaturan Sistem.', badgeColor: 'bg-emerald-100 text-emerald-950 border border-emerald-300' },
+        { id: 'sekretaris', label: 'Sekretaris Umum / Sekretaris DPW', category: 'Pimpinan Kesekretariatan (BPH)', workspaces: '5 Ruang Kerja Mandat (Dashboard, Persuratan, Disposisi, Keanggotaan & KTA, Maktabah)', desc: 'Konseptor surat keluar A4, agenda surat masuk, dan verifikasi KTA tahap 1.', approval: 'Draft surat, SK 1-klik, draf disposisi, dan verifikasi KTP.', sod: 'Dilarang mencatat BKM, mencairkan kas, atau membuka #sistem.', badgeColor: 'bg-primary-fixed text-primary border border-primary/30' },
+        { id: 'bendahara', label: 'Bendahara Umum / Bendahara DPW', category: 'Pimpinan Keuangan (BPH)', workspaces: '3 Ruang Kerja Mandat (Dashboard, Kas Syar\'i, Maktabah)', desc: 'Penjaga 4 kantong kas syar\'i, cash buffer Rp 2 Juta, dan rekonsiliasi PSAK 409.', approval: 'Verifikasi kas tahap 1, kas masuk BKM, dan kwitansi dual-slip.', sod: 'Dilarang membuat surat dinas, mengesahkan KTA, atau membuka #sistem.', badgeColor: 'bg-cyan-100 text-cyan-950 border border-cyan-300' },
+        { id: 'pembina', label: 'Dewan Pembina Yayasan', category: 'Dewan Pimpinan Tinggi', workspaces: '7 Ruang Kerja Mandat (Dashboard, Kas, Proker, Keanggotaan, Advokasi, Maktabah, dan #audit Read-Only)', desc: 'Pengarah visi dakwah dan pemantau makro nasional.', approval: 'Pemantauan strategis & audit (tanpa mutasi).', sod: 'Mode Read-Only permanen; dilarang membuka #sistem.', badgeColor: 'bg-purple-100 text-purple-950 border border-purple-300' },
+        { id: 'pengawas', label: 'Dewan Pengawas Yayasan', category: 'Dewan Pengawas Independen', workspaces: '6 Ruang Kerja Mandat (Dashboard, Persuratan, Kas Syar\'i, Proker, Maktabah, dan #audit Read-Only; tanpa #sistem)', desc: 'Pengawas kepatuhan hukum, syariah kas, dan audit trail WORM melalui ruang kerja #audit.', approval: 'Audit forensik dan rekonsiliasi PSAK 409 di #audit.', sod: 'Mode Forensic Read-Only tanpa mutasi dan tanpa akses #sistem.', badgeColor: 'bg-orange-100 text-orange-950 border border-orange-300' },
+        { id: 'ketua_divisi', label: 'Ketua Divisi (7 Divisi Resmi ART Ps 16)', category: 'Pelaksana Program Divisi', workspaces: '4-5 Ruang Kerja Mandat (Dashboard, Proker, Disposisi, Maktabah + Advokasi/Muallaf)', desc: 'Pemimpin operasional program kerja sektoral.', approval: 'Usulan proker, pencairan dana bertahap, LPJ, dan tindak lanjut disposisi.', sod: 'Terkunci pada modul divisinya dan tanpa akses #sistem.', badgeColor: 'bg-teal-100 text-on-surface border border-primary/30' },
+        { id: 'anggota_divisi', label: 'Anggota Divisi / Da\'i Lapangan', category: 'Kader & Pelaksana Lapangan', workspaces: '3-4 Ruang Kerja Mandat (Dashboard, Keanggotaan KTA Pribadi, Maktabah + Muallaf)', desc: 'Pelaksana lapangan dan da\'i bersertifikasi.', approval: 'Presensi kajian QR, lihat KTA pribadi, dan akses Maktabah.', sod: 'Dilarang menerbitkan dokumen eksekutif, kas, atau membuka #sistem.', badgeColor: 'bg-indigo-100 text-indigo-950 border border-indigo-300' }
       ];
       html += `
         <div class="flex flex-col gap-3">
@@ -347,13 +576,13 @@ window.AppWorkspaces.sistem = (() => {
                   <span class="w-6 h-6 rounded-full bg-primary text-white flex items-center justify-center font-bold text-[11px] shrink-0">${idx + 1}</span>
                   <div>
                     <h4 class="font-display font-bold text-sm text-primary">${esc(r.label)}</h4>
-                    <span class="text-[10px] font-mono text-slate-600">${esc(r.id)} | ${esc(r.category)}</span>
+                    <span class="text-[10px] font-mono text-on-surface-variant">${esc(r.id)} | ${esc(r.category)}</span>
                   </div>
                 </div>
                 <span class="px-2.5 py-0.5 rounded text-[10px] font-bold font-mono ${r.badgeColor}">${esc(r.id.toUpperCase())}</span>
               </div>
               <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                <div class="p-2.5 rounded-lg bg-surface-container-low border border-surface-container text-slate-700">${esc(r.workspaces)}</div>
+                <div class="p-2.5 rounded-lg bg-surface-container-low border border-surface-container text-on-surface-variant">${esc(r.workspaces)}</div>
                 <div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950">${esc(r.approval)}</div>
                 <div class="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-950">${esc(r.sod)}</div>
               </div>
@@ -368,8 +597,8 @@ window.AppWorkspaces.sistem = (() => {
         { proses: 'Konseptor & Penerbitan Surat Dinas Keluar', berwenang: 'Sekretaris -> Ketua', terkunci: 'Bendahara, Ketua Divisi, Pembina, Pengawas', status: 'TERKUNCI KETAT' },
         { proses: 'Verifikasi & Pengesahan KTA Anggota', berwenang: 'Sekretaris (KTP) -> Ketua (NIA)', terkunci: 'Bendahara, Divisi Lapangan', status: 'TERKUNCI KETAT' }
       ];
-      html += `
-        <div class="overflow-x-auto rounded-xl border border-surface-container bg-surface-container-lowest shadow-sm">
+      html += wrapTable(`
+        <div class="rounded-xl border border-surface-container bg-surface-container-lowest shadow-sm">
           <table class="w-full text-left text-xs">
             <thead class="bg-surface-container font-bold text-on-surface-variant border-b border-surface-container-high">
               <tr>
@@ -391,17 +620,53 @@ window.AppWorkspaces.sistem = (() => {
             </tbody>
           </table>
         </div>
-      `;
+      `, 'Geser tabel matriks SoD ke kanan untuk melihat status lengkap.');
     }
 
     cIam.innerHTML = html;
+  }
+
+  function normalizeSessionsList(rawList, activeToken) {
+    const list = Array.isArray(rawList) ? rawList.map(s => Object.assign({}, s)) : [];
+    const nowMs = Date.now();
+    let foundCurrent = false;
+
+    return list.map((s) => {
+      const expStr = s.expiresAt || s.expiryTime || '';
+      const parseFn = (typeof App !== 'undefined' && App.util && typeof App.util.parseDate === 'function')
+        ? App.util.parseDate
+        : (typeof State !== 'undefined' && typeof State.parseDate === 'function' ? State.parseDate : null);
+      const expDate = expStr ? (parseFn ? parseFn(expStr) : new Date(expStr)) : null;
+      const expMs = expDate && typeof expDate.getTime === 'function' ? expDate.getTime() : NaN;
+      const isExpired = String(s.status || '').toUpperCase() === 'EXPIRED' || (Number.isFinite(expMs) && expMs < nowMs);
+      s.status = isExpired ? 'EXPIRED' : 'AKTIF';
+
+      const matchesActiveToken = Boolean(activeToken && ((s.token && s.token === activeToken) || (!s.token && s.isCurrent)));
+      if (!isExpired && matchesActiveToken && !foundCurrent) {
+        s.isCurrent = true;
+        foundCurrent = true;
+      } else if (!activeToken && !isExpired && s.isCurrent && !foundCurrent) {
+        s.isCurrent = true;
+        foundCurrent = true;
+      } else {
+        s.isCurrent = Boolean(!isExpired && s.isCurrent && !foundCurrent);
+        if (s.isCurrent) foundCurrent = true;
+      }
+      return s;
+    });
   }
 
   function renderSessionsSubTab() {
     const cSessions = document.getElementById('subtab-sessions-content');
     if (!cSessions) return;
 
-    const sessions = (typeof State.getSessions === 'function' ? State.getSessions() : (State.getDb().sessions || []));
+    const db = State.getDb();
+    const rawSessions = Array.isArray(db.sessions) && db.sessions.length > 0
+      ? db.sessions
+      : (typeof State.getSessions === 'function' ? State.getSessions() : []);
+    const activeToken = (typeof Auth !== 'undefined' && typeof Auth.getToken === 'function') ? Auth.getToken() : '';
+    const sessions = normalizeSessionsList(rawSessions, activeToken);
+    const activeCount = sessions.filter(s => s.status !== 'EXPIRED').length;
     const currentAcc = Auth.getCurrentUser();
     const canRevoke = currentAcc && currentAcc.role === 'superadmin';
 
@@ -410,9 +675,9 @@ window.AppWorkspaces.sistem = (() => {
         <div>
           <div class="flex items-center gap-2">
             <span class="material-symbols-outlined text-primary text-[22px]">devices</span>
-            <h3 class="font-display font-bold text-sm text-primary">Monitoring Sesi Multi-Device Aktif (${sessions.length} Sesi)</h3>
+            <h3 class="font-display font-bold text-sm text-primary">Monitoring Sesi Multi-Device (${activeCount} Aktif, ${sessions.length} Total)</h3>
           </div>
-          <p class="text-xs text-on-surface-variant mt-0.5">Pantau perangkat pengurus yang sedang aktif dan cabut sesi seketika jika diperlukan.</p>
+          <p class="text-xs text-on-surface-variant mt-0.5">Pantau perangkat pengurus yang sedang aktif atau kedaluwarsa dan cabut sesi seketika jika diperlukan.</p>
         </div>
         ${canRevoke && sessions.length > 1 ? `
           <button type="button" onclick="App.revokeAllOtherSessions()" class="min-h-[44px] px-3 py-1.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs shadow flex items-center gap-1.5 shrink-0 transition-all">
@@ -424,18 +689,18 @@ window.AppWorkspaces.sistem = (() => {
     `;
 
     if (sessions.length === 0) {
-      html += `
-        <div class="p-8 rounded-xl bg-white border border-slate-200 text-center text-xs text-slate-600">
+      html += renderSubtabRepoStateHtml('daftar sesi perangkat aktif', `
+        <div class="p-8 rounded-xl bg-surface-container-lowest border border-surface-container text-center text-xs text-on-surface-variant">
           Tidak ada sesi perangkat aktif yang tercatat atau peran Anda tidak memiliki akses daftar sesi.
         </div>
-      `;
+      `);
     } else {
-      html += `
-        <div class="overflow-x-auto rounded-xl border border-surface-container bg-surface-container-lowest shadow-sm">
+      html += wrapTable(`
+        <div class="rounded-xl border border-surface-container bg-surface-container-lowest shadow-sm">
           <table class="w-full text-left text-xs">
             <thead class="bg-surface-container font-bold text-on-surface-variant border-b border-surface-container-high">
               <tr>
-                <th class="px-4 py-3">Pengguna &amp; Token</th>
+                <th class="px-4 py-3">Pengguna dan Sesi</th>
                 <th class="px-4 py-3">Perangkat</th>
                 <th class="px-4 py-3">Alamat IP</th>
                 <th class="px-4 py-3">Waktu Login</th>
@@ -446,32 +711,39 @@ window.AppWorkspaces.sistem = (() => {
             </thead>
             <tbody class="divide-y divide-surface-container">
               ${sessions.map(s => {
-                const isMe = currentAcc && (s.username === currentAcc.username) && (s.token === Auth.getToken() || s.isCurrent);
+                const isMe = Boolean(s.isCurrent);
+                const isExpired = s.status === 'EXPIRED';
                 const deviceText = String(s.device || 'Web Browser');
+                const sessionKey = s.sessionId || s.token || '';
+                const isRowBusy = busySessionIds.has(sessionKey);
+                const tokenDisplay = s.tokenMasked || (s.token ? String(s.token).substring(0, 12) + '...' : (s.sessionId ? 'ID:' + String(s.sessionId).substring(0, 12) : '-'));
                 return `
-                  <tr class="hover:bg-surface-container-low transition-colors ${isMe ? 'bg-primary-container/10' : ''}">
+                  <tr class="hover:bg-[#F2ECDC] transition-colors ${isMe ? 'bg-[#EAF3E0]/70' : isExpired ? 'bg-[#F2ECDC]/60 opacity-85' : ''}">
                     <td class="px-4 py-3">
-                      <span class="font-bold text-primary block">${esc(s.username)} ${isMe ? '<span class="text-[10px] text-emerald-800 font-bold px-1.5 bg-emerald-100 rounded ml-1">(Sesi Ini)</span>' : ''}</span>
-                      <span class="text-[10px] text-on-surface-variant font-mono">Token: ${esc(String(s.token || '').substring(0, 16))}...</span>
+                      <span class="font-bold text-[#9A3412] block">${esc(s.username)} ${isMe ? '<span class="text-[10px] text-[#143D17] font-mono font-bold px-1.5 py-0.5 bg-[#EAF3E0] border border-[#1E6B2E] rounded-[3px] ml-1">(Sesi Ini)</span>' : ''}</span>
+                      <span class="text-[10px] text-[#4A4238] font-mono">Sesi: ${esc(tokenDisplay)}</span>
                     </td>
                     <td class="px-4 py-3">
                       <div class="flex items-center gap-1.5">
-                        <span class="material-symbols-outlined text-[16px] text-gray-600">${deviceText.toLowerCase().includes('mobile') || deviceText.toLowerCase().includes('safari') ? 'smartphone' : 'laptop'}</span>
-                        <span class="font-medium text-gray-800">${esc(deviceText)}</span>
+                        <span class="material-symbols-outlined text-[16px] text-[#4A4238]">${deviceText.toLowerCase().includes('mobile') || deviceText.toLowerCase().includes('safari') ? 'smartphone' : 'laptop'}</span>
+                        <span class="font-medium text-[#1B1712]">${esc(deviceText)}</span>
                       </div>
                     </td>
-                    <td class="px-4 py-3 font-mono text-gray-600 tabular-nums">${esc(s.ipAddress || s.ip || '-')}</td>
-                    <td class="px-4 py-3 text-gray-600 tabular-nums">${esc(App.util.formatTanggalDisplay(s.loginAt || s.loginTime))}</td>
-                    <td class="px-4 py-3 text-gray-600 tabular-nums">${esc(App.util.formatTanggalDisplay(s.expiresAt || s.expiryTime))}</td>
+                    <td class="px-4 py-3 font-mono text-[#4A4238] tabular-nums">${esc(s.ipAddress || s.ip || '-')}</td>
+                    <td class="px-4 py-3 text-[#4A4238] tabular-nums">${esc(App.util.formatTanggalDisplay(s.loginAt || s.loginTime))}</td>
+                    <td class="px-4 py-3 text-[#4A4238] tabular-nums">${esc(App.util.formatTanggalDisplay(s.expiresAt || s.expiryTime))}</td>
                     <td class="px-4 py-3 text-center">
-                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">${esc(s.status || 'AKTIF')}</span>
+                      ${isExpired
+                        ? '<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#FCEAEA] text-[#9A2121] border border-[#B3261E]">KEDALUWARSA</span>'
+                        : '<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]">AKTIF</span>'
+                      }
                     </td>
                     <td class="px-4 py-3 text-right">
                       ${canRevoke ? `
-                        <button type="button" onclick="App.revokeSession('${esc(s.token)}')" class="min-h-[44px] px-3 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold transition-all">
-                          Cabut Sesi
+                        <button type="button" ${isRowBusy ? 'disabled' : ''} onclick="App.revokeSession('${esc(sessionKey)}')" class="min-h-[44px] px-3 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                          ${isRowBusy ? 'Mencabut...' : 'Cabut Sesi'}
                         </button>
-                      ` : '<span class="text-[11px] text-slate-500">Hanya Superadmin</span>'}
+                      ` : '<span class="text-[11px] text-on-surface-variant">Hanya Superadmin</span>'}
                     </td>
                   </tr>
                 `;
@@ -479,12 +751,30 @@ window.AppWorkspaces.sistem = (() => {
             </tbody>
           </table>
         </div>
-      `;
+      `, 'Geser tabel sesi ke kanan untuk melihat status dan aksi.');
     }
     cSessions.innerHTML = html;
   }
 
   function getDeadlockItems() {
+    const user = (typeof Auth !== 'undefined' && typeof Auth.getCurrentUser === 'function')
+      ? Auth.getCurrentUser()
+      : null;
+    if (typeof App !== 'undefined' && App.util && typeof App.util.getDeadlockQueue === 'function') {
+      const unified = App.util.getDeadlockQueue(user);
+      return unified.map(item => ({
+        type: item.type || item.docType || 'surat',
+        typeLabel: item.label || item.typeLabel || item.type || 'DOKUMEN',
+        id: item.id,
+        nomor: item.nomor || item.id,
+        perihal: item.title || item.perihal || '-',
+        pemohon: item.pemohon || 'Pengurus APII',
+        wilayah: item.tenantId || item.wilayah || 'DPP_PUSAT',
+        tanggal: item.createdAt || item.tanggal || '',
+        status: item.status || 'PENDING',
+        stuckReason: item.stuckReason || `Status tertunda: ${item.status || 'PENDING'}`
+      }));
+    }
     const db = State.getDb();
     if (Array.isArray(db.deadlockQueue)) {
       return db.deadlockQueue;
@@ -540,10 +830,10 @@ window.AppWorkspaces.sistem = (() => {
                 <div class="flex flex-col gap-2">
                   <div class="flex items-center justify-between gap-2">
                     <span class="px-2 py-0.5 rounded text-[10px] font-bold ${badgeColor}">${esc((item.typeLabel || item.type).toUpperCase())}</span>
-                    <span class="text-[10px] text-gray-600 font-mono">${esc(App.util.formatTanggalDisplay(item.tanggal))}</span>
+                    <span class="text-[10px] text-on-surface-variant font-mono">${esc(App.util.formatTanggalDisplay(item.tanggal))}</span>
                   </div>
                   <div>
-                    <span class="text-[11px] font-mono font-bold text-gray-700 block">${esc(item.nomor || item.id)}</span>
+                    <span class="text-[11px] font-mono font-bold text-on-surface-variant block">${esc(item.nomor || item.id)}</span>
                     <h4 class="font-bold text-sm text-primary mt-0.5 leading-snug">${esc(item.perihal)}</h4>
                   </div>
                   <div class="text-xs text-on-surface-variant">
@@ -573,6 +863,7 @@ window.AppWorkspaces.sistem = (() => {
   }
 
   function switchSettingsScope(scope) {
+    if (!requireSuperadmin('Scope Pengaturan Sistem')) return;
     currentSettingsScope = scope;
     renderSettingsSubTab();
   }
@@ -616,37 +907,44 @@ window.AppWorkspaces.sistem = (() => {
   function updateUploadThumbnail(target, url) {
     const container = document.getElementById(`preview-${target}-container`);
     if (!container) return;
-    const fileInputId = target === 'stempel' ? 'upload-stempel-file' : (target === 'ketua' ? 'upload-ketua-ttd' : 'upload-sek-ttd');
-    const targetUrlInputId = target === 'stempel' ? 'settings-stempel-url' : (target === 'ketua' ? 'settings-ketua-ttd-url' : 'settings-sek-ttd-url');
-    const labelText = url ? `Ganti File ${target.toUpperCase()}` : `Pilih File ${target.toUpperCase()}`;
+    const safeTarget = ['stempel', 'ketua', 'sekretaris'].includes(target) ? target : 'ketua';
+    const fileInputId = safeTarget === 'stempel' ? 'upload-stempel-file' : (safeTarget === 'ketua' ? 'upload-ketua-ttd' : 'upload-sek-ttd');
+    const targetUrlInputId = safeTarget === 'stempel' ? 'settings-stempel-url' : (safeTarget === 'ketua' ? 'settings-ketua-ttd-url' : 'settings-sek-ttd-url');
+    const safeUrl = sanitizeMediaUrl(url, 'image/png');
+    const labelText = safeUrl ? `Ganti File ${safeTarget.toUpperCase()}` : `Pilih File ${safeTarget.toUpperCase()}`;
 
     container.innerHTML = `
       <div class="flex items-center gap-3">
         <label class="min-h-[44px] px-3 py-1.5 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary-container cursor-pointer flex items-center gap-1.5 transition-all shadow-sm">
           <span class="material-symbols-outlined text-[16px]">upload_file</span>
-          <span>${labelText}</span>
+          <span>${esc(labelText)}</span>
           <input type="file" id="${fileInputId}" accept="image/*" class="hidden">
         </label>
-        ${url ? `
-          <button type="button" onclick="App.clearUploadedImage('${target}')" class="min-h-[44px] px-2.5 py-1.5 rounded-xl border border-rose-300 text-rose-700 text-xs font-semibold hover:bg-rose-50 flex items-center gap-1">
+        ${safeUrl ? `
+          <button type="button" data-clear-upload="${esc(safeTarget)}" class="min-h-[44px] px-2.5 py-1.5 rounded-xl border border-rose-300 text-rose-700 text-xs font-semibold hover:bg-rose-50 flex items-center gap-1">
             <span class="material-symbols-outlined text-[15px]">delete</span>
             <span>Hapus File</span>
           </button>
         ` : ''}
       </div>
-      ${url ? `
+      ${safeUrl ? `
         <div class="mt-2 p-2 rounded-lg bg-surface-container-lowest border border-surface-container flex items-center gap-2">
-          <img src="${url}" alt="Preview ${target}" class="h-12 max-w-[140px] object-contain border border-dashed border-gray-300 p-1 rounded bg-white">
-          <span class="text-[11px] text-gray-600 font-mono">Terpasang aktif</span>
+          <img src="${esc(safeUrl)}" alt="Preview ${esc(safeTarget)}" class="h-12 max-w-[140px] object-contain border border-dashed border-surface-container-highest p-1 rounded bg-surface-container-lowest">
+          <span class="text-[11px] text-on-surface-variant font-mono">Terpasang aktif</span>
         </div>
       ` : ''}
     `;
+
+    const clearBtn = container.querySelector('[data-clear-upload]');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => clearUploadedImage(safeTarget));
+    }
 
     const newFileInput = document.getElementById(fileInputId);
     if (newFileInput) {
       newFileInput.addEventListener('change', (e) => {
         handleImageFileUpload(e.target, targetUrlInputId, (newUrl) => {
-          updateUploadThumbnail(target, newUrl);
+          updateUploadThumbnail(safeTarget, newUrl);
           syncSettingsPreview();
         });
       });
@@ -703,7 +1001,7 @@ window.AppWorkspaces.sistem = (() => {
   function collectSettingsForm(activeScope) {
     const ketumVal = document.getElementById('settings-ketum')?.value.trim() || '';
     const sekjenVal = document.getElementById('settings-sekjen')?.value.trim() || '';
-    const kop3Val = document.getElementById('settings-kop3')?.value.trim() || document.getElementById('settings-ahu')?.value.trim() || '';
+    const kop3Val = document.getElementById('settings-kop3')?.value.trim() || '';
     return {
       scope: activeScope,
       ketuaUmum: ketumVal,
@@ -729,7 +1027,6 @@ window.AppWorkspaces.sistem = (() => {
       kopBaris1: document.getElementById('settings-kop1')?.value.trim() || '',
       kopBaris2: document.getElementById('settings-kop2')?.value.trim() || '',
       kopBaris3: kop3Val,
-      kopAhu: kop3Val,
       kopAlamat: document.getElementById('settings-alamat')?.value.trim() || '',
       kopTelepon: document.getElementById('settings-telepon')?.value.trim() || '',
       kopEmail: document.getElementById('settings-email')?.value.trim() || '',
@@ -738,7 +1035,7 @@ window.AppWorkspaces.sistem = (() => {
       fontFamily: document.getElementById('settings-font-family')?.value || 'times',
       fontSize: document.getElementById('settings-font-size')?.value || '12pt',
       lineSpacing: document.getElementById('settings-line-spacing')?.value || '1.25',
-      kotaSurat: document.getElementById('settings-kota-surat')?.value.trim() || 'Jakarta',
+      kotaSurat: document.getElementById('settings-kota-surat')?.value.trim() || 'Jakarta Pusat',
       showBismillah: document.getElementById('settings-show-bismillah')?.checked !== false,
       showHijriDate: document.getElementById('settings-show-hijri')?.checked !== false,
       modelTtd: document.getElementById('settings-model-ttd')?.value || 'dual',
@@ -758,13 +1055,33 @@ window.AppWorkspaces.sistem = (() => {
     };
   }
 
+  function getNextPreviewLetterNumber(activeScope) {
+    if (typeof State !== 'undefined' && typeof State.generateNextNomorSurat === 'function') {
+      return State.generateNextNomorSurat('SURAT_MANDAT', activeScope);
+    }
+    const db = (typeof State !== 'undefined' && typeof State.getDb === 'function') ? State.getDb() : {};
+    const suratList = Array.isArray(db.surat) ? db.surat : [];
+    const tenantCode = activeScope === 'DPP_PUSAT' ? 'DPP-APII' : activeScope.replace(/_/g, '-');
+    let maxSeq = 0;
+    suratList.forEach(s => {
+      if (!s.nomorSurat) return;
+      const parts = String(s.nomorSurat).split('/');
+      if (parts.length >= 4 && parts[1] && parts[1].endsWith(tenantCode)) {
+        const n = parseInt(parts[0], 10);
+        if (!isNaN(n) && n > maxSeq) maxSeq = n;
+      }
+    });
+    const nextSeq = String(maxSeq + 1).padStart(3, '0');
+    return `${nextSeq}/SM-${tenantCode}/XI/2026`;
+  }
+
   function syncSettingsPreview() {
     const previewContainer = document.getElementById('settings-live-a4-preview');
     if (!previewContainer || typeof A4Lib === 'undefined') return;
     const activeScope = currentSettingsScope || 'DPP_PUSAT';
     const override = collectSettingsForm(activeScope);
     const dummyData = {
-      nomorSurat: activeScope === 'DPP_PUSAT' ? '018/SM-DPP-APII/XI/2026' : `008/SM-${activeScope}/XI/2026`,
+      nomorSurat: getNextPreviewLetterNumber(activeScope),
       lampiran: '1 Berkas Ketetapan',
       perihal: 'Instruksi Standardisasi Format Naskah Dinas & KOP Terpadu',
       tujuan: 'Seluruh Pimpinan Wilayah (DPW) & Divisi Kerja APII',
@@ -774,6 +1091,7 @@ window.AppWorkspaces.sistem = (() => {
   }
 
   async function saveSettingsPayload(activeScope, newSettings, successMsg) {
+    if (!requireSuperadmin('Simpan Master Pengaturan')) return;
     if (busy) return;
     busy = true;
     const btn = document.getElementById('btn-save-master-settings');
@@ -809,6 +1127,7 @@ window.AppWorkspaces.sistem = (() => {
   }
 
   function resetSettingsToDefault(scope) {
+    if (!requireSuperadmin('Reset Master Pengaturan')) return;
     const targetScope = scope || currentSettingsScope || 'DPP_PUSAT';
     App.openConfirmDialog(
       'Reset Layout & KOP Surat',
@@ -818,11 +1137,11 @@ window.AppWorkspaces.sistem = (() => {
           scope: 'DPP_PUSAT', scopeLabel: 'DPP Pusat (Nasional)', level: 'DPP',
           logoUrl: './logo_apii.png', logoSecondaryUrl: './logo_apii.png', logoLayout: 'left', logoSize: 76,
           kopBaris1: 'YAYASAN APOLOGET ISLAM INDONESIA (APII)', kopBaris2: 'DEWAN PENGURUS PUSAT',
-          kopBaris3: 'SK KEMENKUMHAM RI NO. AHU-0014970.AH.01.04.TAHUN 2023',
+          kopBaris3: 'DEWAN PIMPINAN PUSAT (NASIONAL)',
           kopAlamat: 'Gedung Pusat Dakwah APII, Jl. Kramat Raya No. 45, Senen, Jakarta Pusat 10450',
-          kopTelepon: '+62 813-5857-5678', kopEmail: 'sekretariat@apologetislamindonesia.or.id',
-          kopWebsite: 'https://apologetislamindonesia.or.id', kopDivider: 'double_black',
-          fontFamily: 'times', fontSize: '12pt', lineSpacing: '1.25', showBismillah: true, showHijriDate: true, kotaSurat: 'Jakarta',
+          kopTelepon: '+62 813-5857-5678', kopEmail: 'sekretariat@apologetislamindonesia.org',
+          kopWebsite: '', kopDivider: 'double_black',
+          fontFamily: 'times', fontSize: '12pt', lineSpacing: '1.25', showBismillah: true, showHijriDate: true, kotaSurat: 'Jakarta Pusat',
           modelTtd: 'dual', spesimenTtdType: 'digital_paraf', stempelAktif: true, stempelMode: 'vektor',
           stempelTeksLuar: 'YAYASAN APOLOGET ISLAM INDONESIA', stempelTeksDalam: 'DEWAN PENGURUS PUSAT',
           stempelWarna: '#065f46', stempelPosisi: 'overlap_left', stempelSize: 112, stempelOpacity: 85, stempelOffsetX: -24, stempelOffsetY: 8, stempelRotasi: -12,
@@ -833,9 +1152,9 @@ window.AppWorkspaces.sistem = (() => {
           kopBaris1: 'YAYASAN APOLOGET ISLAM INDONESIA (APII)', kopBaris2: `DEWAN PENGURUS WILAYAH (${targetScope})`,
           kopBaris3: `WILAYAH KERJA PERWAKILAN REGIONAL ${targetScope}`,
           kopAlamat: 'Graha Dakwah DPW Regional APII', kopTelepon: '+62 812-3456-7891',
-          kopEmail: `dpw.${targetScope.toLowerCase()}@apologetislamindonesia.or.id`,
-          kopWebsite: 'https://apologetislamindonesia.or.id', kopDivider: 'double_black',
-          fontFamily: 'times', fontSize: '12pt', lineSpacing: '1.25', showBismillah: true, showHijriDate: true, kotaSurat: 'Kedudukan Wilayah',
+          kopEmail: `dpw.${targetScope.toLowerCase()}@apologetislamindonesia.org`,
+          kopWebsite: '', kopDivider: 'double_black',
+          fontFamily: 'times', fontSize: '12pt', lineSpacing: '1.25', showBismillah: true, showHijriDate: true, kotaSurat: 'Jakarta Selatan',
           modelTtd: 'dual', spesimenTtdType: 'digital_paraf', stempelAktif: true, stempelMode: 'vektor',
           stempelTeksLuar: 'YAYASAN APOLOGET ISLAM INDONESIA', stempelTeksDalam: targetScope,
           stempelWarna: '#1e3a8a', stempelPosisi: 'overlap_left', stempelSize: 112, stempelOpacity: 85, stempelOffsetX: -24, stempelOffsetY: 8, stempelRotasi: -10,
@@ -847,9 +1166,287 @@ window.AppWorkspaces.sistem = (() => {
   }
 
   async function saveMasterSettings() {
+    if (!requireSuperadmin('Simpan Master Pengaturan')) return;
     const activeScope = currentSettingsScope || 'DPP_PUSAT';
     const newSettings = collectSettingsForm(activeScope);
     await saveSettingsPayload(activeScope, newSettings, `Master Pengaturan & KOP untuk ${activeScope} berhasil disimpan!`);
+  }
+
+  function selectPublicKtaStatus(statusVal) {
+    const clean = ['BUKA', 'PENDING', 'TUTUP'].includes(String(statusVal || '').toUpperCase())
+      ? String(statusVal).toUpperCase()
+      : 'BUKA';
+    const hiddenEl = document.getElementById('pub-ctrl-kta-status');
+    if (hiddenEl) hiddenEl.value = clean;
+
+    document.querySelectorAll('[data-pub-kta-status]').forEach((btn) => {
+      const code = btn.getAttribute('data-pub-kta-status');
+      const isSelected = code === clean;
+      btn.setAttribute('aria-checked', isSelected ? 'true' : 'false');
+      if (isSelected) {
+        if (code === 'BUKA') {
+          btn.className = 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#1E6B2E] bg-[#143D17] text-[#FAF6EC] shadow-btn transition-colors';
+        } else if (code === 'PENDING') {
+          btn.className = 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#A67C52] bg-[#7A4B12] text-[#FAF6EC] shadow-btn transition-colors';
+        } else {
+          btn.className = 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#B3261E] bg-[#9A2121] text-[#FAF6EC] shadow-btn transition-colors';
+        }
+      } else {
+        btn.className = 'min-h-[44px] px-4 py-2 text-xs font-semibold border border-[#1B1712] bg-[#FAF6EC] hover:bg-[#F2ECDC] text-[#1B1712] transition-colors';
+      }
+    });
+
+    const msgWrap = document.getElementById('pub-ctrl-kta-message-wrap');
+    if (msgWrap) {
+      if (clean === 'BUKA') msgWrap.classList.add('hidden');
+      else msgWrap.classList.remove('hidden');
+    }
+  }
+
+  function collectPublicControlsForm() {
+    const statusRaw = document.getElementById('pub-ctrl-kta-status')?.value || 'BUKA';
+    const ktaStatus = ['BUKA', 'PENDING', 'TUTUP'].includes(statusRaw) ? statusRaw : 'BUKA';
+    const readToggle = (id, fallback) => {
+      const el = document.getElementById(id);
+      return el ? Boolean(el.checked) : fallback;
+    };
+    const readText = (id) => document.getElementById(id)?.value.trim() || '';
+
+    return {
+      show_profil: readToggle('pub-toggle-profil', true),
+      show_peta: readToggle('pub-toggle-peta', true),
+      show_warta: readToggle('pub-toggle-warta', true),
+      show_agenda: readToggle('pub-toggle-agenda', true),
+      show_infaq: readToggle('pub-toggle-infaq', true),
+      show_konsultasi: readToggle('pub-toggle-konsultasi', true),
+      show_advokasi: readToggle('pub-toggle-advokasi', true),
+      show_verifikasi: readToggle('pub-toggle-verifikasi', false),
+      show_kontak: readToggle('pub-toggle-kontak', true),
+      kta_status: ktaStatus,
+      kta_message: readText('pub-ctrl-kta-message'),
+      section_copy: {
+        ticker: readText('pub-copy-ticker'),
+        hero_title: readText('pub-copy-hero-title'),
+        hero_subtitle: readText('pub-copy-hero-subtitle'),
+        profil_heading: readText('pub-copy-profil-heading'),
+        peta_heading: readText('pub-copy-peta-heading'),
+        warta_heading: readText('pub-copy-warta-heading'),
+        agenda_heading: readText('pub-copy-agenda-heading'),
+        infaq_heading: readText('pub-copy-infaq-heading'),
+        daftar_heading: readText('pub-copy-daftar-heading'),
+        konsultasi_heading: readText('pub-copy-konsultasi-heading'),
+        advokasi_heading: readText('pub-copy-advokasi-heading'),
+        verifikasi_heading: readText('pub-copy-verifikasi-heading'),
+        kontak_heading: readText('pub-copy-kontak-heading')
+      }
+    };
+  }
+
+  async function savePublicPortalControls() {
+    if (!requireSuperadmin('Simpan Kontrol Publik')) return;
+    if (busy) return;
+    busy = true;
+    const btn = document.getElementById('btn-save-public-controls');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+    }
+    try {
+      const publicControls = collectPublicControlsForm();
+      const serverPayload = (typeof SistemModule !== 'undefined' && typeof SistemModule.toServerSettings === 'function')
+        ? SistemModule.toServerSettings({ publicControls })
+        : {
+            PUBLIC_SHOW_VERIFIKASI: publicControls.show_verifikasi ? 'TRUE' : 'FALSE',
+            PUBLIC_SHOW_PROFIL: publicControls.show_profil ? 'TRUE' : 'FALSE',
+            PUBLIC_SHOW_WARTA: publicControls.show_warta ? 'TRUE' : 'FALSE',
+            PUBLIC_SHOW_AGENDA: publicControls.show_agenda ? 'TRUE' : 'FALSE',
+            PUBLIC_SHOW_INFAQ: publicControls.show_infaq ? 'TRUE' : 'FALSE',
+            PUBLIC_SHOW_PETA: publicControls.show_peta ? 'TRUE' : 'FALSE',
+            PUBLIC_SHOW_KONSULTASI: publicControls.show_konsultasi ? 'TRUE' : 'FALSE',
+            PUBLIC_SHOW_ADVOKASI: publicControls.show_advokasi ? 'TRUE' : 'FALSE',
+            PUBLIC_SHOW_KONTAK: publicControls.show_kontak ? 'TRUE' : 'FALSE',
+            PUBLIC_KTA_STATUS: publicControls.kta_status,
+            PUBLIC_KTA_MESSAGE: publicControls.kta_message,
+            PUBLIC_SECTION_COPY: JSON.stringify(publicControls.section_copy)
+          };
+      const res = await Repo.call('saveSettings', { wilayah_id: 'DPP_PUSAT', settings: serverPayload });
+      if (!res || !res.ok) {
+        App.showToast((res && res.error) || 'Gagal menyimpan pengaturan halaman publik.', 'error');
+        return;
+      }
+      if (typeof SistemModule !== 'undefined' && typeof SistemModule.applySettingsToCache === 'function') {
+        SistemModule.applySettingsToCache((res.data && res.data.settings) || serverPayload);
+      }
+      const auditRes = await Repo.call('getSettingsAudit', {});
+      if (auditRes && auditRes.ok && auditRes.data && Array.isArray(auditRes.data.list) && typeof SistemModule !== 'undefined' && typeof SistemModule.applySettingsAuditList === 'function') {
+        SistemModule.applySettingsAuditList(auditRes.data.list);
+      }
+      App.showToast('Pengaturan tampilan halaman publik berhasil disimpan.');
+      renderSettingsSubTab();
+    } finally {
+      busy = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Simpan Kontrol Publik';
+      }
+    }
+  }
+
+  function renderPublicControlsCard(isSuperadmin) {
+    const pc = (typeof State !== 'undefined' && typeof State.getPublicControls === 'function')
+      ? State.getPublicControls()
+      : {
+          show_verifikasi: false,
+          show_profil: true,
+          show_warta: true,
+          show_agenda: true,
+          show_infaq: true,
+          show_peta: true,
+          show_konsultasi: true,
+          show_advokasi: true,
+          show_kontak: true,
+          kta_status: 'BUKA',
+          kta_message: '',
+          section_copy: {}
+        };
+    const sc = pc.section_copy || {};
+    const ktaOptions = [
+      { code: 'BUKA', label: 'Buka (Aktif)' },
+      { code: 'PENDING', label: 'Pending (Ditunda)' },
+      { code: 'TUTUP', label: 'Tutup' }
+    ];
+    const toggleItems = [
+      { id: 'pub-toggle-profil', key: 'show_profil', label: 'Profil Ringkas Yayasan' },
+      { id: 'pub-toggle-peta', key: 'show_peta', label: 'Peta Dakwah & Sebaran DPW' },
+      { id: 'pub-toggle-warta', key: 'show_warta', label: 'Warta & Maklumat' },
+      { id: 'pub-toggle-agenda', key: 'show_agenda', label: 'Agenda & RSVP' },
+      { id: 'pub-toggle-infaq', key: 'show_infaq', label: 'Infaq, Wakaf & Transparansi Kas' },
+      { id: 'pub-toggle-konsultasi', key: 'show_konsultasi', label: 'Konsultasi Akidah & Syariah' },
+      { id: 'pub-toggle-advokasi', key: 'show_advokasi', label: 'Layanan Advokasi LBH' },
+      { id: 'pub-toggle-verifikasi', key: 'show_verifikasi', label: 'Cek Surat & KTA (Verifikasi)' },
+      { id: 'pub-toggle-kontak', key: 'show_kontak', label: 'Kontak & Kebijakan Privasi' }
+    ];
+    const headingInputs = [
+      { id: 'pub-copy-profil-heading', key: 'profil_heading', label: 'Judul Bagian Profil' },
+      { id: 'pub-copy-peta-heading', key: 'peta_heading', label: 'Judul Bagian Peta Dakwah' },
+      { id: 'pub-copy-warta-heading', key: 'warta_heading', label: 'Judul Bagian Warta' },
+      { id: 'pub-copy-agenda-heading', key: 'agenda_heading', label: 'Judul Bagian Agenda' },
+      { id: 'pub-copy-infaq-heading', key: 'infaq_heading', label: 'Judul Bagian Infaq & Kas' },
+      { id: 'pub-copy-daftar-heading', key: 'daftar_heading', label: 'Judul Bagian Daftar KTA' },
+      { id: 'pub-copy-konsultasi-heading', key: 'konsultasi_heading', label: 'Judul Bagian Konsultasi' },
+      { id: 'pub-copy-advokasi-heading', key: 'advokasi_heading', label: 'Judul Bagian Advokasi' },
+      { id: 'pub-copy-verifikasi-heading', key: 'verifikasi_heading', label: 'Judul Bagian Verifikasi' },
+      { id: 'pub-copy-kontak-heading', key: 'kontak_heading', label: 'Judul Bagian Kontak' }
+    ];
+
+    return `
+      <form id="form-public-portal-controls" class="p-4 sm:p-5 rounded-2xl bg-surface-container-lowest border-2 border-[#B8A586] shadow-sm flex flex-col gap-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-surface-container pb-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">public</span>
+              <h3 class="font-display font-bold text-sm text-primary">Kontrol Tampilan &amp; Fitur Website Publik</h3>
+            </div>
+            <p class="text-xs text-on-surface-variant mt-0.5">Atur pendaftaran KTA, bagian yang tampil, dan teks halaman publik.</p>
+          </div>
+          ${isSuperadmin ? `
+            <button type="button" id="btn-save-public-controls" class="min-h-[44px] px-4 py-2 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow flex items-center justify-center gap-1.5 shrink-0 transition-all">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">save</span>
+              <span>Simpan Kontrol Publik</span>
+            </button>
+          ` : ''}
+        </div>
+
+        <!-- (a) Status Daftar KTA -->
+        <div class="p-3.5 rounded-xl bg-surface-container-low border border-surface-container flex flex-col gap-3">
+          <div>
+            <span class="block text-xs font-bold text-primary">1. Status Pendaftaran KTA Publik</span>
+            <span class="text-[11px] text-on-surface-variant">Pilih apakah formulir daftar KTA terbuka, ditunda sementara, atau ditutup.</span>
+          </div>
+          <input type="hidden" id="pub-ctrl-kta-status" value="${esc(pc.kta_status || 'BUKA')}" />
+          <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Status Pendaftaran KTA Publik">
+            ${ktaOptions.map(opt => {
+              const isSelected = (pc.kta_status || 'BUKA') === opt.code;
+              let cls = 'min-h-[44px] px-4 py-2 text-xs font-semibold border border-[#1B1712] bg-[#FAF6EC] hover:bg-[#F2ECDC] text-[#1B1712] transition-colors';
+              if (isSelected) {
+                cls = opt.code === 'BUKA'
+                  ? 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#1E6B2E] bg-[#143D17] text-[#FAF6EC] shadow-btn transition-colors'
+                  : (opt.code === 'PENDING'
+                    ? 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#A67C52] bg-[#7A4B12] text-[#FAF6EC] shadow-btn transition-colors'
+                    : 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#B3261E] bg-[#9A2121] text-[#FAF6EC] shadow-btn transition-colors');
+              }
+              return `
+                <button type="button" role="radio" aria-checked="${isSelected ? 'true' : 'false'}" data-pub-kta-status="${opt.code}" ${isSuperadmin ? '' : 'disabled'} class="${cls}">
+                  ${esc(opt.label)}
+                </button>
+              `;
+            }).join('')}
+          </div>
+          <div id="pub-ctrl-kta-message-wrap" class="${(pc.kta_status || 'BUKA') === 'BUKA' ? 'hidden' : ''}">
+            <label for="pub-ctrl-kta-message" class="block text-[11px] font-bold text-on-surface mb-1">Pesan Pemberitahuan (Untuk Status Pending / Tutup)</label>
+            <input type="text" id="pub-ctrl-kta-message" value="${esc(pc.kta_message || '')}" ${isSuperadmin ? '' : 'disabled'} placeholder="Contoh: Pendaftaran KTA sedang ditunda sementara hingga rapat kerja selesai." class="w-full min-h-[44px] px-3 py-2 rounded-xl bg-surface-container-lowest border border-surface-container-high text-xs" />
+          </div>
+        </div>
+
+        <!-- (b) Toggle Bagian Halaman Publik -->
+        <div class="flex flex-col gap-2">
+          <div>
+            <span class="block text-xs font-bold text-primary">2. Bagian Halaman Publik yang Ditampilkan</span>
+            <span class="text-[11px] text-on-surface-variant">Cek Surat &amp; KTA (Verifikasi) nonaktif secara bawaan.</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            ${toggleItems.map(item => {
+              const checked = Boolean(pc[item.key]);
+              return `
+                <label for="${item.id}" class="min-h-[48px] px-3 py-2 rounded-xl border border-surface-container-high bg-surface-container-low hover:bg-surface-container cursor-pointer flex items-center justify-between gap-2 transition-colors">
+                  <div class="min-w-0 flex-1">
+                    <span class="block text-xs font-semibold text-on-surface leading-snug">${esc(item.label)}</span>
+                    <span data-pub-toggle-state="${item.key}" class="${checked ? 'text-[10px] font-mono font-bold px-2 py-0.5 rounded-[3px] bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E] inline-block mt-1' : 'text-[10px] font-mono font-bold px-2 py-0.5 rounded-[3px] bg-[#F2ECDC] text-[#4A4238] border border-[#DCD5C2] inline-block mt-1'}">${checked ? 'Tampil' : 'Tersembunyi'}</span>
+                  </div>
+                  <span class="relative inline-flex items-center shrink-0">
+                    <input type="checkbox" id="${item.id}" data-pub-toggle="${item.key}" ${checked ? 'checked' : ''} ${isSuperadmin ? '' : 'disabled'} class="sr-only peer" />
+                    <span class="w-11 h-6 rounded-full border-2 border-[#1B1712] bg-[#DCD5C2] peer-checked:bg-[#1B1712] transition-colors relative after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:rounded-full after:bg-[#FAF6EC] after:border after:border-[#1B1712]/30 after:transition-transform peer-checked:after:translate-x-5"></span>
+                  </span>
+                </label>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <!-- (c) Teks Pengumuman & Judul Bagian -->
+        <div class="flex flex-col gap-3 pt-1 border-t border-surface-container">
+          <span class="block text-xs font-bold text-primary">3. Teks Pengumuman &amp; Judul Halaman Publik</span>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label for="pub-copy-ticker" class="block text-[11px] font-bold text-on-surface mb-1">Teks Pengumuman Berjalan (Ticker)</label>
+              <input type="text" id="pub-copy-ticker" value="${esc(sc.ticker || '')}" ${isSuperadmin ? '' : 'disabled'} placeholder="Kosongkan untuk pakai pengumuman bawaan" class="w-full min-h-[44px] px-3 py-2 rounded-xl bg-surface-container-low border border-surface-container-high text-xs" />
+            </div>
+            <div>
+              <label for="pub-copy-hero-title" class="block text-[11px] font-bold text-on-surface mb-1">Judul Utama Beranda</label>
+              <input type="text" id="pub-copy-hero-title" value="${esc(sc.hero_title || '')}" ${isSuperadmin ? '' : 'disabled'} placeholder="Kosongkan untuk pakai judul bawaan" class="w-full min-h-[44px] px-3 py-2 rounded-xl bg-surface-container-low border border-surface-container-high text-xs" />
+            </div>
+          </div>
+          <div>
+            <label for="pub-copy-hero-subtitle" class="block text-[11px] font-bold text-on-surface mb-1">Subjudul Beranda</label>
+            <textarea id="pub-copy-hero-subtitle" rows="2" ${isSuperadmin ? '' : 'disabled'} placeholder="Kosongkan untuk pakai deskripsi bawaan" class="w-full px-3 py-2 rounded-xl bg-surface-container-low border border-surface-container-high text-xs">${esc(sc.hero_subtitle || '')}</textarea>
+          </div>
+          <details class="p-3 rounded-xl bg-surface-container-low border border-surface-container">
+            <summary class="cursor-pointer min-h-[44px] inline-flex items-center gap-1.5 text-xs font-bold text-primary hover:underline select-none">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">edit</span>
+              <span>Ubah Judul Tiap Bagian (Opsional)</span>
+            </summary>
+            <div class="pt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              ${headingInputs.map(h => `
+                <div>
+                  <label for="${h.id}" class="block text-[11px] font-bold text-on-surface mb-1">${esc(h.label)}</label>
+                  <input type="text" id="${h.id}" value="${esc(sc[h.key] || '')}" ${isSuperadmin ? '' : 'disabled'} placeholder="Judul bawaan" class="w-full min-h-[44px] px-3 py-1.5 rounded-xl bg-surface-container-lowest border border-surface-container-high text-xs" />
+                </div>
+              `).join('')}
+            </div>
+          </details>
+        </div>
+      </form>
+    `;
   }
 
   function renderSettingsSubTab() {
@@ -872,17 +1469,19 @@ window.AppWorkspaces.sistem = (() => {
 
     const html = `
       <div class="flex flex-col gap-5">
+        ${renderPublicControlsCard(isSuperadmin)}
+
         <div class="p-4 rounded-2xl bg-surface-container-lowest border border-surface-container shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div class="flex items-center gap-2">
               <span class="material-symbols-outlined text-primary text-[20px]">tune</span>
-              <h3 class="font-display font-bold text-sm text-primary">Master Tata Letak Logo, KOP, Tipografi &amp; Stempel Resmi</h3>
+              <h3 class="font-display font-bold text-sm text-primary">Pengaturan KOP, Logo &amp; Stempel Surat</h3>
             </div>
-            <p class="text-xs text-on-surface-variant mt-0.5">Sesuaikan layout naskah, KOP surat resmi A4, stempel digital, dan tanda tangan.</p>
+            <p class="text-xs text-on-surface-variant mt-0.5">Atur logo, tata letak KOP surat A4, tanda tangan, dan stempel wilayah.</p>
           </div>
           ${isSuperadmin ? `
             <div class="flex flex-wrap items-center gap-2">
-              <button type="button" onclick="App.resetSettingsToDefault('${esc(activeScope)}')" class="min-h-[44px] px-3 py-1.5 rounded-xl border border-surface-container-high text-xs font-semibold hover:bg-surface-container text-gray-700 flex items-center gap-1 transition-all">
+              <button type="button" onclick="App.resetSettingsToDefault('${esc(activeScope)}')" class="min-h-[44px] px-3 py-1.5 rounded-xl border border-surface-container-high text-xs font-semibold hover:bg-surface-container text-on-surface-variant flex items-center gap-1 transition-all">
                 <span class="material-symbols-outlined text-[15px]">restart_alt</span>
                 <span>Reset Standar</span>
               </button>
@@ -901,7 +1500,7 @@ window.AppWorkspaces.sistem = (() => {
               <button type="button" onclick="App.switchSettingsScope('${esc(sc.code)}')" class="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 ${isActive ? 'bg-primary text-white shadow-sm ring-2 ring-primary/30' : 'bg-surface-container-lowest border border-surface-container hover:bg-surface-container text-on-surface'}">
                 <span class="material-symbols-outlined text-[16px]">${sc.level === 'DPP' ? 'account_balance' : 'domain'}</span>
                 <span>${esc(sc.label)}</span>
-                <span class="text-[10px] font-mono px-1.5 rounded ${isActive ? 'bg-white/20 text-white' : 'bg-surface-container-high text-gray-600'}">${esc(sc.code)}</span>
+                <span class="text-[10px] font-mono px-1.5 rounded ${isActive ? 'bg-white/20 text-white' : 'bg-surface-container-high text-on-surface-variant'}">${esc(sc.code)}</span>
               </button>
             `;
           }).join('')}
@@ -990,7 +1589,7 @@ window.AppWorkspaces.sistem = (() => {
               </div>
               <div>
                 <label class="block text-[11px] font-bold text-on-surface mb-1">KOP Baris 3</label>
-                <input type="text" id="settings-kop3" value="${esc(s.kopBaris3 || s.kopAhu || '')}" class="w-full min-h-[44px] px-3 py-1.5 rounded-xl bg-surface-container-low border border-surface-container-high text-xs">
+                <input type="text" id="settings-kop3" value="${esc(s.kopBaris3 || '')}" class="w-full min-h-[44px] px-3 py-1.5 rounded-xl bg-surface-container-low border border-surface-container-high text-xs">
               </div>
               <div>
                 <label class="block text-[11px] font-bold text-on-surface mb-1">Alamat Sekretariat KOP</label>
@@ -1038,7 +1637,7 @@ window.AppWorkspaces.sistem = (() => {
                 </div>
                 <div>
                   <label class="block text-[11px] font-bold text-on-surface mb-1">Kota TTD</label>
-                  <input type="text" id="settings-kota-surat" value="${esc(s.kotaSurat || 'Jakarta')}" class="w-full min-h-[44px] px-2 py-1.5 rounded-xl bg-surface-container-low border border-surface-container-high text-xs">
+                  <input type="text" id="settings-kota-surat" value="${esc(s.kotaSurat || 'Jakarta Pusat')}" class="w-full min-h-[44px] px-2 py-1.5 rounded-xl bg-surface-container-low border border-surface-container-high text-xs">
                 </div>
               </div>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1066,7 +1665,7 @@ window.AppWorkspaces.sistem = (() => {
                     <span class="material-symbols-outlined text-primary text-[16px]">draw</span>
                     <h5 class="font-bold text-xs text-primary">Tanda Tangan Ketua (${esc(s.ketuaNama || 'Ketua')})</h5>
                   </div>
-                  <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-container text-slate-700">Ketua Umum / Wilayah</span>
+                  <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-container text-on-surface-variant">Ketua Umum / Wilayah</span>
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
@@ -1105,12 +1704,12 @@ window.AppWorkspaces.sistem = (() => {
                         </button>
                       ` : ''}
                     </div>
-                    ${s.ketuaTtdUrl ? `
+                    ${safeAssetUrl(s.ketuaTtdUrl) ? `
                       <div class="p-2 rounded-lg bg-surface-container-lowest border border-surface-container flex items-center gap-2">
-                        <img src="${esc(s.ketuaTtdUrl)}" alt="Pratinjau TTD Ketua" class="h-10 max-w-[140px] object-contain border border-dashed border-slate-300 p-1 rounded bg-white">
-                        <span class="text-[11px] text-slate-600 font-mono">File TTD Ketua terpasang aktif</span>
+                        <img src="${esc(safeAssetUrl(s.ketuaTtdUrl))}" alt="Pratinjau TTD Ketua" class="h-10 max-w-[140px] object-contain border border-dashed border-surface-container-highest p-1 rounded bg-surface-container-lowest">
+                        <span class="text-[11px] text-on-surface-variant font-mono">File TTD Ketua terpasang aktif</span>
                       </div>
-                    ` : '<span class="text-[10px] text-slate-600 italic">Format disarankan: PNG transparan (latar belakang bening).</span>'}
+                    ` : '<span class="text-[10px] text-on-surface-variant italic">Format disarankan: PNG transparan (latar belakang bening).</span>'}
                   </div>
                 </div>
               </div>
@@ -1122,7 +1721,7 @@ window.AppWorkspaces.sistem = (() => {
                     <span class="material-symbols-outlined text-primary text-[16px]">draw</span>
                     <h5 class="font-bold text-xs text-primary">Tanda Tangan Sekretaris (${esc(s.sekretarisNama || 'Sekretaris')})</h5>
                   </div>
-                  <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-container text-slate-700">Sekretaris Jenderal / DPW</span>
+                  <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-container text-on-surface-variant">Sekretaris Jenderal / DPW</span>
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
@@ -1153,12 +1752,12 @@ window.AppWorkspaces.sistem = (() => {
                         </button>
                       ` : ''}
                     </div>
-                    ${s.sekretarisTtdUrl ? `
+                    ${safeAssetUrl(s.sekretarisTtdUrl) ? `
                       <div class="p-2 rounded-lg bg-surface-container-lowest border border-surface-container flex items-center gap-2">
-                        <img src="${esc(s.sekretarisTtdUrl)}" alt="Pratinjau TTD Sekretaris" class="h-10 max-w-[140px] object-contain border border-dashed border-slate-300 p-1 rounded bg-white">
-                        <span class="text-[11px] text-slate-600 font-mono">File TTD Sekretaris terpasang aktif</span>
+                        <img src="${esc(safeAssetUrl(s.sekretarisTtdUrl))}" alt="Pratinjau TTD Sekretaris" class="h-10 max-w-[140px] object-contain border border-dashed border-surface-container-highest p-1 rounded bg-surface-container-lowest">
+                        <span class="text-[11px] text-on-surface-variant font-mono">File TTD Sekretaris terpasang aktif</span>
                       </div>
-                    ` : '<span class="text-[10px] text-slate-600 italic">Format disarankan: PNG transparan.</span>'}
+                    ` : '<span class="text-[10px] text-on-surface-variant italic">Format disarankan: PNG transparan.</span>'}
                   </div>
                 </div>
               </div>
@@ -1170,7 +1769,7 @@ window.AppWorkspaces.sistem = (() => {
                     <input type="checkbox" id="settings-stempel-aktif" ${s.stempelAktif !== false ? 'checked' : ''} class="w-4 h-4 rounded text-primary">
                     <span>Aktifkan Stempel Resmi Organisasi</span>
                   </label>
-                  <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-container text-slate-700">Cap Basah Digital</span>
+                  <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-container text-on-surface-variant">Cap Basah Digital</span>
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
@@ -1206,12 +1805,12 @@ window.AppWorkspaces.sistem = (() => {
                         </button>
                       ` : ''}
                     </div>
-                    ${s.stempelUrl ? `
+                    ${safeAssetUrl(s.stempelUrl) ? `
                       <div class="p-2 rounded-lg bg-surface-container flex items-center gap-2">
-                        <img src="${esc(s.stempelUrl)}" alt="Pratinjau File Stempel" class="w-12 h-12 object-contain border border-dashed border-slate-300 p-1 rounded bg-white">
-                        <span class="text-[11px] text-slate-600 font-mono">File stempel aktif dipasang pada naskah</span>
+                        <img src="${esc(safeAssetUrl(s.stempelUrl))}" alt="Pratinjau File Stempel" class="w-12 h-12 object-contain border border-dashed border-surface-container-highest p-1 rounded bg-surface-container-lowest">
+                        <span class="text-[11px] text-on-surface-variant font-mono">File stempel aktif dipasang pada naskah</span>
                       </div>
-                    ` : '<span class="text-[10px] text-slate-600 italic">Disarankan menggunakan file stempel berformat PNG transparan.</span>'}
+                    ` : '<span class="text-[10px] text-on-surface-variant italic">Disarankan menggunakan file stempel berformat PNG transparan.</span>'}
                   </div>
                 </div>
                 <div id="wrap-stempel-vektor-controls" class="${s.stempelMode === 'upload' ? 'hidden' : ''} flex flex-col gap-3">
@@ -1228,36 +1827,42 @@ window.AppWorkspaces.sistem = (() => {
                   <div class="flex items-center gap-3">
                     <label class="block text-[11px] font-bold text-on-surface">Warna Tinta Stempel:</label>
                     <input type="color" id="settings-stempel-warna" value="${esc(s.stempelWarna || '#065f46')}" class="w-8 h-8 rounded-lg cursor-pointer border-0 bg-transparent">
-                    <div class="flex items-center gap-2">
-                      <button type="button" onclick="document.getElementById('settings-stempel-warna').value='#065f46'; App.syncSettingsPreview();" class="w-6 h-6 rounded-full bg-[#065f46] border border-white shadow-sm" title="Emerald APII" aria-label="Warna Emerald APII"></button>
-                      <button type="button" onclick="document.getElementById('settings-stempel-warna').value='#1e3a8a'; App.syncSettingsPreview();" class="w-6 h-6 rounded-full bg-[#1e3a8a] border border-white shadow-sm" title="Navy Wilayah" aria-label="Warna Navy Wilayah"></button>
-                      <button type="button" onclick="document.getElementById('settings-stempel-warna').value='#581c87'; App.syncSettingsPreview();" class="w-6 h-6 rounded-full bg-[#581c87] border border-white shadow-sm" title="Violet Klasik" aria-label="Warna Violet Klasik"></button>
-                      <button type="button" onclick="document.getElementById('settings-stempel-warna').value='#000000'; App.syncSettingsPreview();" class="w-6 h-6 rounded-full bg-black border border-white shadow-sm" title="Hitam" aria-label="Warna Hitam"></button>
+                    <div class="flex items-center gap-1">
+                      <button type="button" onclick="document.getElementById('settings-stempel-warna').value='#065f46'; App.syncSettingsPreview();" class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg hover:bg-surface-container transition-colors" title="Emerald APII" aria-label="Warna Emerald APII"><span class="w-6 h-6 rounded-full bg-[#065f46] border border-white shadow-sm block"></span></button>
+                      <button type="button" onclick="document.getElementById('settings-stempel-warna').value='#1e3a8a'; App.syncSettingsPreview();" class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg hover:bg-surface-container transition-colors" title="Navy Wilayah" aria-label="Warna Navy Wilayah"><span class="w-6 h-6 rounded-full bg-[#1e3a8a] border border-white shadow-sm block"></span></button>
+                      <button type="button" onclick="document.getElementById('settings-stempel-warna').value='#581c87'; App.syncSettingsPreview();" class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg hover:bg-surface-container transition-colors" title="Violet Klasik" aria-label="Warna Violet Klasik"><span class="w-6 h-6 rounded-full bg-[#581c87] border border-white shadow-sm block"></span></button>
+                      <button type="button" onclick="document.getElementById('settings-stempel-warna').value='#000000'; App.syncSettingsPreview();" class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg hover:bg-surface-container transition-colors" title="Hitam" aria-label="Warna Hitam"><span class="w-6 h-6 rounded-full bg-black border border-white shadow-sm block"></span></button>
                     </div>
                   </div>
                 </div>
-                <div class="pt-3 border-t border-surface-container grid grid-cols-1 md:grid-cols-5 gap-3">
-                  <div>
-                    <label class="block text-[11px] font-bold text-on-surface mb-1">Ukuran: <span id="lbl-stempel-size" class="text-primary font-mono font-bold">${Number(s.stempelSize || 112)}px</span></label>
-                    <input type="range" id="settings-stempel-size" min="60" max="160" step="2" value="${Number(s.stempelSize || 112)}" oninput="document.getElementById('lbl-stempel-size').textContent = this.value + 'px'" class="w-full accent-primary mt-1">
+                <details class="pt-3 border-t border-surface-container">
+                  <summary class="cursor-pointer text-xs font-bold text-primary hover:underline select-none min-h-[44px] inline-flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">tune</span>
+                    <span>Pengaturan Posisi &amp; Ukuran Lanjutan</span>
+                  </summary>
+                  <div class="pt-3 grid grid-cols-1 md:grid-cols-5 gap-3">
+                    <div>
+                      <label class="block text-[11px] font-bold text-on-surface mb-1">Ukuran: <span id="lbl-stempel-size" class="text-primary font-mono font-bold">${Number(s.stempelSize || 112)}px</span></label>
+                      <input type="range" id="settings-stempel-size" min="60" max="160" step="2" value="${Number(s.stempelSize || 112)}" oninput="document.getElementById('lbl-stempel-size').textContent = this.value + 'px'" class="w-full accent-primary mt-1">
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-on-surface mb-1">Rotasi: <span id="lbl-stempel-rotasi" class="text-primary font-mono font-bold">${s.stempelRotasi !== undefined ? Number(s.stempelRotasi) : -12} deg</span></label>
+                      <input type="range" id="settings-stempel-rotasi" min="-30" max="30" step="1" value="${s.stempelRotasi !== undefined ? Number(s.stempelRotasi) : -12}" oninput="document.getElementById('lbl-stempel-rotasi').textContent = this.value + ' deg'" class="w-full accent-primary mt-1">
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-on-surface mb-1">Opasitas: <span id="lbl-stempel-opacity" class="text-primary font-mono font-bold">${s.stempelOpacity !== undefined ? Number(s.stempelOpacity) : 85}%</span></label>
+                      <input type="range" id="settings-stempel-opacity" min="40" max="100" step="5" value="${s.stempelOpacity !== undefined ? Number(s.stempelOpacity) : 85}" oninput="document.getElementById('lbl-stempel-opacity').textContent = this.value + '%'" class="w-full accent-primary mt-1">
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-on-surface mb-1">Offset X: <span id="lbl-stempel-offset-x" class="text-primary font-mono font-bold">${s.stempelOffsetX !== undefined ? Number(s.stempelOffsetX) : -24}px</span></label>
+                      <input type="range" id="settings-stempel-offset-x" min="-80" max="80" step="2" value="${s.stempelOffsetX !== undefined ? Number(s.stempelOffsetX) : -24}" oninput="document.getElementById('lbl-stempel-offset-x').textContent = this.value + 'px'" class="w-full accent-primary mt-1">
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-on-surface mb-1">Offset Y: <span id="lbl-stempel-offset-y" class="text-primary font-mono font-bold">${s.stempelOffsetY !== undefined ? Number(s.stempelOffsetY) : 8}px</span></label>
+                      <input type="range" id="settings-stempel-offset-y" min="-40" max="60" step="2" value="${s.stempelOffsetY !== undefined ? Number(s.stempelOffsetY) : 8}" oninput="document.getElementById('lbl-stempel-offset-y').textContent = this.value + 'px'" class="w-full accent-primary mt-1">
+                    </div>
                   </div>
-                  <div>
-                    <label class="block text-[11px] font-bold text-on-surface mb-1">Rotasi: <span id="lbl-stempel-rotasi" class="text-primary font-mono font-bold">${s.stempelRotasi !== undefined ? Number(s.stempelRotasi) : -12} deg</span></label>
-                    <input type="range" id="settings-stempel-rotasi" min="-30" max="30" step="1" value="${s.stempelRotasi !== undefined ? Number(s.stempelRotasi) : -12}" oninput="document.getElementById('lbl-stempel-rotasi').textContent = this.value + ' deg'" class="w-full accent-primary mt-1">
-                  </div>
-                  <div>
-                    <label class="block text-[11px] font-bold text-on-surface mb-1">Opasitas: <span id="lbl-stempel-opacity" class="text-primary font-mono font-bold">${s.stempelOpacity !== undefined ? Number(s.stempelOpacity) : 85}%</span></label>
-                    <input type="range" id="settings-stempel-opacity" min="40" max="100" step="5" value="${s.stempelOpacity !== undefined ? Number(s.stempelOpacity) : 85}" oninput="document.getElementById('lbl-stempel-opacity').textContent = this.value + '%'" class="w-full accent-primary mt-1">
-                  </div>
-                  <div>
-                    <label class="block text-[11px] font-bold text-on-surface mb-1">Offset X: <span id="lbl-stempel-offset-x" class="text-primary font-mono font-bold">${s.stempelOffsetX !== undefined ? Number(s.stempelOffsetX) : -24}px</span></label>
-                    <input type="range" id="settings-stempel-offset-x" min="-80" max="80" step="2" value="${s.stempelOffsetX !== undefined ? Number(s.stempelOffsetX) : -24}" oninput="document.getElementById('lbl-stempel-offset-x').textContent = this.value + 'px'" class="w-full accent-primary mt-1">
-                  </div>
-                  <div>
-                    <label class="block text-[11px] font-bold text-on-surface mb-1">Offset Y: <span id="lbl-stempel-offset-y" class="text-primary font-mono font-bold">${s.stempelOffsetY !== undefined ? Number(s.stempelOffsetY) : 8}px</span></label>
-                    <input type="range" id="settings-stempel-offset-y" min="-40" max="60" step="2" value="${s.stempelOffsetY !== undefined ? Number(s.stempelOffsetY) : 8}" oninput="document.getElementById('lbl-stempel-offset-y').textContent = this.value + 'px'" class="w-full accent-primary mt-1">
-                  </div>
-                </div>
+                </details>
               </div>
 
               <div class="flex flex-wrap gap-4 pt-1">
@@ -1274,20 +1879,20 @@ window.AppWorkspaces.sistem = (() => {
           </form>
 
           <div class="xl:col-span-5 flex flex-col gap-3">
-            <div class="p-3 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center justify-between">
+            <div class="p-3 rounded-xl bg-primary-container text-white text-xs font-bold flex items-center justify-between">
               <span>Pratinjau KOP &amp; Tata Letak A4</span>
               <button type="button" onclick="App.syncSettingsPreview()" class="min-h-[44px] px-3 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-xs font-semibold">Segarkan Pratinjau</button>
             </div>
-            <div id="settings-live-a4-preview" class="p-3 rounded-xl bg-slate-200 overflow-x-auto max-h-[540px] overflow-y-auto"></div>
-            <div class="p-4 rounded-xl bg-white border border-slate-200 shadow-sm">
+            <div id="settings-live-a4-preview" class="p-3 rounded-xl bg-surface-container-high overflow-x-auto max-h-[540px] overflow-y-auto"></div>
+            <div class="p-4 rounded-xl bg-surface-container-lowest border border-surface-container shadow-sm">
               <h4 class="font-display font-bold text-xs text-primary uppercase mb-2">Riwayat Perubahan Pengaturan (${audits.length})</h4>
-              <div class="max-h-48 overflow-y-auto divide-y divide-slate-100 text-[11px]">
+              <div class="max-h-48 overflow-y-auto divide-y divide-surface-container text-[11px]">
                 ${audits.length === 0
-                  ? '<p class="text-slate-600 py-2">Belum ada catatan perubahan pengaturan.</p>'
+                  ? '<p class="text-on-surface-variant py-2">Belum ada catatan perubahan pengaturan.</p>'
                   : audits.slice(0, 15).map(a => `
                     <div class="py-1.5">
-                      <span class="font-mono font-bold text-slate-900">${esc(a.key)}</span>
-                      <span class="text-slate-600"> oleh ${esc(a.changedBy)} (${esc(App.util.formatTanggalDisplay(a.timestamp))})</span>
+                      <span class="font-mono font-bold text-on-surface">${esc(a.key)}</span>
+                      <span class="text-on-surface-variant"> oleh ${esc(a.changedBy)} (${esc(App.util.formatTanggalDisplay(a.timestamp))})</span>
                     </div>
                   `).join('')}
               </div>
@@ -1349,32 +1954,55 @@ window.AppWorkspaces.sistem = (() => {
     `;
 
     if (wilayahList.length === 0) {
-      html += '<div class="p-8 rounded-xl bg-white border border-slate-200 text-center text-xs text-slate-600">Belum ada data wilayah federasi.</div>';
+      html += renderSubtabRepoStateHtml('data wilayah federasi', '<div class="p-8 rounded-xl bg-surface-container-lowest border border-surface-container text-center text-xs text-on-surface-variant">Belum ada data wilayah federasi.</div>');
     } else {
       html += `
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           ${wilayahList.map(w => {
             const userCount = accounts.filter(u => u.tenantId === w.code).length;
             const isPusat = w.code === 'DPP_PUSAT';
+            const isActive = w.isActive !== false;
             return `
-              <div class="p-5 rounded-2xl bg-surface-container-lowest border border-surface-container shadow-sm flex flex-col justify-between gap-4">
+              <div class="p-5 rounded-2xl bg-surface-container-lowest border ${isActive ? 'border-surface-container' : 'border-surface-container-highest bg-surface-container-low opacity-85'} shadow-sm flex flex-col justify-between gap-4">
                 <div class="flex flex-col gap-2">
                   <div class="flex items-center justify-between gap-2">
-                    <span class="px-2.5 py-0.5 rounded text-[10px] font-mono font-bold ${isPusat ? 'bg-primary text-white' : 'bg-emerald-100 text-emerald-900 border border-emerald-300'}">${esc(w.code)}</span>
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">AKTIF</span>
+                    <span class="px-2.5 py-0.5 rounded-[3px] text-[10px] font-mono font-bold ${isPusat ? 'bg-[#1B1712] text-[#FAF6EC] border border-[#1B1712]' : 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]'}">${esc(w.code)}</span>
+                    ${isActive
+                      ? '<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]">AKTIF</span>'
+                      : '<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#FCEAEA] text-[#9A2121] border border-[#B3261E]">NONAKTIF</span>'
+                    }
                   </div>
                   <div>
                     <h4 class="font-display font-bold text-base text-primary">${esc(w.name)}</h4>
-                    <span class="text-xs font-mono text-gray-600">Slug: /${esc(w.slug || 'wilayah')}</span>
+                    <span class="text-xs font-mono text-on-surface-variant">Slug: /${esc(w.slug || 'wilayah')}</span>
                   </div>
                   <div class="text-xs text-on-surface-variant flex flex-col gap-1">
                     <span>Kota: <strong>${esc(w.city || '-')}</strong></span>
                     <span>Alamat: ${esc(w.address || '-')}</span>
                   </div>
                 </div>
-                <div class="pt-3 border-t border-surface-container flex items-center justify-between text-xs">
-                  <span class="text-gray-600">Alokasi Roster:</span>
-                  <span class="font-bold text-primary">${userCount} Pengurus</span>
+                <div class="pt-3 border-t border-surface-container flex flex-col gap-2.5 text-xs">
+                  <div class="flex items-center justify-between">
+                    <span class="text-on-surface-variant">Alokasi Roster:</span>
+                    <span class="font-bold text-primary">${userCount} Pengurus</span>
+                  </div>
+                  ${isSuperadmin ? `
+                    <div class="flex flex-wrap items-center gap-2 pt-1">
+                      <button type="button" data-wilayah-edit="${esc(w.code)}" class="min-h-[44px] px-3 py-1.5 rounded-lg border border-surface-container-highest bg-surface-container-lowest hover:bg-surface-container text-on-surface font-semibold text-xs flex items-center gap-1">
+                        <span class="material-symbols-outlined text-[15px]">edit</span>
+                        <span>Edit</span>
+                      </button>
+                      ${!isPusat ? `
+                        <button type="button" ${busyWilayahCodes.has(w.code) ? 'disabled' : ''} data-wilayah-toggle="${esc(w.code)}" class="min-h-[44px] px-3 py-1.5 rounded-lg border ${isActive ? 'border-[#A67C52] bg-[#FCF1DF] hover:bg-[#F5E2C3] text-[#7A4B12]' : 'border-[#1E6B2E] bg-[#EAF3E0] hover:bg-[#DCEBCB] text-[#143D17]'} font-semibold text-xs disabled:opacity-50 disabled:cursor-not-allowed">
+                          ${busyWilayahCodes.has(w.code) ? 'Memproses...' : (isActive ? 'Nonaktifkan' : 'Aktifkan')}
+                        </button>
+                        <button type="button" data-wilayah-delete="${esc(w.code)}" class="min-h-[44px] px-3 py-1.5 rounded-lg border border-tertiary/35 bg-error-container hover:bg-surface-container text-on-error-container font-bold text-xs flex items-center gap-1">
+                          <span class="material-symbols-outlined text-[15px]">delete</span>
+                          <span>Hapus</span>
+                        </button>
+                      ` : ''}
+                    </div>
+                  ` : ''}
                 </div>
               </div>
             `;
@@ -1386,16 +2014,16 @@ window.AppWorkspaces.sistem = (() => {
   }
 
   function broadcastCmsWa(cmsId) {
+    if (!requireSuperadmin('Broadcast Warta CMS')) return;
     const db = State.getDb();
     const p = (db.cms || []).find(item => item.id === cmsId);
     if (!p) return;
     const msg = `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*\n` +
-      `*BROADCAST WARTA & MAKLUMAT RESMI*\n\n` +
+      `*WARTA & MAKLUMAT RESMI*\n\n` +
       `*${p.judul}*\n` +
       `Kategori: ${p.kategori} | Tanggal: ${App.util.formatTanggalDisplay(p.tanggal)}\n\n` +
       `${p.ringkasan}\n\n` +
-      `Baca selengkapnya melalui Portal Publik Resmi APII:\n` +
-      `https://apologetislamindonesia.or.id/public/\n\n` +
+      `Kode Warta: ${p.id}\n\n` +
       `_Redaksi Humas & Komunikasi DPP APII_`;
     App.showWhatsAppRelayModal('Jamaah & Grup Kader APII', 'Broadcast Saluran Publik', '6281358575678', msg);
   }
@@ -1406,16 +2034,16 @@ window.AppWorkspaces.sistem = (() => {
 
     const db = State.getDb();
     const cmsList = db.cms || [];
-    const isRo = Auth.isReadOnly();
+    const isSuperadmin = Auth.getCurrentUser()?.role === 'superadmin';
 
     let html = `
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
         <div>
-          <h3 class="font-display font-bold text-sm text-slate-900">Redaksi Mini-CMS Warta &amp; Maklumat Live (${cmsList.length} Artikel)</h3>
-          <p class="text-xs text-slate-600">Artikel dan maklumat yang diterbitkan tampil di Portal Publik.</p>
+          <h3 class="font-display font-bold text-sm text-on-surface">Berita dan Agenda Publik (${cmsList.length} Artikel)</h3>
+          <p class="text-xs text-on-surface-variant">Artikel dan maklumat yang diterbitkan tampil di halaman publik.</p>
         </div>
-        ${!isRo ? `
-          <button type="button" onclick="App.openTambahWartaCmsModal()" class="min-h-[44px] px-4 py-2 rounded bg-[#064E3B] text-white font-bold text-xs hover:bg-[#003527] shadow-sm flex items-center gap-1.5 shrink-0 transition-colors">
+        ${isSuperadmin ? `
+          <button type="button" onclick="App.openTambahWartaCmsModal()" class="min-h-[44px] px-4 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm flex items-center gap-1.5 shrink-0 transition-colors">
             <span class="material-symbols-outlined text-[16px]">edit_note</span>
             <span>+ Tulis Warta / Maklumat Live</span>
           </button>
@@ -1424,34 +2052,217 @@ window.AppWorkspaces.sistem = (() => {
     `;
 
     if (cmsList.length === 0) {
-      html += '<div class="p-8 rounded-xl bg-white border border-slate-200 text-center text-xs text-slate-600">Belum ada artikel warta atau maklumat yang diterbitkan.</div>';
+      html += renderSubtabRepoStateHtml('daftar berita dan agenda publik', '<div class="p-8 rounded-xl bg-surface-container-lowest border border-surface-container text-center text-xs text-on-surface-variant">Belum ada artikel warta atau maklumat yang diterbitkan.</div>');
     } else {
       html += `
         <div class="flex flex-col gap-3">
-          ${cmsList.map(p => `
-            <div class="p-4 rounded-lg bg-white border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-sm">
-              <div class="flex-1">
-                <div class="flex items-center gap-2 mb-1">
-                  <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-900">${esc(p.kategori)}</span>
-                  <span class="tabular-nums text-[10px] text-slate-600 font-mono">${esc(App.util.formatTanggalDisplay(p.tanggal))}</span>
-                  <span class="text-[10px] text-slate-600">&bull; Penulis: ${esc(p.penulis || 'Humas DPP')}</span>
+          ${cmsList.map(p => {
+            const isPublished = (p.status || 'PUBLISHED').toUpperCase() === 'PUBLISHED';
+            const isAgenda = String(p.kategori || '').toLowerCase().includes('agenda');
+            const matchedRsvpCount = Array.isArray(db.agendaRsvps)
+              ? db.agendaRsvps.filter(r => r.agendaId === p.id || r.agendaJudul === p.judul).length
+              : 0;
+            const rsvpTotal = Math.max(Number(p.rsvpCount) || 0, matchedRsvpCount);
+            const sharePath = `#/warta/${esc(p.id)}`;
+            return `
+              <div class="p-4 rounded-lg bg-surface-container-lowest border border-surface-container flex flex-col gap-3 text-xs shadow-sm">
+                <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                  <div class="flex-1 min-w-0">
+                    <div class="flex flex-wrap items-center gap-2 mb-1">
+                      <span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#F2ECDC] text-[#1B1712] border border-[#DCD5C2]">${esc(p.kategori)}</span>
+                      <span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold ${isPublished ? 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]' : 'bg-[#FCF1DF] text-[#7A4B12] border border-[#A67C52]'}">${isPublished ? 'PUBLISHED' : 'UNPUBLISHED'}</span>
+                      ${(isAgenda || rsvpTotal > 0) ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-primary-fixed text-primary tabular-nums">${rsvpTotal} Pendaftar RSVP</span>` : ''}
+                      <span class="tabular-nums text-[10px] text-on-surface-variant font-mono">${esc(App.util.formatTanggalDisplay(p.tanggal))}</span>
+                      <span class="text-[10px] text-on-surface-variant">&bull; Penulis: ${esc(p.penulis || 'Humas DPP')}</span>
+                    </div>
+                    <h4 class="font-bold text-sm text-on-surface">${esc(p.judul)}</h4>
+                    <p class="text-on-surface-variant mt-1 leading-relaxed">${esc(p.ringkasan)}</p>
+                    <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+                      <span class="text-on-surface-variant font-semibold">Tautan Publik:</span>
+                      <a href="../public/${sharePath}" target="_blank" rel="noopener noreferrer" class="font-mono text-primary underline hover:text-primary-container break-all">${sharePath}</a>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    ${isSuperadmin ? `
+                      <button type="button" data-cms-edit="${esc(p.id)}" class="min-h-[44px] px-3 py-1.5 rounded border border-surface-container-highest bg-surface-container-lowest hover:bg-surface-container text-on-surface font-semibold text-xs flex items-center gap-1">
+                        <span class="material-symbols-outlined text-[15px]">edit</span>
+                        <span>Edit</span>
+                      </button>
+                      <button type="button" ${busyCmsIds.has(p.id) ? 'disabled' : ''} data-cms-toggle="${esc(p.id)}" class="min-h-[44px] px-3 py-1.5 rounded border ${isPublished ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950' : 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-950'} font-semibold text-xs disabled:opacity-50 disabled:cursor-not-allowed">
+                        ${busyCmsIds.has(p.id) ? 'Memproses...' : (isPublished ? 'Tarik' : 'Terbitkan')}
+                      </button>
+                      <button type="button" data-cms-delete="${esc(p.id)}" class="min-h-[44px] px-3 py-1.5 rounded border border-tertiary/35 bg-error-container hover:bg-surface-container text-on-error-container font-bold text-xs flex items-center gap-1">
+                        <span class="material-symbols-outlined text-[15px]">delete</span>
+                        <span>Hapus</span>
+                      </button>
+                    ` : ''}
+                    <button type="button" onclick="App.broadcastCmsWa('${esc(p.id)}')" class="min-h-[44px] px-3 py-1.5 rounded bg-primary hover:bg-primary-container text-white font-bold text-xs flex items-center gap-1 transition-colors">
+                      <span class="material-symbols-outlined text-[15px]">campaign</span>
+                      <span>Broadcast WA</span>
+                    </button>
+                  </div>
                 </div>
-                <h4 class="font-bold text-sm text-slate-900">${esc(p.judul)}</h4>
-                <p class="text-slate-600 mt-1 leading-relaxed">${esc(p.ringkasan)}</p>
               </div>
-              <div class="flex flex-wrap items-center gap-2 shrink-0">
-                <span class="px-2 py-1 rounded bg-emerald-50 text-emerald-900 border border-emerald-200 text-[11px] font-bold">${esc(p.status || 'PUBLISHED')}</span>
-                <button type="button" onclick="App.broadcastCmsWa('${esc(p.id)}')" class="min-h-[44px] px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center gap-1 transition-colors">
-                  <span class="material-symbols-outlined text-[15px]">campaign</span>
-                  <span>Broadcast WA Jamaah</span>
-                </button>
-              </div>
-            </div>
-          `).join('')}
+            `;
+          }).join('')}
         </div>
       `;
     }
     cCms.innerHTML = html;
+  }
+
+  function getCanonicalDriveFolders() {
+    return (typeof CONFIG !== 'undefined' && Array.isArray(CONFIG.DRIVE_SUBFOLDERS) && CONFIG.DRIVE_SUBFOLDERS.length === 10)
+      ? CONFIG.DRIVE_SUBFOLDERS
+      : ['01_SURAT_KELUAR', '02_SURAT_MASUK', '03_BUKTI_KAS', '04_LPJ_DIVISI', '05_BERKAS_KTA', '06_ASSET_CMS', '07_ADVOKASI_HUKUM', '08_MUALLAF_CARE', '09_ASET_LOGISTIK', '10_RISALAH_RAPAT'];
+  }
+
+  function selectDriveFolder(folderCode) {
+    if (!requireSuperadmin('Drive Vault')) return;
+    selectedDriveFolder = folderCode || 'ALL';
+    renderDriveSubTab();
+  }
+
+  async function openDriveFilePreview(fileId, btnEl) {
+    if (!requireSuperadmin('Unduh Berkas Drive Vault')) return;
+    if (!fileId) return;
+    const orig = btnEl ? btnEl.textContent : '';
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = 'Memuat...';
+    }
+    try {
+      const res = await Repo.call('getDriveFile', { file_id: fileId });
+      if (!res || !res.ok) {
+        App.showToast((res && res.error) || 'Gagal membuka berkas Drive Vault.', 'error');
+        return;
+      }
+      const rawMime = String(res.data?.mime_type || '').toLowerCase().trim();
+      const rawDataUrl = res.data && (res.data.data_url || (res.data.base64_data && rawMime ? `data:${rawMime};base64,${res.data.base64_data}` : ''));
+      const previewUrl = buildSafeBlobOrDataUrl(rawDataUrl, rawMime);
+      if (rawDataUrl && !previewUrl) {
+        App.showToast(`Format berkas (${rawMime || 'tidak dikenal'}) ditolak untuk pratinjau demi keamanan.`, 'error');
+        return;
+      }
+      if (previewUrl && typeof window !== 'undefined' && typeof window.open === 'function') {
+        window.open(previewUrl, '_blank', 'noopener,noreferrer');
+        App.showToast(`Berkas ${res.data?.name || fileId} berhasil dibuka.`, 'success');
+      } else {
+        App.showToast(`Berkas ${res.data?.name || fileId} siap.`, 'success');
+      }
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = orig || 'Buka / Unduh';
+      }
+    }
+  }
+
+  async function submitDriveUploadForm() {
+    if (!requireSuperadmin('Unggah Berkas Drive Vault')) return;
+    if (busy) return;
+    setFormAlert('drive-upload-error', '');
+
+    const catEl = document.getElementById('drive-upload-category');
+    const fileInput = document.getElementById('drive-upload-file');
+    const submitBtn = document.getElementById('btn-drive-upload-submit');
+    const category = (catEl && catEl.value) || '01_SURAT_KELUAR';
+    const file = fileInput && fileInput.files && fileInput.files[0];
+
+    if (!file) {
+      setFormAlert('drive-upload-error', 'Pilih berkas PDF, PNG, JPEG, atau WebP terlebih dahulu.');
+      return;
+    }
+
+    const rawMime = String(file.type || '').toLowerCase();
+    const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+    const allowedMimes = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
+    if (!allowedMimes.includes(mimeType)) {
+      setFormAlert('drive-upload-error', 'Format berkas tidak didukung. Gunakan PDF, PNG, JPEG, atau WebP.');
+      return;
+    }
+
+    const isPdf = mimeType === 'application/pdf';
+    const isKtp = category === '05_BERKAS_KTA' && String(file.name || '').toLowerCase().includes('ktp');
+    if (isPdf && file.size > 5 * 1024 * 1024) {
+      setFormAlert('drive-upload-error', 'Ukuran berkas PDF melebihi batas maksimal 5 MB.');
+      return;
+    }
+    if (!isPdf && isKtp && file.size >= 200 * 1024) {
+      setFormAlert('drive-upload-error', 'Ukuran foto KTP harus kurang dari 200 KB.');
+      return;
+    }
+    if (!isPdf && !isKtp && file.size >= 500 * 1024) {
+      setFormAlert('drive-upload-error', 'Ukuran gambar melebihi batas maksimal 500 KB.');
+      return;
+    }
+
+    busy = true;
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Mengunggah...';
+    }
+
+    try {
+      const base64Data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const resStr = String((ev && ev.target && ev.target.result) || '');
+          const idx = resStr.indexOf('base64,');
+          resolve(idx >= 0 ? resStr.slice(idx + 7) : resStr);
+        };
+        reader.onerror = () => reject(new Error('Gagal membaca berkas lokal.'));
+        reader.readAsDataURL(file);
+      });
+
+      const user = Auth.getCurrentUser();
+      const res = await Repo.call('uploadDriveFile', {
+        wilayah_id: (user && user.tenantId) || 'DPP_PUSAT',
+        category,
+        file_name: file.name,
+        mime_type: mimeType,
+        base64_data: base64Data,
+        is_ktp: isKtp,
+        is_private: category !== '06_ASSET_CMS'
+      });
+
+      if (!res || !res.ok) {
+        const errMsg = (res && res.error) || 'Gagal mengunggah berkas ke Drive Vault.';
+        setFormAlert('drive-upload-error', errMsg);
+        App.showToast(errMsg, 'error');
+        return;
+      }
+
+      const uploadedFile = (res.data && res.data.file) || {};
+      if (typeof SistemModule !== 'undefined' && typeof SistemModule.upsertDriveFileInCache === 'function') {
+        SistemModule.upsertDriveFileInCache({
+          file_id: uploadedFile.file_id || uploadedFile.id || ('DRV-' + Date.now()),
+          wilayah_id: uploadedFile.wilayah_id || (user && user.tenantId) || 'DPP_PUSAT',
+          category: uploadedFile.category || category,
+          name: uploadedFile.name || file.name,
+          mime_type: uploadedFile.mime_type || mimeType,
+          size_bytes: Number(uploadedFile.size_bytes || uploadedFile.size || file.size) || file.size,
+          uploaded_by: uploadedFile.uploaded_by || (user && user.fullName) || 'Superadmin Nasional',
+          uploaded_at: uploadedFile.uploaded_at || App.util.formatTanggal(),
+          url: uploadedFile.url || '#',
+          access: uploadedFile.access || 'PRIVATE'
+        });
+      }
+
+      selectedDriveFolder = category;
+      App.showToast(`Berkas ${file.name} berhasil diunggah ke ${category}.`);
+      renderDriveSubTab();
+    } catch (err) {
+      const msg = (err && err.message) || 'Terjadi kendala saat mengunggah berkas.';
+      setFormAlert('drive-upload-error', msg);
+      App.showToast(msg, 'error');
+    } finally {
+      busy = false;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Unggah Berkas ke Folder';
+      }
+    }
   }
 
   function renderDriveSubTab() {
@@ -1459,7 +2270,12 @@ window.AppWorkspaces.sistem = (() => {
     if (!cDrive) return;
 
     const db = State.getDb();
-    const quota = db.driveQuota || { usedMb: 0, limitMb: 15360, warningThresholdPct: 80, criticalThresholdPct: 90, recycleBinRetentionDays: 30, recycleBin: [] };
+    const serverQuota = db.driveQuota && typeof db.driveQuota === 'object' ? db.driveQuota : null;
+    const quota = (serverQuota && (serverQuota.serverSynced || serverQuota.usedMb > 0))
+      ? serverQuota
+      : ((typeof State !== 'undefined' && typeof State.computeDriveQuota === 'function')
+        ? State.computeDriveQuota(db)
+        : (serverQuota || { usedMb: 0, limitMb: 15360, pct: 0, warningThresholdPct: 80, criticalThresholdPct: 90, recycleBinRetentionDays: 30 }));
     const usedMb = Number(quota.usedMb) || 0;
     const limitMb = Math.max(1, Number(quota.limitMb) || 15360);
     const pct = Math.min(100, Math.round((usedMb / limitMb) * 100));
@@ -1468,161 +2284,274 @@ window.AppWorkspaces.sistem = (() => {
     const usedGb = (usedMb / 1024).toFixed(2);
     const limitGb = (limitMb / 1024).toFixed(2);
     const driveFiles = Array.isArray(db.drive) ? db.drive : [];
-    const canonicalFolders = Array.isArray(CONFIG.DRIVE_SUBFOLDERS) && CONFIG.DRIVE_SUBFOLDERS.length === 10
-      ? CONFIG.DRIVE_SUBFOLDERS
-      : ['01_SURAT_KELUAR', '02_SURAT_MASUK', '03_BUKTI_KAS', '04_LPJ_DIVISI', '05_BERKAS_KTA', '06_ASSET_CMS', '07_ADVOKASI_HUKUM', '08_MUALLAF_CARE', '09_ASET_LOGISTIK', '10_RISALAH_RAPAT'];
+    const canonicalFolders = getCanonicalDriveFolders();
+    const visibleFiles = selectedDriveFolder === 'ALL'
+      ? driveFiles
+      : driveFiles.filter(f => f.folder === selectedDriveFolder);
+    const uploadDefaultCat = selectedDriveFolder !== 'ALL' ? selectedDriveFolder : canonicalFolders[0];
 
-    let html = `
-      <div class="p-4 rounded-lg ${isCritical ? 'bg-red-50 border-red-300' : (isWarning ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200')} border flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3 text-xs">
+    const html = `
+      <div class="p-4 rounded-lg ${isCritical ? 'bg-error-container border-tertiary/35' : (isWarning ? 'bg-amber-50 border-amber-300' : 'bg-surface-container-low border-surface-container')} border flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3 text-xs">
         <div class="flex-1">
-          <span class="font-bold text-slate-900 block text-sm">Kapasitas Google Drive Vault APII</span>
-          <span class="tabular-nums text-slate-700 font-semibold">${usedGb} GB terpakai dari ${limitGb} GB (${pct}%)</span>
-          <div class="w-full bg-slate-200 rounded-full h-2.5 mt-2 max-w-md overflow-hidden">
-            <div class="${isCritical ? 'bg-red-700' : (isWarning ? 'bg-amber-600' : 'bg-[#064E3B]')} h-2.5 rounded-full" style="width: ${pct}%"></div>
+          <span class="font-bold text-on-surface block text-sm">Kapasitas Google Drive Vault APII</span>
+          <span class="tabular-nums text-on-surface-variant font-semibold">${usedMb.toFixed(2)} MB (${usedGb} GB) terpakai dari ${limitGb} GB (${pct}%)</span>
+          <div class="w-full bg-surface-container-high rounded-full h-2.5 mt-2 max-w-md overflow-hidden">
+            <div class="${isCritical ? 'bg-tertiary' : (isWarning ? 'bg-amber-600' : 'bg-primary')} h-2.5 rounded-full" style="width: ${pct}%"></div>
           </div>
         </div>
         <div class="flex flex-col sm:items-end gap-1">
-          <span class="px-2.5 py-1 rounded bg-emerald-100 text-emerald-900 font-bold text-[10px]">RECYCLE BIN ${quota.recycleBinRetentionDays || 30} HARI</span>
-          <span class="text-[11px] text-slate-600 font-mono">${driveFiles.length} Berkas Terindeks</span>
+          <span class="px-2.5 py-1 rounded bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E] font-bold text-[10px]">RECYCLE BIN ${quota.recycleBinRetentionDays || 30} HARI</span>
+          <span class="text-[11px] text-on-surface-variant font-mono">${driveFiles.length} Berkas Terindeks</span>
         </div>
       </div>
 
-      <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-4">
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-4" role="group" aria-label="Folder Google Drive Vault">
         ${canonicalFolders.map(f => {
           const count = driveFiles.filter(file => file.folder === f).length;
+          const isActive = selectedDriveFolder === f;
           return `
-            <div class="p-3.5 rounded-lg bg-white border border-slate-200 flex flex-col items-center text-center gap-1.5 shadow-sm">
-              <span class="material-symbols-outlined text-amber-700 text-[32px]">folder</span>
-              <span class="text-[11px] font-bold font-mono text-slate-900 leading-tight break-all">${esc(f)}</span>
-              <span class="tabular-nums text-[10px] text-slate-600 font-semibold">${count} Berkas</span>
-            </div>
+            <button type="button" data-drive-folder="${esc(f)}" aria-pressed="${isActive ? 'true' : 'false'}" class="min-h-[44px] p-3.5 rounded-lg border flex flex-col items-center text-center gap-1.5 shadow-sm transition-colors ${
+              isActive ? 'bg-[#FAF6EC] border-[#1B1712] ring-2 ring-[#1B1712]' : 'bg-surface-container-lowest border-surface-container hover:bg-surface-container-low'
+            }">
+              <span class="material-symbols-outlined ${isActive ? 'text-primary' : 'text-[#B45309]'} text-[32px]" aria-hidden="true">${isActive ? 'folder_open' : 'folder'}</span>
+              <span class="text-[11px] font-bold font-mono text-on-surface leading-tight break-all">${esc(f)}</span>
+              <span class="tabular-nums text-[10px] text-on-surface-variant font-semibold">${count} Berkas</span>
+            </button>
           `;
         }).join('')}
       </div>
 
-      <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <h4 class="font-display font-bold text-xs text-slate-900 uppercase mb-3">Daftar Berkas Drive Vault</h4>
-        ${driveFiles.length === 0
-          ? '<p class="text-xs text-slate-600 py-4 text-center">Belum ada berkas tersimpan di Drive Vault untuk wilayah ini.</p>'
-          : `<div class="divide-y divide-slate-200 text-xs">
-              ${driveFiles.map(file => `
-                <div class="py-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <div class="min-w-0">
-                    <p class="font-bold text-slate-900 truncate">${esc(file.nama)}</p>
-                    <p class="text-[11px] text-slate-600 font-mono">${esc(file.folder)} &bull; ${esc(file.ukuran)} &bull; ${esc(App.util.formatTanggalDisplay(file.tanggal))}</p>
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-7 rounded-xl border border-surface-container bg-surface-container-lowest p-4 shadow-sm flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-surface-container pb-2">
+            <div>
+              <h4 class="font-display font-bold text-xs text-on-surface uppercase">
+                ${selectedDriveFolder === 'ALL' ? 'Semua Berkas Drive Vault' : `Isi Folder: ${esc(selectedDriveFolder)}`}
+              </h4>
+              <span class="text-[11px] text-on-surface-variant">${visibleFiles.length} berkas ditampilkan</span>
+            </div>
+            ${selectedDriveFolder !== 'ALL' ? `
+              <button type="button" data-drive-folder-all="1" class="min-h-[44px] px-3 py-1.5 rounded-lg border border-surface-container-highest bg-surface-container-lowest hover:bg-surface-container text-on-surface font-semibold text-xs">
+                Tampilkan Semua Folder
+              </button>
+            ` : ''}
+          </div>
+          ${visibleFiles.length === 0
+            ? `<div class="p-6 rounded-lg bg-surface-container-low border border-surface-container text-center text-xs text-on-surface-variant">
+                <p class="font-bold text-on-surface">Belum ada berkas di folder ${selectedDriveFolder === 'ALL' ? 'Drive Vault' : esc(selectedDriveFolder)}</p>
+                <p class="mt-1">Gunakan formulir di samping untuk mengunggah dokumen PDF atau gambar baru ke folder ini.</p>
+              </div>`
+            : `<div class="divide-y divide-surface-container text-xs">
+                ${visibleFiles.map(file => `
+                  <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <p class="font-bold text-on-surface truncate">${esc(file.nama)}</p>
+                      <p class="text-[11px] text-on-surface-variant font-mono mt-0.5">${esc(file.folder)} &bull; ${esc(file.ukuran)} &bull; ${esc(file.mimeType || 'application/pdf')}</p>
+                      <p class="text-[11px] text-on-surface-variant mt-0.5">Oleh: ${esc(file.diunggahOleh || 'Pengurus APII')} &bull; ${esc(App.util.formatTanggalDisplay(file.tanggal))}</p>
+                    </div>
+                    <button type="button" data-drive-preview="${esc(file.fileId || file.id)}" class="min-h-[44px] px-3.5 py-2 rounded-lg border border-surface-container-highest bg-surface-container-lowest hover:bg-surface-container text-on-surface font-bold text-xs shrink-0">
+                      Buka / Unduh
+                    </button>
                   </div>
-                  <button type="button" data-drive-preview="${esc(file.fileId || file.id)}" class="min-h-[44px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs">Buka Berkas</button>
-                </div>
-              `).join('')}
-            </div>`
-        }
+                `).join('')}
+              </div>`
+          }
+        </div>
+
+        <form id="form-drive-vault-upload" class="lg:col-span-5 rounded-xl border border-surface-container bg-surface-container-lowest p-4 shadow-sm flex flex-col gap-3 self-start">
+          <div class="border-b border-surface-container pb-2">
+            <h4 class="font-display font-bold text-xs text-primary uppercase">Unggah Berkas ke Folder</h4>
+            <p class="text-[11px] text-on-surface-variant mt-0.5">Format: PDF (maks 5 MB), PNG/JPEG/WebP (maks 500 KB; KTP &lt; 200 KB).</p>
+          </div>
+          <div>
+            <label for="drive-upload-category" class="block text-xs font-bold text-on-surface mb-1">Folder Tujuan Vault *</label>
+            <select id="drive-upload-category" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-surface-container-highest bg-surface-container-lowest text-xs font-mono text-on-surface">
+              ${canonicalFolders.map(f => `<option value="${esc(f)}" ${f === uploadDefaultCat ? 'selected' : ''}>${esc(f)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label for="drive-upload-file" class="block text-xs font-bold text-on-surface mb-1">Pilih Berkas *</label>
+            <input type="file" id="drive-upload-file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp" class="w-full min-h-[44px] px-2.5 py-2 rounded-lg border border-surface-container-highest bg-surface-container-low text-xs text-on-surface">
+          </div>
+          <div id="drive-upload-error" role="alert" class="hidden p-3 rounded-lg bg-error-container border border-tertiary/35 text-on-error-container text-xs font-medium"></div>
+          <button type="submit" id="btn-drive-upload-submit" class="min-h-[44px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors">
+            <span class="material-symbols-outlined text-[16px]">cloud_upload</span>
+            <span>Unggah Berkas ke Folder</span>
+          </button>
+        </form>
       </div>
     `;
     cDrive.innerHTML = html;
+  }
 
-    cDrive.querySelectorAll('[data-drive-preview]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const fileId = btn.getAttribute('data-drive-preview');
-        if (!fileId) return;
-        btn.disabled = true;
-        const orig = btn.textContent;
-        btn.textContent = 'Memuat...';
-        try {
-          const res = await Repo.call('getDriveFile', { file_id: fileId });
-          if (!res.ok) {
-            App.showToast(res.error || 'Gagal membuka berkas Drive Vault.', 'error');
-            return;
-          }
-          const dataUrl = res.data && (res.data.data_url || (res.data.base64_data && res.data.mime_type ? `data:${res.data.mime_type};base64,${res.data.base64_data}` : ''));
-          if (dataUrl && typeof window !== 'undefined' && typeof window.open === 'function') {
-            window.open(dataUrl, '_blank');
-          } else {
-            App.showToast(`Berkas ${res.data?.name || fileId} siap.`, 'success');
-          }
-        } finally {
-          btn.disabled = false;
-          btn.textContent = orig;
-        }
-      });
+  function matchesSistemAuditCategory(l, cat) {
+    if (!cat || cat === 'ALL') return true;
+    const action = String(l.action || '').toUpperCase();
+    const entity = String(l.entity || '').toUpperCase();
+    if (cat === 'SUPERADMIN_OVERRIDE') return action.includes('OVERRIDE') || action.includes('DEADLOCK');
+    if (cat === 'APPROVE') return action.includes('APPROVE') || action.includes('VERIFY');
+    if (cat === 'AUTH') return action.includes('LOGIN') || action.includes('LOGOUT') || action.includes('SESSION') || action.includes('NAVIGATE');
+    if (cat === 'SISTEM') return action.includes('SETTINGS') || action.includes('WILAYAH') || action.includes('USER') || action.includes('CMS') || action.includes('DRIVE') || entity === 'SETTINGS' || entity === 'WILAYAH';
+    return true;
+  }
+
+  function getFilteredSistemAuditLogs() {
+    const db = State.getDb();
+    let logs = Array.isArray(db.auditLogs) ? db.auditLogs : [];
+    if (currentAuditFilter && currentAuditFilter !== 'ALL') {
+      logs = logs.filter(l => matchesSistemAuditCategory(l, currentAuditFilter));
+    }
+    if (auditSearchQuery) {
+      const q = String(auditSearchQuery).toLowerCase();
+      logs = logs.filter(l =>
+        (l.action && String(l.action).toLowerCase().includes(q)) ||
+        (l.entity && String(l.entity).toLowerCase().includes(q)) ||
+        (l.recordId && String(l.recordId).toLowerCase().includes(q)) ||
+        (l.entityId && String(l.entityId).toLowerCase().includes(q)) ||
+        (l.userId && String(l.userId).toLowerCase().includes(q)) ||
+        (l.wilayahId && String(l.wilayahId).toLowerCase().includes(q)) ||
+        (l.detailsJson && String(l.detailsJson).toLowerCase().includes(q))
+      );
+    }
+    return logs;
+  }
+
+  function updateAuditFilterUi() {
+    const bar = document.getElementById('sistem-audit-cat-bar');
+    if (!bar) return;
+    bar.querySelectorAll('[data-sistem-audit-cat]').forEach((btn) => {
+      const key = btn.getAttribute('data-sistem-audit-cat');
+      if (key === currentAuditFilter) {
+        btn.className = 'min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-bold bg-primary text-white transition-colors';
+      } else {
+        btn.className = 'min-h-[44px] px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface-container-high hover:bg-surface-container-highest text-on-surface transition-colors';
+      }
     });
+  }
+
+  function renderAuditTableBody() {
+    const tbody = document.getElementById('sistem-audit-tbody');
+    const countEl = document.getElementById('sistem-audit-count');
+    const logs = getFilteredSistemAuditLogs();
+
+    if (countEl) countEl.textContent = `(${logs.length} Log Forensik)`;
+    if (!tbody) return;
+
+    if (logs.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="5" class="px-4 py-8 text-center font-sans text-xs text-on-surface-variant">
+            <div class="max-w-md mx-auto flex flex-col items-center gap-2">
+              <p class="font-bold text-on-surface">Tidak ada log audit yang cocok</p>
+              <p>Ubah kata kunci pencarian atau reset filter untuk menampilkan seluruh catatan WORM.</p>
+              <button type="button" data-sistem-audit-reset="1" class="min-h-[44px] px-3.5 py-1.5 rounded-lg border border-surface-container-highest bg-surface-container-lowest hover:bg-surface-container text-on-surface font-semibold text-xs">Reset Filter</button>
+            </div>
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbody.innerHTML = logs.map(l => {
+      const isOverride = String(l.action || '').toUpperCase().includes('OVERRIDE');
+      const targetRef = l.recordId || l.entityId || '-';
+      return `
+        <tr class="hover:bg-surface-container-low transition-colors ${isOverride ? 'bg-amber-50 font-semibold' : ''}">
+          <td class="tabular-nums px-4 py-2.5 text-on-surface-variant whitespace-nowrap">${esc(App.util.formatTanggalDisplay(l.timestamp))}</td>
+          <td class="px-4 py-2.5">
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${isOverride ? 'bg-[#B45309] text-white' : 'bg-surface-container text-on-surface'}">${esc(l.action)}</span>
+          </td>
+          <td class="px-4 py-2.5 font-bold text-on-surface">${esc(l.entity)}: ${esc(targetRef)}</td>
+          <td class="px-4 py-2.5 text-on-surface-variant">${esc(l.userId)}</td>
+          <td class="px-4 py-2.5 text-on-surface-variant max-w-md break-words" title="${esc(l.detailsJson || '')}">${esc(l.detailsJson || '{}')}</td>
+        </tr>
+      `;
+    }).join('');
   }
 
   function renderAuditSubTab() {
     const cAudit = document.getElementById('subtab-audit-content');
     if (!cAudit) return;
 
-    const db = State.getDb();
-    let logs = db.auditLogs || [];
+    if (!document.getElementById('sistem-audit-shell')) {
+      cAudit.innerHTML = `
+        <div id="sistem-audit-shell" class="flex flex-col gap-3">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div>
+              <h3 class="font-display font-bold text-sm text-on-surface">WORM Audit Trail Inspector <span id="sistem-audit-count" class="tabular-nums text-on-surface-variant">(0 Log Forensik)</span></h3>
+              <p class="text-xs text-on-surface-variant">Prinsip WORM (Write-Once-Read-Many): Seluruh log tersimpan permanen.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <label for="sistem-audit-search-input" class="sr-only">Cari log audit WORM</label>
+              <input type="text" id="sistem-audit-search-input" value="${esc(auditSearchQuery)}" placeholder="Cari aksi, user, atau entitas..." class="min-h-[44px] px-3 py-1.5 rounded bg-surface-container-lowest border border-surface-container-highest text-xs font-mono focus:ring-2 focus:ring-primary focus:outline-none w-64">
+              <button type="button" onclick="App.filterAuditLogs('${currentAuditFilter === 'SUPERADMIN_OVERRIDE' ? 'ALL' : 'SUPERADMIN_OVERRIDE'}')" class="min-h-[44px] px-3 py-1.5 rounded bg-[#FCF1DF] hover:bg-[#F5E2C3] text-[#7A4B12] border border-[#A67C52] font-bold text-xs shrink-0 transition-colors">
+                Filter Override
+              </button>
+            </div>
+          </div>
 
-    if (auditSearchQuery) {
-      const q = auditSearchQuery.toLowerCase();
-      logs = logs.filter(l =>
-        (l.action && l.action.toLowerCase().includes(q)) ||
-        (l.entity && l.entity.toLowerCase().includes(q)) ||
-        (l.recordId && l.recordId.toLowerCase().includes(q)) ||
-        (l.entityId && l.entityId.toLowerCase().includes(q)) ||
-        (l.userId && l.userId.toLowerCase().includes(q)) ||
-        (l.detailsJson && l.detailsJson.toLowerCase().includes(q))
-      );
-    }
+          <div id="sistem-audit-cat-bar" class="flex flex-wrap items-center gap-2">
+            ${AUDIT_CATEGORIES.map(c => `
+              <button type="button" data-sistem-audit-cat="${esc(c.key)}" class="min-h-[44px] px-3 py-1.5 rounded-lg text-xs transition-colors ${
+                currentAuditFilter === c.key ? 'bg-primary text-white font-bold' : 'bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-semibold'
+              }">${esc(c.label)}</button>
+            `).join('')}
+          </div>
 
-    let html = `
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
-        <div>
-          <h3 class="font-display font-bold text-sm text-slate-900">WORM Audit Trail Inspector (${logs.length} Log Forensik)</h3>
-          <p class="text-xs text-slate-600">Prinsip WORM (Write-Once-Read-Many): Seluruh log tersimpan permanen.</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <input type="text" placeholder="Cari aksi, user, atau entitas..." value="${esc(auditSearchQuery)}" oninput="App.filterAuditLogs(this.value)" class="min-h-[44px] px-3 py-1.5 rounded bg-white border border-slate-300 text-xs font-mono focus:ring-1 focus:ring-[#064E3B] focus:outline-none w-64">
-          <button type="button" onclick="App.filterAuditLogs('SUPERADMIN_OVERRIDE')" class="min-h-[44px] px-3 py-1.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold text-xs shrink-0 transition-colors">
-            Filter Override
-          </button>
-        </div>
-      </div>
-    `;
-
-    if (logs.length === 0) {
-      html += '<div class="p-8 rounded-xl bg-white border border-slate-200 text-center text-xs text-slate-600">Tidak ada log audit yang cocok atau peran Anda tidak memiliki akses log audit.</div>';
-    } else {
-      html += `
-        <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm">
-          <table class="w-full text-left text-xs">
-            <thead class="bg-slate-50 font-bold text-slate-700 border-b border-slate-200">
-              <tr>
-                <th class="px-4 py-3">Waktu (WIB)</th>
-                <th class="px-4 py-3">Aksi Sistem</th>
-                <th class="px-4 py-3">Entitas &amp; Target</th>
-                <th class="px-4 py-3">Pengguna</th>
-                <th class="px-4 py-3">Rincian Data Forensik</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-200 font-mono text-[11px]">
-              ${logs.map(l => {
-                const isOverride = l.action === 'SUPERADMIN_OVERRIDE';
-                const targetRef = l.recordId || l.entityId || '-';
-                return `
-                  <tr class="hover:bg-slate-50 transition-colors ${isOverride ? 'bg-amber-50 font-semibold' : ''}">
-                    <td class="tabular-nums px-4 py-2.5 text-slate-600 whitespace-nowrap">${esc(App.util.formatTanggalDisplay(l.timestamp))}</td>
-                    <td class="px-4 py-2.5">
-                      <span class="px-2 py-0.5 rounded text-[10px] font-bold ${isOverride ? 'bg-amber-900 text-amber-100' : 'bg-slate-100 text-slate-800'}">${esc(l.action)}</span>
-                    </td>
-                    <td class="px-4 py-2.5 font-bold text-slate-900">${esc(l.entity)}: ${esc(targetRef)}</td>
-                    <td class="px-4 py-2.5 text-slate-700">${esc(l.userId)}</td>
-                    <td class="px-4 py-2.5 text-slate-600 truncate max-w-md" title="${esc(l.detailsJson || '')}">${esc(l.detailsJson || '{}')}</td>
+          ${wrapTable(`
+            <div class="rounded-lg border border-surface-container bg-surface-container-lowest shadow-sm">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-surface-container-low font-bold text-on-surface-variant border-b border-surface-container">
+                  <tr>
+                    <th class="px-4 py-3">Waktu (WIB)</th>
+                    <th class="px-4 py-3">Aksi Sistem</th>
+                    <th class="px-4 py-3">Entitas &amp; Target</th>
+                    <th class="px-4 py-3">Pengguna</th>
+                    <th class="px-4 py-3">Rincian Data Forensik</th>
                   </tr>
-                `;
-              }).join('')}
-            </tbody>
-          </table>
+                </thead>
+                <tbody id="sistem-audit-tbody" class="divide-y divide-surface-container font-mono text-[11px]"></tbody>
+              </table>
+            </div>
+          `, 'Geser tabel log audit ke kanan untuk melihat rincian forensik.')}
         </div>
       `;
+
+      const inp = document.getElementById('sistem-audit-search-input');
+      if (inp) {
+        inp.addEventListener('input', (e) => {
+          filterAuditLogs(e.target.value, { fromInput: true });
+        });
+      }
     }
-    cAudit.innerHTML = html;
+
+    updateAuditFilterUi();
+    renderAuditTableBody();
   }
 
-  function filterAuditLogs(query) {
-    auditSearchQuery = query;
-    renderAuditSubTab();
+  function setAuditFilter(cat) {
+    if (!requireSuperadmin('Filter Audit Log')) return;
+    currentAuditFilter = String(cat || 'ALL').toUpperCase();
+    if (!document.getElementById('sistem-audit-shell')) {
+      renderAuditSubTab();
+      return;
+    }
+    updateAuditFilterUi();
+    renderAuditTableBody();
+  }
+
+  function filterAuditLogs(query, opts = {}) {
+    if (!requireSuperadmin('Pencarian Audit Log')) return;
+    auditSearchQuery = String(query === undefined || query === null ? '' : query);
+    if (!document.getElementById('sistem-audit-shell')) {
+      renderAuditSubTab();
+      return;
+    }
+    if (!opts.fromInput) {
+      const inp = document.getElementById('sistem-audit-search-input');
+      if (inp && inp.value !== auditSearchQuery) inp.value = auditSearchQuery;
+    }
+    renderAuditTableBody();
   }
 
   function onUserFormRoleChanged(roleVal) {
@@ -1637,6 +2566,7 @@ window.AppWorkspaces.sistem = (() => {
   }
 
   function openUserModal(userId) {
+    if (!requireSuperadmin('Manajemen Akun IAM')) return;
     const modal = document.getElementById('modal-user-form');
     if (!modal) return;
     setFormAlert('user-form-error', '');
@@ -1690,6 +2620,7 @@ window.AppWorkspaces.sistem = (() => {
   }
 
   async function submitUserForm() {
+    if (!requireSuperadmin('Simpan Akun IAM')) return;
     if (busy) return;
     setFormAlert('user-form-error', '');
     const inputId = document.getElementById('user-form-id');
@@ -1768,10 +2699,12 @@ window.AppWorkspaces.sistem = (() => {
   }
 
   async function toggleUserStatus(userId, targetActive) {
-    if (busy) return;
+    if (!requireSuperadmin('Ubah Status Akun IAM')) return;
+    if (!userId || busyUserIds.has(userId)) return;
     const user = Auth.getAllAccounts().find(u => u.id === userId);
     if (!user) return;
-    busy = true;
+    busyUserIds.add(userId);
+    renderIamSubTab();
     try {
       const res = await Repo.call('saveUser', {
         user_id: user.id,
@@ -1797,14 +2730,15 @@ window.AppWorkspaces.sistem = (() => {
         }
       }
       App.showToast(`Status pengurus ${user.fullName} diubah menjadi: ${targetActive ? 'Aktif' : 'Demisioner'}.`);
+    } finally {
+      busyUserIds.delete(userId);
       renderIamSubTab();
       renderSessionsSubTab();
-    } finally {
-      busy = false;
     }
   }
 
   function openResetPasswordModal(userId) {
+    if (!requireSuperadmin('Reset Kata Sandi IAM')) return;
     const user = Auth.getAllAccounts().find(u => u.id === userId);
     if (!user) return;
     const modal = document.getElementById('modal-reset-password');
@@ -1849,6 +2783,7 @@ window.AppWorkspaces.sistem = (() => {
   }
 
   async function submitResetPassword() {
+    if (!requireSuperadmin('Reset Kata Sandi IAM')) return;
     if (busy) return;
     setFormAlert('reset-pwd-error', '');
     const userId = document.getElementById('reset-user-id')?.value;
@@ -1893,6 +2828,7 @@ window.AppWorkspaces.sistem = (() => {
   }
 
   function openDeadlockBreakerModal(docType, docId) {
+    if (!requireSuperadmin('Deadlock Breaker')) return;
     const queue = getDeadlockItems();
     const item = queue.find(q => q.type === docType && q.id === docId);
     if (!item) {
@@ -1915,6 +2851,7 @@ window.AppWorkspaces.sistem = (() => {
   }
 
   async function submitDeadlockBreaker() {
+    if (!requireSuperadmin('Eksekusi Deadlock Breaker')) return;
     if (busy) return;
     setFormAlert('deadlock-form-error', '');
     const docType = document.getElementById('deadlock-doc-type')?.value;
@@ -1972,15 +2909,30 @@ window.AppWorkspaces.sistem = (() => {
     }
   }
 
-  function openTambahWilayahModal() {
-    const user = Auth.getCurrentUser();
-    if (!user || user.role !== 'superadmin') {
-      App.showToast('Akses ditolak: Registrasi DPW baru merupakan hak Superadmin Nasional.', 'error');
-      return;
-    }
+  function setWilayahModalMode(isEdit, wilayah) {
     const modal = document.getElementById('modal-wilayah-form');
     if (!modal) return;
+    const titleEl = modal.querySelector('h3');
+    const codeInput = document.getElementById('wilayah-code');
+    const submitBtn = document.getElementById('btn-wilayah-submit');
+    if (isEdit && wilayah) {
+      if (titleEl) titleEl.textContent = `Edit Wilayah Federasi: ${wilayah.code}`;
+      if (codeInput) codeInput.readOnly = true;
+      if (submitBtn) submitBtn.textContent = 'Simpan Perubahan Wilayah';
+    } else {
+      if (titleEl) titleEl.textContent = 'Daftarkan DPW Federasi Baru';
+      if (codeInput) codeInput.readOnly = false;
+      if (submitBtn) submitBtn.textContent = 'Daftarkan Wilayah';
+    }
+  }
+
+  function openTambahWilayahModal() {
+    if (!requireSuperadmin('Registrasi DPW Baru')) return;
+    const modal = document.getElementById('modal-wilayah-form');
+    if (!modal) return;
+    editingWilayahCode = null;
     setFormAlert('wilayah-form-error', '');
+    setWilayahModalMode(false, null);
     document.getElementById('wilayah-name').value = '';
     document.getElementById('wilayah-code').value = '';
     document.getElementById('wilayah-slug').value = '';
@@ -1990,7 +2942,30 @@ window.AppWorkspaces.sistem = (() => {
     modal.classList.remove('hidden');
   }
 
+  function openEditWilayahModal(code) {
+    if (!requireSuperadmin('Edit Wilayah Federasi')) return;
+    const db = State.getDb();
+    const w = (db.wilayah || []).find(item => item.code === code || item.id === code);
+    if (!w) {
+      App.showToast('Data wilayah tidak ditemukan.', 'error');
+      return;
+    }
+    const modal = document.getElementById('modal-wilayah-form');
+    if (!modal) return;
+    editingWilayahCode = w.code;
+    setFormAlert('wilayah-form-error', '');
+    setWilayahModalMode(true, w);
+    document.getElementById('wilayah-name').value = w.name || '';
+    document.getElementById('wilayah-code').value = w.code || '';
+    document.getElementById('wilayah-slug').value = w.slug || '';
+    document.getElementById('wilayah-city').value = w.city || '';
+    document.getElementById('wilayah-phone').value = w.phone || '';
+    document.getElementById('wilayah-address').value = w.address || '';
+    modal.classList.remove('hidden');
+  }
+
   async function submitWilayahForm() {
+    if (!requireSuperadmin('Simpan Wilayah Federasi')) return;
     if (busy) return;
     setFormAlert('wilayah-form-error', '');
     const name = document.getElementById('wilayah-name')?.value.trim();
@@ -2005,87 +2980,205 @@ window.AppWorkspaces.sistem = (() => {
       return;
     }
 
+    const isEdit = Boolean(editingWilayahCode);
     const submitBtn = document.getElementById('btn-wilayah-submit');
     busy = true;
     if (submitBtn) {
       submitBtn.disabled = true;
-      submitBtn.textContent = 'Mendaftarkan...';
+      submitBtn.textContent = isEdit ? 'Menyimpan...' : 'Mendaftarkan...';
     }
     try {
-      const res = await Repo.call('registerNewWilayah', {
-        kode: code,
-        nama: name,
-        slug: slug || code.toLowerCase(),
-        city: city || 'Ibu Kota Provinsi',
-        phone: phone || '',
-        alamat: address || ''
-      });
+      const db = State.getDb();
+      const existing = isEdit ? (db.wilayah || []).find(item => item.code === editingWilayahCode) : null;
+      const action = isEdit ? 'updateWilayah' : 'registerNewWilayah';
+      const payload = isEdit
+        ? {
+            id: (existing && existing.id) || editingWilayahCode,
+            wilayah_id: editingWilayahCode,
+            kode: editingWilayahCode,
+            code: editingWilayahCode,
+            nama: name,
+            name,
+            slug: slug || editingWilayahCode.toLowerCase(),
+            city: city || 'Ibu Kota Provinsi',
+            phone: phone || '',
+            alamat: address || '',
+            address: address || ''
+          }
+        : {
+            kode: code,
+            nama: name,
+            slug: slug || code.toLowerCase(),
+            city: city || 'Ibu Kota Provinsi',
+            phone: phone || '',
+            alamat: address || ''
+          };
+
+      const res = await Repo.call(action, payload);
       if (!res.ok) {
-        const msg = res.error || 'Gagal mendaftarkan wilayah baru.';
+        const msg = res.error || (isEdit ? 'Gagal memperbarui wilayah.' : 'Gagal mendaftarkan wilayah baru.');
         setFormAlert('wilayah-form-error', msg);
         App.showToast(msg, 'error');
         return;
       }
 
-      const rawW = (res.data && res.data.wilayah) || { code, name, slug, city, phone, address };
-      const newW = (typeof SistemModule !== 'undefined' && typeof SistemModule.upsertWilayahInCache === 'function')
+      const rawW = (res.data && res.data.wilayah) || { id: (existing && existing.id) || code, code, name, slug, city, phone, address, isActive: existing ? existing.isActive !== false : true };
+      const savedW = (typeof SistemModule !== 'undefined' && typeof SistemModule.upsertWilayahInCache === 'function')
         ? SistemModule.upsertWilayahInCache(rawW)
         : rawW;
-      if (newW && typeof CONFIG !== 'undefined' && Array.isArray(CONFIG.TENANTS) && !CONFIG.TENANTS.some(t => t.code === newW.code)) {
-        CONFIG.TENANTS.push(newW);
+      if (savedW && typeof CONFIG !== 'undefined' && Array.isArray(CONFIG.TENANTS)) {
+        const tIdx = CONFIG.TENANTS.findIndex(t => t.code === savedW.code);
+        if (tIdx >= 0) CONFIG.TENANTS[tIdx] = Object.assign({}, CONFIG.TENANTS[tIdx], savedW);
+        else CONFIG.TENANTS.push(savedW);
       }
 
       if (App.util && typeof App.util.setupTenantSwitcher === 'function') {
         App.util.setupTenantSwitcher();
       }
+      editingWilayahCode = null;
       document.getElementById('modal-wilayah-form')?.classList.add('hidden');
-      App.showToast(`Wilayah ${name} (${code}) berhasil didaftarkan.`);
+      App.showToast(isEdit ? `Wilayah ${name} (${code}) berhasil diperbarui.` : `Wilayah ${name} (${code}) berhasil didaftarkan.`);
       renderWilayahSubTab();
+      renderSettingsSubTab();
     } finally {
       busy = false;
       if (submitBtn) {
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Daftarkan Wilayah';
+        submitBtn.textContent = editingWilayahCode ? 'Simpan Perubahan Wilayah' : 'Daftarkan Wilayah';
       }
     }
   }
 
-  async function revokeSession(token) {
-    if (busy || !token) return;
-    busy = true;
+  async function toggleWilayahActive(code) {
+    if (!requireSuperadmin('Ubah Status Wilayah')) return;
+    if (!code || code === 'DPP_PUSAT' || busyWilayahCodes.has(code)) return;
+    const db = State.getDb();
+    const w = (db.wilayah || []).find(item => item.code === code);
+    if (!w) return;
+    const nextActive = w.isActive === false;
+    busyWilayahCodes.add(code);
+    renderWilayahSubTab();
     try {
-      const res = await Repo.call('revokeSession', { token });
+      const res = await Repo.call('updateWilayah', {
+        id: w.id || w.code,
+        wilayah_id: w.code,
+        kode: w.code,
+        code: w.code,
+        is_active: nextActive
+      });
+      if (!res || !res.ok) {
+        App.showToast((res && res.error) || 'Gagal memperbarui status wilayah.', 'error');
+        return;
+      }
+      if (typeof SistemModule !== 'undefined' && typeof SistemModule.upsertWilayahInCache === 'function') {
+        SistemModule.upsertWilayahInCache(Object.assign({}, w, (res.data && res.data.wilayah) || {}, { isActive: nextActive }));
+      }
+      App.showToast(`Wilayah ${w.name} (${w.code}) ${nextActive ? 'diaktifkan kembali' : 'dinonaktifkan'}.`);
+    } finally {
+      busyWilayahCodes.delete(code);
+      renderWilayahSubTab();
+    }
+  }
+
+  function confirmDeleteWilayah(code) {
+    if (!requireSuperadmin('Hapus Wilayah Federasi')) return;
+    if (!code || code === 'DPP_PUSAT') return;
+    const db = State.getDb();
+    const w = (db.wilayah || []).find(item => item.code === code);
+    const label = w ? `${w.name} (${w.code})` : code;
+    App.openConfirmDialog(
+      'Hapus Wilayah Federasi',
+      `Apakah Anda yakin ingin menghapus wilayah ${label} dari daftar federasi nasional?`,
+      async () => {
+        if (busy) return;
+        busy = true;
+        try {
+          const res = await Repo.call('deleteWilayah', {
+            id: (w && w.id) || code,
+            wilayah_id: code,
+            kode: code,
+            code: code
+          });
+          if (!res || !res.ok) {
+            App.showToast((res && res.error) || 'Gagal menghapus wilayah.', 'error');
+            return;
+          }
+          if (typeof SistemModule !== 'undefined' && typeof SistemModule.removeWilayahFromCache === 'function') {
+            SistemModule.removeWilayahFromCache(code);
+          }
+          if (typeof CONFIG !== 'undefined' && Array.isArray(CONFIG.TENANTS)) {
+            const idx = CONFIG.TENANTS.findIndex(t => t.code === code);
+            if (idx >= 0) CONFIG.TENANTS.splice(idx, 1);
+          }
+          if (App.util && typeof App.util.setupTenantSwitcher === 'function') {
+            App.util.setupTenantSwitcher();
+          }
+          App.showToast(`Wilayah ${label} berhasil dihapus.`);
+          renderWilayahSubTab();
+          renderSettingsSubTab();
+        } finally {
+          busy = false;
+        }
+      }
+    );
+  }
+
+  async function revokeSession(sessionKey) {
+    if (!requireSuperadmin('Cabut Sesi Perangkat')) return;
+    if (!sessionKey || busySessionIds.has(sessionKey)) return;
+    const db = State.getDb();
+    const sessions = Array.isArray(db.sessions) ? db.sessions : [];
+    const target = sessions.find(s => s.sessionId === sessionKey || s.token === sessionKey);
+    const payload = target && target.sessionId && !target.token
+      ? { session_id: target.sessionId }
+      : { session_id: (target && target.sessionId) || sessionKey, token: (target && target.token) || sessionKey };
+    busySessionIds.add(sessionKey);
+    renderSessionsSubTab();
+    try {
+      const res = await Repo.call('revokeSession', payload);
       if (!res.ok) {
         App.showToast(res.error || 'Gagal mencabut sesi perangkat.', 'error');
         return;
       }
       if (typeof SistemModule !== 'undefined' && typeof SistemModule.removeSessionsFromCache === 'function') {
-        SistemModule.removeSessionsFromCache([token]);
+        SistemModule.removeSessionsFromCache([sessionKey, target && target.sessionId, target && target.token].filter(Boolean));
       }
       App.showToast('Izin sesi perangkat berhasil dicabut.');
-      renderSessionsSubTab();
     } finally {
-      busy = false;
+      busySessionIds.delete(sessionKey);
+      renderSessionsSubTab();
     }
   }
 
   async function revokeAllOtherSessions() {
+    if (!requireSuperadmin('Cabut Semua Sesi Lain')) return;
     if (busy) return;
     const cur = Auth.getCurrentUser();
     const curToken = Auth.getToken();
     const db = State.getDb();
-    const others = (db.sessions || []).filter(s => s.token && s.token !== curToken && (!cur || s.username !== cur.username));
+    const others = (db.sessions || []).filter(s => {
+      const hasKey = Boolean(s.sessionId || s.token);
+      if (!hasKey) return false;
+      if (s.isCurrent) return false;
+      if (curToken && s.token && s.token === curToken) return false;
+      if (cur && s.username === cur.username) return false;
+      return true;
+    });
     if (others.length === 0) {
       App.showToast('Tidak ada sesi perangkat lain yang aktif.', 'warning');
       return;
     }
     busy = true;
     try {
-      const results = await Promise.all(others.map(s => Repo.call('revokeSession', { token: s.token })));
+      const results = await Promise.all(others.map(s => {
+        const key = s.sessionId || s.token;
+        const payload = s.sessionId && !s.token ? { session_id: s.sessionId } : { session_id: key, token: s.token || key };
+        return Repo.call('revokeSession', payload);
+      }));
       const okCount = results.filter(r => r && r.ok).length;
-      const revokedTokens = others.filter((_, i) => results[i] && results[i].ok).map(s => s.token);
+      const revokedKeys = others.filter((_, i) => results[i] && results[i].ok).flatMap(s => [s.sessionId, s.token].filter(Boolean));
       if (typeof SistemModule !== 'undefined' && typeof SistemModule.removeSessionsFromCache === 'function') {
-        SistemModule.removeSessionsFromCache(revokedTokens);
+        SistemModule.removeSessionsFromCache(revokedKeys);
       }
       App.showToast(`${okCount} sesi perangkat lain berhasil dicabut.`);
       renderSessionsSubTab();
@@ -2094,15 +3187,27 @@ window.AppWorkspaces.sistem = (() => {
     }
   }
 
-  function openTambahWartaCmsModal() {
-    const user = Auth.getCurrentUser();
-    if (!user || (!Auth.hasPermission('cms:write') && user.divisi !== 'humas' && user.divisi !== 'sosmed' && user.role !== 'superadmin')) {
-      App.showToast('Akses ditolak: Hanya Humas, Sosmed, Sekretaris, atau Superadmin yang berwenang menerbitkan warta.', 'error');
-      return;
-    }
+  function setCmsModalMode(isEdit, item) {
     const modal = document.getElementById('modal-cms-form');
     if (!modal) return;
+    const titleEl = modal.querySelector('h3');
+    const submitBtn = document.getElementById('btn-cms-submit');
+    if (isEdit && item) {
+      if (titleEl) titleEl.textContent = `Edit Warta / Maklumat (${item.id})`;
+      if (submitBtn) submitBtn.textContent = 'Simpan Perubahan Warta';
+    } else {
+      if (titleEl) titleEl.textContent = 'Tulis Warta / Maklumat Live';
+      if (submitBtn) submitBtn.textContent = 'Publikasikan ke Publik';
+    }
+  }
+
+  function openTambahWartaCmsModal() {
+    if (!requireSuperadmin('Redaksi Mini-CMS')) return;
+    const modal = document.getElementById('modal-cms-form');
+    if (!modal) return;
+    editingCmsId = null;
     setFormAlert('cms-form-error', '');
+    setCmsModalMode(false, null);
     document.getElementById('cms-title').value = '';
     document.getElementById('cms-ringkasan').value = '';
     document.getElementById('cms-konten').value = '';
@@ -2111,7 +3216,29 @@ window.AppWorkspaces.sistem = (() => {
     modal.classList.remove('hidden');
   }
 
+  function openEditCmsModal(cmsId) {
+    if (!requireSuperadmin('Edit Warta Mini-CMS')) return;
+    const db = State.getDb();
+    const item = (db.cms || []).find(c => c.id === cmsId);
+    if (!item) {
+      App.showToast('Artikel warta tidak ditemukan.', 'error');
+      return;
+    }
+    const modal = document.getElementById('modal-cms-form');
+    if (!modal) return;
+    editingCmsId = item.id;
+    setFormAlert('cms-form-error', '');
+    setCmsModalMode(true, item);
+    document.getElementById('cms-title').value = item.judul || '';
+    document.getElementById('cms-ringkasan').value = item.ringkasan || '';
+    document.getElementById('cms-konten').value = item.konten || item.ringkasan || '';
+    document.getElementById('cms-kategori').value = item.kategori || 'Warta Dakwah';
+    document.getElementById('cms-visibility').value = item.visibility || 'PUBLIC';
+    modal.classList.remove('hidden');
+  }
+
   async function submitCmsForm() {
+    if (!requireSuperadmin('Simpan Warta Mini-CMS')) return;
     if (busy) return;
     setFormAlert('cms-form-error', '');
     const title = document.getElementById('cms-title')?.value.trim();
@@ -2125,24 +3252,30 @@ window.AppWorkspaces.sistem = (() => {
       return;
     }
 
+    const targetId = editingCmsId;
+    const isEdit = Boolean(targetId);
     const submitBtn = document.getElementById('btn-cms-submit');
+    const idleBtnLabel = isEdit ? 'Simpan Perubahan Warta' : 'Publikasikan ke Publik';
     busy = true;
     if (submitBtn) {
       submitBtn.disabled = true;
-      submitBtn.textContent = 'Mempublikasikan...';
+      submitBtn.textContent = isEdit ? 'Menyimpan...' : 'Mempublikasikan...';
     }
     try {
       const user = Auth.getCurrentUser();
-      const res = await Repo.call('savePublicContent', {
+      const payload = {
         wilayah_id: user?.tenantId || 'DPP_PUSAT',
         kategori,
         judul: title,
         ringkasan,
         konten: konten || ringkasan,
         visibility
-      });
+      };
+      if (isEdit) payload.id = targetId;
+
+      const res = await Repo.call(isEdit ? 'updatePublicContent' : 'savePublicContent', payload);
       if (!res.ok) {
-        const msg = res.error || 'Gagal menerbitkan warta publik.';
+        const msg = res.error || 'Gagal menyimpan warta publik.';
         setFormAlert('cms-form-error', msg);
         App.showToast(msg, 'error');
         return;
@@ -2150,22 +3283,86 @@ window.AppWorkspaces.sistem = (() => {
       if (typeof SistemModule !== 'undefined' && typeof SistemModule.upsertCmsInCache === 'function') {
         SistemModule.upsertCmsInCache(
           res.data && res.data.content,
-          { id: 'CMS-' + Date.now(), tenantId: user?.tenantId || 'DPP_PUSAT', judul: title, kategori, penulis: user?.fullName || 'Humas', tanggal: App.util.formatTanggal(), ringkasan, konten: konten || ringkasan, status: 'PUBLISHED' }
+          { id: targetId || ('CMS-' + Date.now()), tenantId: user?.tenantId || 'DPP_PUSAT', judul: title, kategori, penulis: user?.fullName || 'Humas', tanggal: App.util.formatTanggal(), ringkasan, konten: konten || ringkasan, visibility, status: 'PUBLISHED' }
         );
       }
+      editingCmsId = null;
       document.getElementById('modal-cms-form')?.classList.add('hidden');
-      App.showToast('Warta berhasil dipublikasikan ke Portal Publik.');
+      App.showToast(isEdit ? 'Artikel warta berhasil diperbarui.' : 'Warta berhasil diterbitkan.');
       renderCmsSubTab();
     } finally {
       busy = false;
       if (submitBtn) {
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Publikasikan ke Publik';
+        submitBtn.textContent = editingCmsId ? idleBtnLabel : 'Publikasikan ke Publik';
       }
     }
   }
 
+  async function toggleCmsPublishStatus(cmsId) {
+    if (!requireSuperadmin('Ubah Status Publikasi CMS')) return;
+    if (!cmsId || busyCmsIds.has(cmsId)) return;
+    const db = State.getDb();
+    const item = (db.cms || []).find(c => c.id === cmsId);
+    if (!item) return;
+    const isPublished = (item.status || 'PUBLISHED').toUpperCase() === 'PUBLISHED';
+    const nextStatus = isPublished ? 'UNPUBLISHED' : 'PUBLISHED';
+    busyCmsIds.add(cmsId);
+    renderCmsSubTab();
+    try {
+      const res = await Repo.call('updatePublicContent', {
+        id: item.id,
+        status: nextStatus
+      });
+      if (!res || !res.ok) {
+        App.showToast((res && res.error) || 'Gagal memperbarui status publikasi warta.', 'error');
+        return;
+      }
+      if (typeof SistemModule !== 'undefined' && typeof SistemModule.upsertCmsInCache === 'function') {
+        SistemModule.upsertCmsInCache(
+          res.data && res.data.content,
+          Object.assign({}, item, { status: nextStatus })
+        );
+      }
+      App.showToast(nextStatus === 'PUBLISHED' ? 'Artikel warta diterbitkan kembali.' : 'Artikel warta ditarik dari publikasi.');
+    } finally {
+      busyCmsIds.delete(cmsId);
+      renderCmsSubTab();
+    }
+  }
+
+  function confirmDeleteCms(cmsId) {
+    if (!requireSuperadmin('Hapus Warta Mini-CMS')) return;
+    if (!cmsId) return;
+    const db = State.getDb();
+    const item = (db.cms || []).find(c => c.id === cmsId);
+    const title = (item && item.judul) || cmsId;
+    App.openConfirmDialog(
+      'Hapus Artikel Warta',
+      `Apakah Anda yakin ingin menghapus artikel "${title}" secara permanen dari Mini-CMS?`,
+      async () => {
+        if (busy) return;
+        busy = true;
+        try {
+          const res = await Repo.call('deletePublicContent', { id: cmsId });
+          if (!res || !res.ok) {
+            App.showToast((res && res.error) || 'Gagal menghapus artikel warta.', 'error');
+            return;
+          }
+          if (typeof SistemModule !== 'undefined' && typeof SistemModule.removeCmsFromCache === 'function') {
+            SistemModule.removeCmsFromCache(cmsId);
+          }
+          App.showToast(`Artikel "${title}" berhasil dihapus.`);
+          renderCmsSubTab();
+        } finally {
+          busy = false;
+        }
+      }
+    );
+  }
+
   return {
+    init: ensureBound,
     render: renderSistemWorkspace,
     resetTransientState: (session) => {
       currentSettingsScope = session?.user?.tenantId || 'DPP_PUSAT';
@@ -2173,13 +3370,21 @@ window.AppWorkspaces.sistem = (() => {
       currentActiveSistemTab = 'iam';
       auditSearchQuery = '';
       currentIamView = 'users';
+      selectedDriveFolder = 'ALL';
+      editingWilayahCode = null;
+      editingCmsId = null;
+      const cAudit = document.getElementById('subtab-audit-content');
+      if (cAudit) cAudit.innerHTML = '';
     },
     switchSistemSubTab,
     switchIamView,
     onUserFormRoleChanged,
     openRegistrasiDpwBaruModal: openTambahWilayahModal,
     openTambahWilayahModal,
+    openEditWilayahModal,
     submitWilayahForm,
+    toggleWilayahActive,
+    confirmDeleteWilayah,
     openUserModal,
     submitUserForm,
     toggleUserStatus,
@@ -2190,6 +3395,8 @@ window.AppWorkspaces.sistem = (() => {
     openDeadlockBreakerModal,
     submitDeadlockBreaker,
     saveMasterSettings,
+    savePublicPortalControls,
+    selectPublicKtaStatus,
     switchSettingsScope,
     syncSettingsPreview,
     resetSettingsToDefault,
@@ -2201,8 +3408,13 @@ window.AppWorkspaces.sistem = (() => {
     revokeSession,
     revokeAllOtherSessions,
     openTambahWartaCmsModal,
+    openEditCmsModal,
     submitCmsForm,
+    toggleCmsPublishStatus,
+    confirmDeleteCms,
     broadcastCmsWa,
-    filterAuditLogs
+    selectDriveFolder,
+    filterAuditLogs,
+    setAuditFilter
   };
 })();

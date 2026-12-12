@@ -153,10 +153,26 @@ function handleApiBridge(req, res, parsedUrl) {
   sendJson(res, 405, { ok: false, error: `Method ${req.method} tidak didukung pada /api.` });
 }
 
-function getFilePath(requestUrl) {
-  const parsed = new URL(requestUrl, 'http://localhost');
-  const pathname = decodeURIComponent(parsed.pathname);
+const BLOCKED_TOP_PATHS = new Set([
+  '.git', '.github', '.vscode', '.idea', '.env',
+  'apps-script', 'scripts', 'docs', 'build', 'dist', 'node_modules'
+]);
 
+function isBlockedPathname(pathname) {
+  const normalized = path.posix.normalize(String(pathname || '/').replace(/\\/g, '/'));
+  const segments = normalized.split('/').filter(Boolean);
+  if (segments.length === 0) return false;
+  const first = segments[0].toLowerCase();
+  if (BLOCKED_TOP_PATHS.has(first)) return true;
+  if (segments.some((seg) => seg.startsWith('.') && seg !== '.well-known')) return true;
+  if (segments.length === 1 && /\.(md|pdf|mp4|pptx|gs|json|lock|mjs|cjs|js|html|txt|css)$/i.test(first)) {
+    const allowedInPublic = fs.existsSync(path.join(ROOT_DIR, 'public', first));
+    return !allowedInPublic;
+  }
+  return false;
+}
+
+function getFilePath(pathname) {
   if (pathname === '/' || pathname === '') {
     return path.join(ROOT_DIR, 'public', 'index.html');
   }
@@ -167,11 +183,14 @@ function getFilePath(requestUrl) {
     return path.join(ROOT_DIR, 'public', 'index.html');
   }
 
-  // Prevent path traversal
-  const safePath = path.normalize(pathname).replace(/^(\.\.[\/\\])+/, '');
-  const fullPath = path.join(ROOT_DIR, safePath);
+  // Prevent path traversal strictly within allowed runtime directories
+  const safePath = path.posix.normalize(String(pathname || '/').replace(/\\/g, '/')).replace(/^(\.\.(\/|\\|$))+/, '').replace(/^\/+/, '');
+  const fullPath = path.resolve(ROOT_DIR, safePath);
+  const publicRoot = path.resolve(ROOT_DIR, 'public');
+  const portalRoot = path.resolve(ROOT_DIR, 'portal');
+  const inAllowedSubtree = fullPath.startsWith(publicRoot + path.sep) || fullPath.startsWith(portalRoot + path.sep);
 
-  if (fs.existsSync(fullPath)) {
+  if (inAllowedSubtree && fs.existsSync(fullPath)) {
     if (fs.statSync(fullPath).isDirectory()) {
       const candidateIndex = path.join(fullPath, 'index.html');
       if (fs.existsSync(candidateIndex)) {
@@ -181,12 +200,20 @@ function getFilePath(requestUrl) {
     return fullPath;
   }
 
+  // [W-06] Clean SPA fallback for /public/* and /portal/* subpaths without file extension
+  if (pathname.startsWith('/public/') && !path.extname(pathname)) {
+    return path.join(publicRoot, 'index.html');
+  }
+  if (pathname.startsWith('/portal/') && !path.extname(pathname)) {
+    return path.join(portalRoot, 'index.html');
+  }
+
   // Root-level public SPA assets fallback (./config.js, ./app.js, ./sw.js, etc. when loaded via http://localhost:PORT/)
-  const firstSegment = safePath.replace(/^[\/\\]+/, '').split(/[\/\\]/)[0].toLowerCase();
-  const reservedTopDirs = ['portal', 'apps-script', 'build', 'scripts', 'docs', '.git', 'node_modules'];
+  const firstSegment = safePath.split('/')[0].toLowerCase();
+  const reservedTopDirs = ['portal', 'apps-script', 'build', 'dist', 'scripts', 'docs', '.git', '.github', 'node_modules'];
   if (!reservedTopDirs.includes(firstSegment)) {
-    const publicFallbackPath = path.join(ROOT_DIR, 'public', safePath);
-    if (fs.existsSync(publicFallbackPath)) {
+    const publicFallbackPath = path.resolve(publicRoot, safePath);
+    if (publicFallbackPath.startsWith(publicRoot + path.sep) && fs.existsSync(publicFallbackPath)) {
       if (fs.statSync(publicFallbackPath).isDirectory()) {
         const candidateIndex = path.join(publicFallbackPath, 'index.html');
         if (fs.existsSync(candidateIndex)) {
@@ -197,11 +224,15 @@ function getFilePath(requestUrl) {
     }
   }
 
-  return fullPath;
+  return path.join(ROOT_DIR, '__nonexistent__');
 }
 
 const server = http.createServer((req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const reqOrigin = req.headers.origin || '';
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin)) {
+    res.setHeader('Access-Control-Allow-Origin', reqOrigin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
@@ -211,8 +242,16 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const parsedUrl = new URL(req.url, 'http://localhost');
-  const pathname = decodeURIComponent(parsedUrl.pathname);
+  let parsedUrl;
+  let pathname;
+  try {
+    parsedUrl = new URL(req.url, 'http://localhost');
+    pathname = decodeURIComponent(parsedUrl.pathname);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('400 Bad Request - URL tidak valid.');
+    return;
+  }
 
   // [T-03] Trailing-slash 302 redirect so relative ./assets resolve properly
   if (pathname === '/portal' || pathname === '/public') {
@@ -228,21 +267,31 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (isBlockedPathname(pathname)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('403 Forbidden - Akses jalur internal diblokir.');
+    return;
+  }
+
   // [T-04] All dynamic ?dpw=<slug> parameters pass directly to /public/index.html SPA
-  const filePath = getFilePath(req.url);
+  const filePath = getFilePath(pathname);
 
   fs.stat(filePath, (err, stats) => {
     if (err || !stats.isFile()) {
       res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
       res.end(`
         <!DOCTYPE html>
         <html lang="id">
         <head><meta charset="utf-8"><title>404 Not Found - SIAP APII</title></head>
-        <body style="font-family:sans-serif;padding:40px;text-align:center;background:#f7f9fb;color:#191c1e">
-          <h1 style="color:#003527">404 - Halaman Tidak Ditemukan</h1>
+        <body style="font-family:sans-serif;padding:40px;text-align:center;background:#FAF6EC;color:#1B1712">
+          <h1 style="color:#9A3412">404 - Halaman Tidak Ditemukan</h1>
           <p>Berkas yang Anda tuju tidak ditemukan di server lokal SIAP APII.</p>
           <div style="margin-top:20px;">
-            <a href="/" style="display:inline-block;padding:10px 20px;background:#003527;color:white;text-decoration:none;border-radius:8px;">Kembali ke Beranda Resmi APII</a>
+            <a href="/" style="display:inline-block;padding:10px 20px;background:#1B1712;color:#FAF6EC;text-decoration:none;">Kembali ke Beranda Resmi APII</a>
           </div>
         </body>
         </html>
@@ -259,17 +308,22 @@ const server = http.createServer((req, res) => {
       'Cache-Control': 'no-cache'
     });
 
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
     const stream = fs.createReadStream(filePath);
     stream.pipe(res);
   });
 });
 
 const DEFAULT_PORT = Number(process.env.PORT) || 3000;
+const DEV_HOST = process.env.HOST || '127.0.0.1';
 
 function startServer(port) {
-  server.listen(port, '0.0.0.0', () => {
+  server.listen(port, DEV_HOST, () => {
     console.log('\n=============================================================');
-    console.log('  SIAP APII ENTERPRISE v3.1.0 - LIVE DEV SERVER RUNNING');
+    console.log('  SIAP APII ENTERPRISE v3.2.1 - LIVE DEV SERVER RUNNING');
     console.log('  Yayasan Apologet Islam Indonesia');
     console.log('=============================================================');
     console.log(`  -> Portal Publik          : http://localhost:${port}/`);

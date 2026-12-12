@@ -3,7 +3,7 @@
  * ACID Wrapper 28 Tabel Google Sheets dengan Atomic Mutex Lock & Index-Based Column Mapping
  * 
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
- * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
+ * Hak Cipta: Yayasan Apologet Islam Indonesia (APII)
  */
 
 // Konstanta Pemetaan Kolom Berbasis Indeks Integer (Index-Based Column Mapping)
@@ -22,21 +22,23 @@ var COL_SURAT_MASUK = { ID: 0, WILAYAH_ID: 1, NO_AGENDA: 2, ASAL_SURAT: 3, NO_SU
 var COL_DISPOSISI = { ID: 0, WILAYAH_ID: 1, SURAT_MASUK_ID: 2, DRAF_REKOMENDASI_SEKRETARIS: 3, INSTRUKSI_KETUA: 4, TUJUAN_DIVISI_PEJABAT: 5, TINGKAT_URGENSI: 6, BATAS_WAKTU: 7, CATATAN_TAMBAHAN: 8, PARAF_KETUA: 9, STATUS: 10, LAPORAN_TINDAK_LANJUT: 11, UPDATED_AT: 12, LAPORAN_PER_DIVISI: 13 };
 var COL_TEMPLATES = { ID: 0, WILAYAH_ID: 1, KODE_TEMPLATE: 2, JUDUL: 3, STRUKTUR_JSON: 4, IS_DEFAULT: 5 };
 
-var COL_KEUANGAN = { ID: 0, WILAYAH_ID: 1, NO_VOUCHER: 2, TIPE: 3, KANTONG_SYARIAH: 4, KATEGORI: 5, NOMINAL: 6, TANGGAL: 7, KETERANGAN: 8, BUKTI_URL: 9, STATUS_APPROVAL: 10, VERIFIED_BENDAHARA_BY: 11, APPROVED_KETUA_BY: 12, NO_KWITANSI: 13, CREATED_AT: 14 };
+var COL_KEUANGAN = { ID: 0, WILAYAH_ID: 1, NO_VOUCHER: 2, TIPE: 3, KANTONG_SYARIAH: 4, KATEGORI: 5, NOMINAL: 6, TANGGAL: 7, KETERANGAN: 8, BUKTI_URL: 9, STATUS_APPROVAL: 10, VERIFIED_BENDAHARA_BY: 11, APPROVED_KETUA_BY: 12, NO_KWITANSI: 13, CREATED_AT: 14, CREATED_BY: 15 };
 var COL_ACCOUNTS = { ID: 0, WILAYAH_ID: 1, NAMA_AKUN: 2, NO_REKENING: 3, ATAS_NAMA: 4, TIPE_AKUN: 5, IS_ACTIVE: 6 };
 var COL_KAS_SIMULATOR = { ID: 0, WILAYAH_ID: 1, NAMA_SIMULASI: 2, SCENARIO_JSON: 3, CREATED_BY: 4, CREATED_AT: 5 };
 var COL_CAUSES = { ID: 0, WILAYAH_ID: 1, JUDUL_PROGRAM: 2, DIVISI_KODE: 3, TARGET_NOMINAL: 4, TERKUMPUL_NOMINAL: 5, DESKRIPSI: 6, BANNER_URL: 7, STATUS: 8, EXPIRES_AT: 9 };
 
 var COL_DIVISI = { ID: 0, WILAYAH_ID: 1, DIVISI_KODE: 2, NAMA_PROGRAM: 3, LATAR_BELAKANG: 4, TARGET_SASARAN: 5, RAB_NOMINAL: 6, TGL_PELAKSANAAN: 7, STATUS: 8, CATATAN_KETUA: 9, LPJ_DRIVE_URL: 10, REALISASI_DANA: 11, CREATED_BY: 12, UPDATED_AT: 13, KANTONG_SYARIAH: 14 };
-var COL_PENDAFTAR = { ID: 0, WILAYAH_ID: 1, NIK: 2, NAMA: 3, TEMPAT_LAHIR: 4, TGL_LAHIR: 5, GENDER: 6, ALAMAT: 7, NO_WA: 8, EMAIL: 9, DIVISI_MINAT: 10, KTP_WATERMARK_URL: 11, PASFOTO_URL: 12, STATUS: 13, VERIFIED_SEKRETARIS_AT: 14, APPROVED_KETUA_AT: 15, NIA_ASSIGNED: 16 };
+var COL_PENDAFTAR = { ID: 0, WILAYAH_ID: 1, NIK: 2, NAMA: 3, TEMPAT_LAHIR: 4, TGL_LAHIR: 5, GENDER: 6, ALAMAT: 7, NO_WA: 8, EMAIL: 9, DIVISI_MINAT: 10, KTP_WATERMARK_URL: 11, PASFOTO_URL: 12, STATUS: 13, VERIFIED_SEKRETARIS_AT: 14, APPROVED_KETUA_AT: 15, NIA_ASSIGNED: 16, PDP_CONSENT_ACCEPTED: 17, PDP_CONSENT_AT: 18, PDP_CONSENT_VERSION: 19 };
 var COL_KTA_NASIONAL = { NIA: 0, WILAYAH_ID: 1, PENDAFTAR_ID: 2, NAMA_LENGKAP: 3, TINGKAT_LISENSI: 4, TGL_TERBIT: 5, TGL_KEDALUWARSA: 6, KODE_ETIK_VERSI: 7, KTA_DRIVE_URL: 8, QR_VERIFY_URL: 9, IS_ACTIVE: 10 };
 var COL_ATTENDANCE = { ID: 0, WILAYAH_ID: 1, EVENT_NAMA: 2, TANGGAL: 3, NIA: 4, NAMA_ANGGOTA: 5, SCAN_TIMESTAMP: 6, VERIFIED_BY: 7 };
 
-var COL_EDITORIAL_HISTORY = { ID: 0, WILAYAH_ID: 1, KATEGORI: 2, JUDUL: 3, KONTEN: 4, AUTHOR: 5, UPDATED_AT: 6 };
+var COL_EDITORIAL_HISTORY = { ID: 0, WILAYAH_ID: 1, KATEGORI: 2, JUDUL: 3, KONTEN: 4, AUTHOR: 5, UPDATED_AT: 6, STATUS: 7, SLUG: 8 };
 var COL_VISITORS = { ID: 0, WILAYAH_ID: 1, TIMESTAMP: 2, IP_HASH: 3, USER_AGENT: 4, PAGE_VIEWED: 5 };
+var COL_VAULT_FILES = { ID: 0, FILE_ID: 1, WILAYAH_ID: 2, FOLDER: 3, NAME: 4, MIME_TYPE: 5, SIZE_BYTES: 6, ACCESS: 7, URL: 8, UPLOADED_BY: 9, UPLOADED_AT: 10 };
+var COL_AGENDA_RSVPS = { ID: 0, AGENDA_ID: 1, WILAYAH_ID: 2, NAMA: 3, WHATSAPP: 4, EMAIL: 5, JUMLAH_PESERTA: 6, CONFIRMATION_CODE: 7, CREATED_AT: 8 };
 
 var COL_ADVOKASI = { ID: 0, WILAYAH_ID: 1, TIKET_NO: 2, NAMA_DAI: 3, KONTAK: 4, LOKASI: 5, KRONOLOGI: 6, URGENSI: 7, BUKTI_URL: 8, STATUS: 9, CATATAN_LBH: 10, UPDATED_AT: 11 };
-var COL_MUALLAF = { ID: 0, WILAYAH_ID: 1, REG_NO: 2, NAMA_ASLI: 3, NAMA_HIJRAH: 4, TGL_SYAHADAT: 5, PEMBIMBING: 6, SERTIFIKAT_URL: 7, STATUS_ZAKAT: 8, CREATED_AT: 9 };
+var COL_MUALLAF = { ID: 0, WILAYAH_ID: 1, REG_NO: 2, NAMA_ASLI: 3, NAMA_HIJRAH: 4, TGL_SYAHADAT: 5, PEMBIMBING: 6, SERTIFIKAT_URL: 7, STATUS_ZAKAT: 8, CREATED_AT: 9, STATUS: 10, HASH_SHA256: 11 };
 var COL_ASSETS = { ID: 0, WILAYAH_ID: 1, KODE_ASET: 2, NAMA_BARANG: 3, KATEGORI: 4, KONDISI: 5, LOKASI_SIMPAN: 6, QR_URL: 7, CREATED_AT: 8 };
 var COL_ASSET_LOANS = { ID: 0, WILAYAH_ID: 1, ASET_ID: 2, DIVISI_PEMINJAM: 3, PENANGGUNG_JAWAB: 4, TGL_PINJAM: 5, TGL_KEMBALI_RENCANA: 6, TGL_KEMBALI_AKTUAL: 7, STATUS: 8 };
 var COL_CONSULTATIONS = { ID: 0, TOKEN_HASH: 1, TIKET_NO: 2, TOPIK: 3, PERTANYAAN: 4, JAWABAN: 5, STATUS: 6, CREATED_AT: 7, ANSWERED_AT: 8 };
@@ -57,18 +59,20 @@ var TABLES_SCHEMA = {
   Sheet_Surat_Masuk: ['id', 'wilayah_id', 'no_agenda', 'asal_surat', 'no_surat_asli', 'tgl_surat', 'tgl_terima', 'perihal', 'ringkasan', 'pdf_file_url', 'status_disposisi', 'created_at'],
   Sheet_Disposisi: ['id', 'wilayah_id', 'surat_masuk_id', 'draf_rekomendasi_sekretaris', 'instruksi_ketua', 'tujuan_divisi_pejabat', 'tingkat_urgensi', 'batas_waktu', 'catatan_tambahan', 'paraf_ketua', 'status', 'laporan_tindak_lanjut', 'updated_at', 'laporan_per_divisi'],
   Sheet_Templates: ['id', 'wilayah_id', 'kode_template', 'judul', 'struktur_json', 'is_default'],
-  Sheet_Keuangan: ['id', 'wilayah_id', 'no_voucher', 'tipe', 'kantong_syariah', 'kategori', 'nominal', 'tanggal', 'keterangan', 'bukti_url', 'status_approval', 'verified_bendahara_by', 'approved_ketua_by', 'no_kwitansi', 'created_at'],
+  Sheet_Keuangan: ['id', 'wilayah_id', 'no_voucher', 'tipe', 'kantong_syariah', 'kategori', 'nominal', 'tanggal', 'keterangan', 'bukti_url', 'status_approval', 'verified_bendahara_by', 'approved_ketua_by', 'no_kwitansi', 'created_at', 'created_by'],
   Sheet_Accounts: ['id', 'wilayah_id', 'nama_akun', 'no_rekening', 'atas_nama', 'tipe_akun', 'is_active'],
   Sheet_Kas_Simulator: ['id', 'wilayah_id', 'nama_simulasi', 'scenario_json', 'created_by', 'created_at'],
   Sheet_Causes: ['id', 'wilayah_id', 'judul_program', 'divisi_kode', 'target_nominal', 'terkumpul_nominal', 'deskripsi', 'banner_url', 'status', 'expires_at'],
   Sheet_Divisi: ['id', 'wilayah_id', 'divisi_kode', 'nama_program', 'latar_belakang', 'target_sasaran', 'rab_nominal', 'tgl_pelaksanaan', 'status', 'catatan_ketua', 'lpj_drive_url', 'realisasi_dana', 'created_by', 'updated_at', 'kantong_syariah'],
-  Sheet_Pendaftar: ['id', 'wilayah_id', 'nik', 'nama', 'tempat_lahir', 'tgl_lahir', 'gender', 'alamat', 'no_wa', 'email', 'divisi_minat', 'ktp_watermark_url', 'pasfoto_url', 'status', 'verified_sekretaris_at', 'approved_ketua_at', 'nia_assigned'],
+  Sheet_Pendaftar: ['id', 'wilayah_id', 'nik', 'nama', 'tempat_lahir', 'tgl_lahir', 'gender', 'alamat', 'no_wa', 'email', 'divisi_minat', 'ktp_watermark_url', 'pasfoto_url', 'status', 'verified_sekretaris_at', 'approved_ketua_at', 'nia_assigned', 'pdp_consent_accepted', 'pdp_consent_at', 'pdp_consent_version'],
   Sheet_KTA_Nasional: ['nia', 'wilayah_id', 'pendaftar_id', 'nama_lengkap', 'tingkat_lisensi', 'tgl_terbit', 'tgl_kedaluwarsa', 'kode_etik_versi', 'kta_drive_url', 'qr_verify_url', 'is_active'],
   Sheet_Attendance: ['id', 'wilayah_id', 'event_nama', 'tanggal', 'nia', 'nama_anggota', 'scan_timestamp', 'verified_by'],
-  Sheet_EditorialHistory: ['id', 'wilayah_id', 'kategori', 'judul', 'konten', 'author', 'updated_at'],
+  Sheet_EditorialHistory: ['id', 'wilayah_id', 'kategori', 'judul', 'konten', 'author', 'updated_at', 'status', 'slug'],
   Sheet_Visitors: ['id', 'wilayah_id', 'timestamp', 'ip_hash', 'user_agent', 'page_viewed'],
+  Sheet_Vault_Files: ['id', 'file_id', 'wilayah_id', 'folder', 'name', 'mime_type', 'size_bytes', 'access', 'url', 'uploaded_by', 'uploaded_at'],
+  Sheet_Agenda_Rsvps: ['id', 'agenda_id', 'wilayah_id', 'nama', 'whatsapp', 'email', 'jumlah_peserta', 'confirmation_code', 'created_at'],
   Sheet_Advokasi: ['id', 'wilayah_id', 'tiket_no', 'nama_dai', 'kontak', 'lokasi', 'kronologi', 'urgensi', 'bukti_url', 'status', 'catatan_lbh', 'updated_at'],
-  Sheet_Muallaf: ['id', 'wilayah_id', 'reg_no', 'nama_asli', 'nama_hijrah', 'tgl_syahadat', 'pembimbing', 'sertifikat_url', 'status_zakat', 'created_at'],
+  Sheet_Muallaf: ['id', 'wilayah_id', 'reg_no', 'nama_asli', 'nama_hijrah', 'tgl_syahadat', 'pembimbing', 'sertifikat_url', 'status_zakat', 'created_at', 'status', 'hash_sha256'],
   Sheet_Assets: ['id', 'wilayah_id', 'kode_aset', 'nama_barang', 'kategori', 'kondisi', 'lokasi_simpan', 'qr_url', 'created_at'],
   Sheet_Asset_Loans: ['id', 'wilayah_id', 'aset_id', 'divisi_peminjam', 'penanggung_jawab', 'tgl_pinjam', 'tgl_kembali_rencana', 'tgl_kembali_aktual', 'status'],
   Sheet_Consultations: ['id', 'token_hash', 'tiket_no', 'topik', 'pertanyaan', 'jawaban', 'status', 'created_at', 'answered_at'],
@@ -108,7 +112,7 @@ function dbFind(tableName, filterObj, limit) {
   var sheet = getTableSheet_(tableName);
   var lastRow = sheet.getLastRow();
   var lastCol = sheet.getLastColumn();
-  if (lastRow <= 1) return [];
+  if (lastRow <= 1 || lastCol <= 0) return [];
 
   // Gunakan getDisplayValues untuk stabilitas data tanggal dan format angka
   var data = sheet.getRange(2, 1, lastRow - 1, lastCol).getDisplayValues();
@@ -121,12 +125,15 @@ function dbFind(tableName, filterObj, limit) {
 
     if (filterObj) {
       for (var key in filterObj) {
+        if (!Object.prototype.hasOwnProperty.call(filterObj, key)) continue;
         var colIdx = schema.indexOf(key);
-        if (colIdx !== -1) {
-          if (String(row[colIdx]) !== String(filterObj[key])) {
-            match = false;
-            break;
-          }
+        if (colIdx === -1) {
+          match = false;
+          break;
+        }
+        if (String(row[colIdx]) !== String(filterObj[key])) {
+          match = false;
+          break;
         }
       }
     }
@@ -188,6 +195,53 @@ function sha256Hex_(input) {
   return hexStr;
 }
 
+var SHEET_FORMULA_SAFE_COLUMNS_ = {
+  password_hash: true,
+  hash_sha256: true,
+  token: true,
+  token_hash: true,
+  konten_json: true,
+  struktur_json: true,
+  action_items_json: true,
+  laporan_per_divisi: true,
+  details_json: true,
+  scenario_json: true
+};
+
+/**
+ * Netralisasi karakter awal pemicu formula Google Sheets/CSV (=, +, -, @, tab, CR).
+ */
+function sanitizeSheetCell_(val, colName) {
+  if (typeof val !== 'string' || val === '') return val;
+  if (colName && SHEET_FORMULA_SAFE_COLUMNS_[colName]) {
+    var trimmedSafe = val.trim();
+    if (colName === 'konten_json' || colName === 'struktur_json' || colName === 'action_items_json' || colName === 'laporan_per_divisi' || colName === 'details_json' || colName === 'scenario_json') {
+      if (trimmedSafe && trimmedSafe.charAt(0) !== '{' && trimmedSafe.charAt(0) !== '[') {
+        return '\'' + val;
+      }
+    }
+    return val;
+  }
+  var first = val.charAt(0);
+  if (first === '\'' || first === '{' || first === '[') return val;
+  if (first === '=' || first === '@' || first === '\t' || first === '\r' || first === '\n') {
+    return '\'' + val;
+  }
+  if ((first === '+' || first === '-') && !/^-$|^[+-]\d{1,15}(\.\d+)?$/.test(val)) {
+    return '\'' + val;
+  }
+  return val;
+}
+
+function sanitizeSheetRow_(tableName, rowArray) {
+  var schema = TABLES_SCHEMA[tableName] || [];
+  var out = [];
+  for (var i = 0; i < rowArray.length; i++) {
+    out.push(sanitizeSheetCell_(rowArray[i], schema[i]));
+  }
+  return out;
+}
+
 /**
  * Operasi Penyisipan Baris Baru (Insert) dengan Atomic Mutex Lock
  */
@@ -195,8 +249,8 @@ function dbInsert(tableName, rowArray) {
   return withScriptLock_(function() {
     try {
       var sheet = getTableSheet_(tableName);
-      sheet.appendRow(rowArray);
-      SpreadsheetApp.flush(); // Penulisan mutlak sebelum melepaskan lock
+      sheet.appendRow(sanitizeSheetRow_(tableName, rowArray));
+      SpreadsheetApp.flush();
       return true;
     } catch (err) {
       Logger.log('dbInsert Error [' + tableName + ']: ' + err.message);
@@ -269,7 +323,7 @@ function dbUpdate(tableName, keyColOrFilter, keyValOrMap, maybeUpdatedMap) {
               while (values[i].length <= targetColIdx) {
                 values[i].push('');
               }
-              values[i][targetColIdx] = updatedColMap[colKey];
+              values[i][targetColIdx] = sanitizeSheetCell_(updatedColMap[colKey], schema[targetColIdx]);
             }
           }
           sheet.getRange(i + 2, 1, 1, values[i].length).setValues([values[i]]);
@@ -404,7 +458,7 @@ function logAudit(userId, wilayahId, action, entity, recordId, detailsObj, ipAdd
   try {
     var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
     var detailsJson = detailsObj ? JSON.stringify(detailsObj) : '{}';
-    var logId = 'LOG-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 1000);
+    var logId = 'LOG-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().substring(0, 6).toUpperCase();
 
     dbInsert('Sheet_AuditLogs', [
       logId,
@@ -427,12 +481,18 @@ function logAudit(userId, wilayahId, action, entity, recordId, detailsObj, ipAdd
  * Helper Parsing Tanggal Mendukung format dd-MM-yyyy maupun yyyy-MM-dd
  */
 function parseDateString_(str) {
-  if (!str) return new Date();
-  if (str instanceof Date) return str;
+  if (str === undefined || str === null) return null;
+  if (str instanceof Date) return isNaN(str.getTime()) ? null : str;
   var s = String(str).trim();
-  var m = s.match(/^(\d{2})-(\d{2})-(\d{4})(.*)$/);
+  if (!s) return null;
+  var m = s.match(/^(\d{1,2})-(\d{1,2})-(\d{4})(.*)$/);
   if (m) {
-    return new Date(m[3] + '-' + m[2] + '-' + m[1] + (m[4] ? m[4].replace(' ', 'T') : 'T00:00:00') + '+07:00');
+    var dd = ('0' + m[1]).slice(-2);
+    var mm = ('0' + m[2]).slice(-2);
+    var rest = m[4] ? m[4].trim().replace(' ', 'T') : 'T00:00:00';
+    if (rest.charAt(0) !== 'T') rest = 'T' + rest;
+    var hasTz = /[zZ]$|[+-]\d{2}:\d{2}$/.test(rest);
+    return new Date(m[3] + '-' + mm + '-' + dd + rest + (hasTz ? '' : '+07:00'));
   }
   if (/[zZ]$|[+-]\d{2}:\d{2}$/.test(s)) {
     return new Date(s);
@@ -460,18 +520,44 @@ function isTrueFlag_(val) {
   return s === 'true' || s === '1' || s === 'yes';
 }
 
+function sanitizeSafeUrl_(rawUrl) {
+  var s = String(rawUrl || '').trim();
+  if (!s) return '';
+  if (/^(https?:\/\/|vault:\/\/|\/local-drive\/)/i.test(s)) return s;
+  return '';
+}
+
 function generateRandomPassword_(length) {
-  var len = length || 16;
-  var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
-  var entropy = Utilities.getUuid() + ':' + Utilities.getUuid() + ':' + new Date().getTime() + ':' + Math.random();
+  var len = Math.max(8, Number(length) || 16);
+  var upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  var lower = 'abcdefghijkmnopqrstuvwxyz';
+  var digits = '23456789';
+  var specials = '!@#$%';
+  var chars = upper + lower + digits + specials;
+  var entropy = Utilities.getUuid() + ':' + Utilities.getUuid() + ':' + new Date().getTime();
   var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, entropy, Utilities.Charset.UTF_8);
-  var out = '';
-  for (var i = 0; i < len; i++) {
-    var b = digest[i % digest.length];
-    var unsigned = b < 0 ? b + 256 : b;
-    out += chars.charAt(unsigned % chars.length);
+
+  function ubyte(idx) {
+    var b = digest[idx % digest.length];
+    return b < 0 ? b + 256 : b;
   }
-  return out;
+
+  var pool = [
+    upper.charAt(ubyte(0) % upper.length),
+    lower.charAt(ubyte(1) % lower.length),
+    digits.charAt(ubyte(2) % digits.length),
+    specials.charAt(ubyte(3) % specials.length)
+  ];
+  for (var i = 4; i < len; i++) {
+    pool.push(chars.charAt(ubyte(i) % chars.length));
+  }
+  for (var j = pool.length - 1; j > 0; j--) {
+    var swapIdx = ubyte(len + j) % (j + 1);
+    var tmp = pool[j];
+    pool[j] = pool[swapIdx];
+    pool[swapIdx] = tmp;
+  }
+  return pool.join('');
 }
 
 function getCashBufferLimit_() {
@@ -482,6 +568,8 @@ function getCashBufferLimit_() {
     if (row && Number(row[COL_SETTINGS.VALUE]) > 0) {
       return Number(row[COL_SETTINGS.VALUE]);
     }
-  } catch (e) {}
+  } catch (e) {
+    Logger.log('getCashBufferLimit_ error: ' + e.message);
+  }
   return 2000000;
 }

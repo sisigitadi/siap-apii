@@ -1,29 +1,41 @@
 /**
- * SIAP APII Enterprise v3.0.0
+ * SIAP APII Enterprise v3.6.0
  * Configuration & Environment Settings
- * Yayasan Apologet Islam Indonesia (SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023)
+ * Yayasan Apologet Islam Indonesia
  * Pengembang: Sigit Adi Irianto (https://wa.me/6281358575678 | sigitadi.id)
  */
 
 const CONFIG = {
-  VERSION: '3.2.0 Enterprise',
+  VERSION: '3.6.0 Enterprise',
   APP_TITLE: 'SIAP APII Enterprise',
   LEGAL_NAME: 'Yayasan Apologet Islam Indonesia',
-  LEGAL_SK: 'AHU-0014970.AH.01.04.Tahun 2023',
   DEV_CREDIT: 'Sigit Adi Irianto (Freelance Software Engineer) | https://wa.me/6281358575678 | sigitadi.id',
   LOGO_URL: './logo_apii.png',
 
-  // Shared LocalStorage Key antara Portal Pengurus (/portal) dan Portal Publik (/public) pada Mode Demo
+  // Shared LocalStorage Key antara ruang kerja dan halaman publik pada Mode Demo
   SHARED_STORAGE_KEY: 'siap_apii_shared_db_v3',
   SESSION_STORAGE_KEY: 'siap_apii_session_v3',
   RUNTIME_SESSION_KEY: 'siap_apii_runtime_mode',
 
-  // URL Deployment Google Apps Script Web App (otomatis deteksi /api di localhost atau /exec)
   API_URL: (function detectApiUrl() {
     try {
+      if (typeof window !== 'undefined' && window.__APII_CONFIG__ && typeof window.__APII_CONFIG__.API_URL === 'string' && window.__APII_CONFIG__.API_URL.trim()) {
+        return window.__APII_CONFIG__.API_URL.trim();
+      }
       if (typeof window !== 'undefined' && window.localStorage) {
         const override = window.localStorage.getItem('siap_apii_api_url');
-        if (override && override.trim()) return override.trim();
+        if (override && override.trim()) {
+          const clean = override.trim();
+          const host = window.location ? String(window.location.hostname || '').toLowerCase() : '';
+          const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+          if (
+            /^https:\/\/script\.google\.com\/macros\/s\//i.test(clean) ||
+            clean === '/api' ||
+            (isLocal && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/api)?$/i.test(clean))
+          ) {
+            return clean;
+          }
+        }
       }
       if (typeof window !== 'undefined' && window.location) {
         const host = String(window.location.hostname || '').toLowerCase();
@@ -31,7 +43,7 @@ const CONFIG = {
         if (/\/exec$/i.test(href)) return href;
         if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return '/api';
       }
-    } catch (e) {}
+    } catch (e) { }
     return '';
   })(),
 
@@ -59,14 +71,14 @@ const CONFIG = {
       label: 'Ketua Umum (DPP) / Ketua DPW',
       category: 'Pimpinan Eksekutif',
       permissions: ['surat:approve', 'surat:reject', 'kas:approve_dual', 'kta:approve', 'disposisi:instruct', 'proker:approve', 'report:view_all', 'risalah:paraf'],
-      allowedWorkspaces: ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan'],
-      desc: 'Fokus Otorisasi Pimpinan Eksekutif: pengesahan surat dinas berstempel basah, 5 instruksi baku disposisi, dual-approval kas keluar (Tahap 2), persetujuan pagu RAB proker divisi, dan pengesahan KTA (Tahap 2). (Bebas dari form penyusunan sekretaris, pembukuan bendahara, dan operasional harian divisi).'
+      allowedWorkspaces: ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'maktabah'],
+      desc: 'Fokus Otorisasi Pimpinan Eksekutif: pengesahan surat dinas berstempel basah, 5 instruksi baku disposisi, dual-approval kas keluar (Tahap 2), persetujuan pagu RAB proker divisi, pengesahan KTA (Tahap 2), serta pengawasan advokasi & risalah pleno. (Bebas dari form penyusunan sekretaris dan pembukuan bendahara).'
     },
     sekretaris: {
       id: 'sekretaris',
       label: 'Sekretaris Umum / Sekretaris DPW',
       category: 'Pimpinan Kesekretariatan',
-      permissions: ['surat:compose', 'surat:revisi', 'sk:generate', 'surat_masuk:manage', 'disposisi:recommend', 'kta:verify', 'arsip:manage', 'cms:write', 'risalah:compose'],
+      permissions: ['surat:compose', 'surat:revisi', 'sk:generate', 'surat_masuk:manage', 'disposisi:recommend', 'kta:verify', 'arsip:manage', 'risalah:compose'],
       allowedWorkspaces: ['dashboard', 'surat', 'disposisi', 'keanggotaan', 'maktabah'],
       desc: 'Penyusun draft naskah A4, generator SK 1-klik, pencatatan surat masuk, telaah draf rekomendasi disposisi, dan verifikasi KTA Tahap 1. (STRICT: Diluar wewenang Kas Syar\'i & Pengaturan Sistem).'
     },
@@ -82,17 +94,17 @@ const CONFIG = {
       id: 'pembina',
       label: 'Dewan Pembina (Executive Read-Only)',
       category: 'Dewan Pimpinan Tinggi',
-      permissions: ['report:view_macro', 'policy:review', 'dashboard:inspect'],
-      allowedWorkspaces: ['dashboard', 'kas', 'proker', 'keanggotaan', 'advokasi', 'maktabah'],
-      desc: 'Mode Read-Only eksekutif makro, pemantauan tren dakwah nasional, dan tinjauan maklumat yayasan. (Tanpa mutasi data).'
+      permissions: ['report:view_macro', 'policy:review', 'dashboard:inspect', 'audit:view_forensic'],
+      allowedWorkspaces: ['dashboard', 'kas', 'proker', 'keanggotaan', 'advokasi', 'maktabah', 'audit'],
+      desc: 'Mode Read-Only eksekutif makro, pemantauan tren dakwah nasional, audit kepatuhan, dan tinjauan maklumat yayasan. (Tanpa mutasi data).'
     },
     pengawas: {
       id: 'pengawas',
       label: 'Dewan Pengawas (Forensic Audit Read-Only)',
       category: 'Dewan Pengawas Independen',
       permissions: ['audit:view_forensic', 'kas:inspect_receipts', 'surat:inspect', 'log:read_all', 'psak409:audit'],
-      allowedWorkspaces: ['dashboard', 'surat', 'kas', 'proker', 'maktabah', 'sistem'],
-      desc: 'Mode Forensic Audit Read-Only, inspektur audit log, bukti nota kwitansi, dan rekonsiliasi bulanan PSAK 409. (Tanpa mutasi data).'
+      allowedWorkspaces: ['dashboard', 'surat', 'kas', 'proker', 'maktabah', 'audit'],
+      desc: 'Mode Forensic Audit Read-Only, inspektur audit log WORM, bukti nota kwitansi, dan rekonsiliasi bulanan PSAK 409. (Tanpa mutasi data).'
     },
     ketua_divisi: {
       id: 'ketua_divisi',
@@ -239,18 +251,18 @@ const CONFIG = {
     DPP: {
       title: 'DEWAN PENGURUS PUSAT',
       org: 'YAYASAN APOLOGET ISLAM INDONESIA',
-      sk: 'SK KEMENKUMHAM RI NO. AHU-0014970.AH.01.04.TAHUN 2023',
+      subtitle: 'DEWAN PIMPINAN PUSAT (NASIONAL)',
       address: 'Gedung Pusat Dakwah APII, Jl. Kramat Raya No. 45, Senen, Jakarta Pusat 10450',
-      contact: 'Telp/WA: +62 813-5857-5678 | Email: sekretariat@apologetislamindonesia.or.id | Web: apologetislamindonesia.or.id',
+      contact: 'Telp/WA: +62 813-5857-5678 | Email: sekretariat@apologetislamindonesia.org',
       logoLeft: './logo_apii.png',
       stempel: './logo_apii.png'
     },
     DPW: {
       title: 'DEWAN PENGURUS WILAYAH {WILAYAH}',
       org: 'YAYASAN APOLOGET ISLAM INDONESIA',
-      sk: 'SK KEMENKUMHAM RI NO. AHU-0014970.AH.01.04.TAHUN 2023',
+      subtitle: 'DEWAN PENGURUS WILAYAH {WILAYAH}',
       address: 'Sekretariat DPW, {ALAMAT}',
-      contact: 'Telp/WA: {PHONE} | Email: {SLUG}@apologetislamindonesia.or.id',
+      contact: 'Telp/WA: {PHONE} | Email: {SLUG}@apologetislamindonesia.org',
       logoLeft: './logo_apii.png',
       stempel: './logo_apii.png'
     }
@@ -295,13 +307,13 @@ const Config = (() => {
           if (demoParam === '1') {
             try {
               if (window.sessionStorage) window.sessionStorage.setItem(RUNTIME_KEY, 'demo');
-            } catch (e) {}
+            } catch (e) { }
             return 'demo';
           }
           if (demoParam === '0') {
             try {
               if (window.sessionStorage) window.sessionStorage.removeItem(RUNTIME_KEY);
-            } catch (e) {}
+            } catch (e) { }
             return 'server';
           }
         }
@@ -311,7 +323,7 @@ const Config = (() => {
           return 'demo';
         }
       }
-    } catch (e) {}
+    } catch (e) { }
     return 'server';
   }
 
@@ -323,6 +335,12 @@ const Config = (() => {
 
   function isDemoMode() {
     return getRuntimeMode() === 'demo';
+  }
+
+  function getDataSourceLabel() {
+    return isDemoMode()
+      ? 'Mode Demo: data tersimpan lokal'
+      : 'Server GAS Aktif';
   }
 
   function isUploadAction(action) {
@@ -340,6 +358,7 @@ const Config = (() => {
     resolveRuntimeMode,
     getRuntimeMode,
     isDemoMode,
+    getDataSourceLabel,
     isUploadAction,
     getDefaultTimeoutMs
   };
@@ -347,6 +366,7 @@ const Config = (() => {
 
 CONFIG.isDemoMode = Config.isDemoMode;
 CONFIG.getRuntimeMode = Config.getRuntimeMode;
+CONFIG.getDataSourceLabel = Config.getDataSourceLabel;
 
 const ApiClient = (() => {
   const GET_ACTIONS = new Set([
@@ -366,9 +386,23 @@ const ApiClient = (() => {
       return explicitUrl.trim();
     }
     try {
+      if (typeof window !== 'undefined' && window.__APII_CONFIG__ && typeof window.__APII_CONFIG__.API_URL === 'string' && window.__APII_CONFIG__.API_URL.trim()) {
+        return window.__APII_CONFIG__.API_URL.trim();
+      }
       if (typeof window !== 'undefined' && window.localStorage) {
         const override = window.localStorage.getItem('siap_apii_api_url');
-        if (override && override.trim()) return override.trim();
+        if (override && override.trim()) {
+          const clean = override.trim();
+          const host = window.location ? String(window.location.hostname || '').toLowerCase() : '';
+          const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+          if (
+            /^https:\/\/script\.google\.com\/macros\/s\//i.test(clean) ||
+            clean === '/api' ||
+            (isLocal && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/api)?$/i.test(clean))
+          ) {
+            return clean;
+          }
+        }
       }
       if (typeof window !== 'undefined' && window.location) {
         const host = String(window.location.hostname || '').toLowerCase();
@@ -376,7 +410,7 @@ const ApiClient = (() => {
         if (/\/exec$/i.test(href)) return href;
         if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return '/api';
       }
-    } catch (e) {}
+    } catch (e) { }
     return '';
   }
 
@@ -400,7 +434,7 @@ const ApiClient = (() => {
           if (parsed && parsed.token) return parsed.token;
         }
       }
-    } catch (e) {}
+    } catch (e) { }
     return '';
   }
 

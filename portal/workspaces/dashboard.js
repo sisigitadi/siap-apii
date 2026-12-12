@@ -1,5 +1,5 @@
 /**
- * SIAP APII Enterprise v3.2.0 - Workspace 1: Dashboard Eksekutif & Action Inbox
+ * SIAP APII Enterprise v3.2.1 - Workspace 1: Dashboard Eksekutif & Action Inbox
  * Reads from Repo-populated in-memory cache with R-27 loading, empty, and error states.
  */
 window.AppWorkspaces = window.AppWorkspaces || {};
@@ -13,7 +13,34 @@ window.AppWorkspaces.dashboard = (() => {
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function isInUserTenant(recTenantId, user) {
+    const targetTenant = (user && user.tenantId) || 'DPP_PUSAT';
+    return !recTenantId || recTenantId === targetTenant;
+  }
+
+  function getNormalizedLaporanMap(raw) {
+    if (typeof Adapters !== 'undefined' && typeof Adapters.normalizeLaporanPerDivisi === 'function') {
+      return Adapters.normalizeLaporanPerDivisi(raw);
+    }
+    if (typeof window !== 'undefined' && window.AppModules && window.AppModules.disposisi && typeof window.AppModules.disposisi.parseLaporanPerDivisi === 'function') {
+      return window.AppModules.disposisi.parseLaporanPerDivisi(raw);
+    }
+    return (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+  }
+
+  function isValidDivisiReport(entry) {
+    if (!entry || typeof entry !== 'object') return false;
+    const text = String(entry.text || entry.laporan || '').trim();
+    const reporter = String(
+      entry.reporter || entry.reporterName || entry.reporter_name || entry.reported_by || entry.reportedBy || entry.pelapor || ''
+    ).trim();
+    if (!text || text === '-' || text.toLowerCase() === 'undefined') return false;
+    if (!reporter || reporter === '-' || reporter.toLowerCase() === 'undefined') return false;
+    return true;
   }
 
   function renderRepoBanner() {
@@ -25,18 +52,18 @@ window.AppWorkspaces.dashboard = (() => {
       : { state: 'ready', error: null };
 
     if (st.state === 'loading') {
-      banner.className = 'p-3.5 rounded-xl bg-slate-100 border border-slate-300 text-slate-800 text-xs font-medium flex items-center gap-2';
-      banner.innerHTML = '<span class="material-symbols-outlined text-[18px]">sync</span><span>Memuat ringkasan eksekutif dan antrean tindakan dari server...</span>';
+      banner.className = 'p-3.5 rounded-xl bg-surface-container border border-surface-container-highest text-on-surface text-xs font-medium flex items-center gap-2';
+      banner.innerHTML = '<span class="material-symbols-outlined text-[18px]" aria-hidden="true">sync</span><span>Memuat ringkasan eksekutif dan antrean tindakan dari server...</span>';
       banner.classList.remove('hidden');
     } else if (st.state === 'error') {
-      banner.className = 'p-3.5 rounded-xl bg-red-50 border border-red-300 text-[#991B1B] text-xs font-medium flex flex-wrap items-center justify-between gap-2';
+      banner.className = 'p-3.5 rounded-xl bg-error-container border border-tertiary/35 text-on-error-container text-xs font-medium flex flex-wrap items-center justify-between gap-2';
       banner.setAttribute('role', 'alert');
       banner.innerHTML = `
         <div class="flex items-center gap-2 min-w-0">
-          <span class="material-symbols-outlined text-[18px] shrink-0">error</span>
+          <span class="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">error</span>
           <span>Gagal memuat data dashboard: ${esc(st.error || 'Terjadi gangguan koneksi server.')}</span>
         </div>
-        <button type="button" onclick="App.switchWorkspace('dashboard')" class="min-h-[44px] px-3.5 py-1.5 rounded-lg bg-[#991B1B] hover:bg-red-900 text-white font-bold text-xs shrink-0">Coba Lagi</button>
+        <button type="button" onclick="App.switchWorkspace('dashboard')" class="min-h-[44px] px-3.5 py-1.5 rounded-lg bg-tertiary hover:bg-[#5F210D] text-white font-bold text-xs shrink-0">Coba Lagi</button>
       `;
       banner.classList.remove('hidden');
     } else {
@@ -46,47 +73,511 @@ window.AppWorkspaces.dashboard = (() => {
     return st;
   }
 
+  function buildRoleActionItems(user, db) {
+    const suratList = Array.isArray(db.surat) ? db.surat : [];
+    const suratMasukList = Array.isArray(db.suratMasuk) ? db.suratMasuk : [];
+    const kasTrxList = (db.kas && Array.isArray(db.kas.transactions)) ? db.kas.transactions : [];
+    const anggotaList = Array.isArray(db.anggota) ? db.anggota : [];
+    const prokerList = Array.isArray(db.proker) ? db.proker : [];
+    const advokasiList = Array.isArray(db.advokasi) ? db.advokasi : [];
+    const consultationsList = Array.isArray(db.consultations) ? db.consultations : [];
+
+    const role = user.role;
+    const items = [];
+    const countsBySource = { surat: 0, disposisi: 0, kas: 0, proker: 0, kta: 0, advokasi: 0, konsultasi: 0 };
+
+    if (role === 'pembina' || role === 'pengawas' || role === 'anggota_divisi') {
+      return { items, countsBySource, isReadOnlySummary: true };
+    }
+
+    const pushPendingAdvokasi = () => {
+      advokasiList.forEach((a) => {
+        const st = String(a.status || '').toUpperCase();
+        const isPending = !a.suratTugasNo && ['BARU', 'DARURAT', 'KILAT', 'KILAT_DARURAT', 'PROSES', 'MENUNGGU_TELAAH', 'MENUNGGU_DISPOSISI_LBH'].includes(st);
+        if (isInUserTenant(a.tenantId, user) && isPending) {
+          countsBySource.advokasi++;
+          items.push({
+            id: a.id,
+            workspace: 'advokasi',
+            badge: 'ADVOKASI LBH MASUK',
+            badgeCls: 'bg-error-container text-on-error-container',
+            meta: a.urgensi || a.tiketNo || 'LBH',
+            title: `${a.namaDai || 'Da\'i APII'} (${a.lokasi || '-'})`,
+            subtitle: a.tiketNo || a.id,
+            footerLeft: `Status: ${st}`,
+            btnLabel: 'Tangani Kasus'
+          });
+        }
+      });
+    };
+
+    const pushPendingConsultations = () => {
+      consultationsList.forEach((c) => {
+        const st = String(c.status || '').toUpperCase();
+        const hasReply = Boolean(c.jawaban || c.jawabanUstadz);
+        const isPending = !hasReply && ['BELUM_DIJAWAB', 'MENUNGGU_JAWABAN', 'MENUNGGU', 'BARU', 'OPEN', 'PENDING'].includes(st);
+        if (isInUserTenant(c.tenantId, user) && isPending) {
+          countsBySource.konsultasi++;
+          items.push({
+            id: c.id,
+            workspace: 'maktabah',
+            subTab: 'konsultasi',
+            badge: 'KONSULTASI SYARIAH',
+            badgeCls: 'bg-primary-fixed text-primary',
+            meta: c.kategori || c.tiketNo || 'Konsultasi',
+            title: c.topik || c.pertanyaan || 'Pertanyaan Jamaah',
+            subtitle: c.penanya || c.namaPenanya ? `Penanya: ${c.penanya || c.namaPenanya}` : `Tiket: ${c.tiketNo || c.id}`,
+            footerLeft: `Status: ${st || 'MENUNGGU_JAWABAN'}`,
+            btnLabel: 'Jawab di Maktabah'
+          });
+        }
+      });
+    };
+
+    if (role === 'superadmin') {
+      const deadlockQueue = (typeof App !== 'undefined' && App.util && typeof App.util.getDeadlockQueue === 'function')
+        ? App.util.getDeadlockQueue(user)
+        : [];
+      deadlockQueue.forEach((dq) => {
+        const ws = dq.workspace || (dq.type === 'kta' ? 'keanggotaan' : (dq.type || 'dashboard'));
+        if (dq.type && countsBySource[dq.type] !== undefined) {
+          countsBySource[dq.type]++;
+        }
+        items.push({
+          id: dq.id,
+          workspace: ws,
+          badge: String(dq.label || dq.type || 'DEADLOCK').toUpperCase(),
+          badgeCls: 'bg-amber-100 text-amber-950',
+          meta: dq.tenantId || 'DPP_PUSAT',
+          title: dq.title || dq.perihal || 'Berkas Menunggu Otorisasi',
+          subtitle: `${dq.nomor || dq.id}${dq.nominal ? ' | Rp ' + Number(dq.nominal).toLocaleString('id-ID') : ''}`,
+          footerLeft: dq.stuckReason || `Status: ${dq.status || 'PENDING'}`,
+          btnLabel: 'Tinjau Berkas'
+        });
+      });
+      pushPendingAdvokasi();
+      pushPendingConsultations();
+      return { items, countsBySource, isReadOnlySummary: false };
+    }
+
+    if (role === 'bendahara') {
+      kasTrxList.forEach((t) => {
+        const st = String(t.statusApproval || '').toUpperCase();
+        if (isInUserTenant(t.tenantId, user) && (st === 'PENDING_BENDAHARA' || st === 'VERIFIKASI_BENDAHARA')) {
+          countsBySource.kas++;
+          const isPublicMasuk = String(t.tipe || '').toUpperCase() === 'MASUK';
+          items.push({
+            id: t.id,
+            workspace: 'kas',
+            badge: isPublicMasuk ? 'DONASI PUBLIK MASUK' : 'VERIFIKASI KAS TAHAP 1',
+            badgeCls: isPublicMasuk ? 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]' : 'bg-[#FCF1DF] text-[#7A4B12] border border-[#A67C52]',
+            meta: t.kantongSyariah || 'INFAQ_DAKWAH',
+            title: t.keterangan || t.noVoucher || (isPublicMasuk ? 'Donasi Masuk' : 'Pengajuan BKK'),
+            subtitle: `Rp ${Number(t.nominal || 0).toLocaleString('id-ID')} (${t.noVoucher || t.id})`,
+            footerLeft: `Status: ${st}`,
+            btnLabel: isPublicMasuk ? 'Cocokkan Mutasi' : 'Verifikasi Kas'
+          });
+        }
+      });
+      prokerList.forEach((p) => {
+        const st = String(p.status || '').toUpperCase();
+        if (isInUserTenant(p.tenantId, user) && (st === 'PENCAIRAN_PROSES' || st === 'PELAKSANAAN')) {
+          countsBySource.proker++;
+          items.push({
+            id: p.id,
+            workspace: 'proker',
+            badge: 'PENCAIRAN DANA PROKER',
+            badgeCls: 'bg-primary-fixed text-primary',
+            meta: p.divisiNama || p.divisiKode || 'Divisi',
+            title: p.namaProgram || 'Permohonan Pencairan Proker',
+            subtitle: `RAB: Rp ${Number(p.rabNominal || 0).toLocaleString('id-ID')}`,
+            footerLeft: `Status: ${st}`,
+            btnLabel: 'Cek Pencairan'
+          });
+        }
+      });
+      return { items, countsBySource, isReadOnlySummary: false };
+    }
+
+    if (role === 'sekretaris') {
+      suratList.forEach((s) => {
+        const st = String(s.status || '').toUpperCase();
+        if (isInUserTenant(s.tenantId, user) && (st === 'DRAFT_REVISI' || st === 'REJECTED')) {
+          countsBySource.surat++;
+          items.push({
+            id: s.id,
+            workspace: 'surat',
+            badge: 'REVISI SURAT DINAS',
+            badgeCls: 'bg-red-100 text-on-error-container',
+            meta: s.jenisSurat || s.kodePerihal || 'DINAS',
+            title: s.perihal || 'Naskah Perlu Revisi',
+            subtitle: s.nomorSurat || s.id,
+            footerLeft: `Status: ${st}`,
+            btnLabel: 'Revisi Surat'
+          });
+        }
+      });
+      anggotaList.forEach((a) => {
+        const st = String(a.status || '').toUpperCase();
+        if (isInUserTenant(a.tenantId, user) && (st === 'PENDING_SEKRETARIS' || st === 'PENDING' || st === 'MENUNGGU_VERIFIKASI')) {
+          countsBySource.kta++;
+          items.push({
+            id: a.id,
+            workspace: 'keanggotaan',
+            badge: 'VERIFIKASI BERKAS KTA',
+            badgeCls: 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]',
+            meta: `Lisensi ${a.tingkatLisensi || 1}`,
+            title: a.namaLengkap || a.nama || 'Pendaftar KTA',
+            subtitle: `${a.kota || '-'} | ${a.keahlian || '-'}`,
+            footerLeft: `Status: ${st}`,
+            btnLabel: 'Verifikasi KTA'
+          });
+        }
+      });
+      return { items, countsBySource, isReadOnlySummary: false };
+    }
+
+    if (role === 'ketua') {
+      suratList.forEach((s) => {
+        const st = String(s.status || '').toUpperCase();
+        if (isInUserTenant(s.tenantId, user) && (st === 'AJUKAN' || st === 'PENDING_KETUA')) {
+          countsBySource.surat++;
+          items.push({
+            id: s.id,
+            workspace: 'surat',
+            badge: 'OTORISASI SURAT DINAS',
+            badgeCls: 'bg-amber-100 text-amber-950',
+            meta: s.jenisSurat || s.kodePerihal || 'DINAS',
+            title: s.perihal || 'Naskah Menunggu Pengesahan',
+            subtitle: s.nomorSurat || s.id,
+            footerLeft: `Status: ${st}`,
+            btnLabel: 'Tinjau Surat'
+          });
+        }
+      });
+
+      suratMasukList.forEach((d) => {
+        const st = String(d.statusDisposisi || '').toUpperCase();
+        if (isInUserTenant(d.tenantId, user) && (st === 'PENDING_KETUA' || st === 'DRAFT_DISPOSISI' || st === 'MENUNGGU_ARAHAN_KETUA' || st === 'MENUNGGU_DISPOSISI' || st === 'DRAF_SEKRETARIS')) {
+          countsBySource.disposisi++;
+          const asalRaw = String(d.asalSurat || '');
+          const isInstruksiDpp = /^\[INSTRUKSI DPP PUSAT\]/i.test(asalRaw);
+          const isEskalasi = /^\[ESKALASI\b/i.test(asalRaw);
+          items.push({
+            id: d.id,
+            workspace: 'disposisi',
+            badge: isInstruksiDpp ? 'INSTRUKSI DPP PUSAT' : (isEskalasi ? 'ESKALASI WILAYAH' : 'ARAHAN DISPOSISI'),
+            badgeCls: isInstruksiDpp ? 'bg-tertiary text-white' : (isEskalasi ? 'bg-amber-100 text-amber-950' : 'bg-red-100 text-on-error-container'),
+            meta: d.tingkatUrgensi || 'Normal',
+            title: d.asalSurat || 'Surat Masuk',
+            subtitle: d.perihal || d.noAgenda || d.id,
+            footerLeft: `Status: ${st}`,
+            btnLabel: 'Buka Disposisi'
+          });
+        }
+      });
+
+      kasTrxList.forEach((t) => {
+        const st = String(t.statusApproval || '').toUpperCase();
+        if (isInUserTenant(t.tenantId, user) && (st === 'VERIFIED_BENDAHARA' || st === 'MENUNGGU_OTORISASI_KETUA' || st === 'VERIFIKASI_KETUM')) {
+          countsBySource.kas++;
+          items.push({
+            id: t.id,
+            workspace: 'kas',
+            badge: 'OTORISASI KAS TAHAP 2',
+            badgeCls: 'bg-amber-100 text-amber-950',
+            meta: t.kantongSyariah || 'INFAQ_DAKWAH',
+            title: t.keterangan || t.noVoucher || 'Pencairan Kas',
+            subtitle: `Rp ${Number(t.nominal || 0).toLocaleString('id-ID')} (${t.noVoucher || t.id})`,
+            footerLeft: `Status: ${st}`,
+            btnLabel: 'Sahkan Kas'
+          });
+        }
+      });
+
+      prokerList.forEach((p) => {
+        const st = String(p.status || '').toUpperCase();
+        if (isInUserTenant(p.tenantId, user) && (st === 'MENUNGGU_REVIEW' || st === 'AJUKAN' || st === 'PENDING_KETUA')) {
+          countsBySource.proker++;
+          items.push({
+            id: p.id,
+            workspace: 'proker',
+            badge: 'OTORISASI PROKER DIVISI',
+            badgeCls: 'bg-primary-fixed text-primary',
+            meta: p.divisiNama || p.divisiKode || 'Divisi',
+            title: p.namaProgram || p.judul || 'Proposal Proker',
+            subtitle: `RAB: Rp ${Number(p.rabNominal || 0).toLocaleString('id-ID')}`,
+            footerLeft: `Status: ${st}`,
+            btnLabel: 'Review Proker'
+          });
+        }
+      });
+
+      anggotaList.forEach((a) => {
+        const st = String(a.status || '').toUpperCase();
+        if (isInUserTenant(a.tenantId, user) && st === 'VERIFIED_SEKRETARIS') {
+          countsBySource.kta++;
+          items.push({
+            id: a.id,
+            workspace: 'keanggotaan',
+            badge: 'PENGESAHAN KTA TAHAP 2',
+            badgeCls: 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]',
+            meta: `Lisensi ${a.tingkatLisensi || 1}`,
+            title: a.namaLengkap || a.nama || 'Calon Kader',
+            subtitle: `${a.kota || '-'} | ${a.keahlian || '-'}`,
+            footerLeft: `Status: ${st}`,
+            btnLabel: 'Sahkan KTA'
+          });
+        }
+      });
+
+      pushPendingAdvokasi();
+      pushPendingConsultations();
+
+      return { items, countsBySource, isReadOnlySummary: false };
+    }
+
+    if (role === 'ketua_divisi' && user.divisi) {
+      const divCode = String(user.divisi).toLowerCase();
+      suratMasukList.forEach((d) => {
+        if (!isInUserTenant(d.tenantId, user)) return;
+        const st = String(d.statusDisposisi || '').toUpperCase();
+        const isPendingKetua = ['PENDING_KETUA', 'DRAFT_DISPOSISI', 'MENUNGGU_ARAHAN_KETUA', 'MENUNGGU_DISPOSISI', 'DRAF_SEKRETARIS'].includes(st);
+        const isDone = st === 'SELESAI' || st === 'SELESAI_DITINDAKLANJUTI';
+        if (isPendingKetua || isDone) return;
+        const targetDivs = Array.isArray(d.targetDivisi) ? d.targetDivisi.map(c => String(c).toLowerCase()) : [];
+        if (!targetDivs.includes(divCode)) return;
+        const lapMap = getNormalizedLaporanMap(d.laporanPerDivisi);
+        if (isValidDivisiReport(lapMap[divCode])) return;
+
+        countsBySource.disposisi++;
+        const asalRaw = String(d.asalSurat || '');
+        const isInstruksiDpp = /^\[INSTRUKSI DPP PUSAT\]/i.test(asalRaw);
+        items.push({
+          id: d.id,
+          workspace: 'disposisi',
+          badge: isInstruksiDpp ? 'INSTRUKSI DPP PUSAT' : 'TINDAK LANJUT DISPOSISI',
+          badgeCls: isInstruksiDpp ? 'bg-tertiary text-white' : 'bg-amber-100 text-amber-950',
+          meta: d.tingkatUrgensi || 'Normal',
+          title: d.perihal || d.asalSurat || 'Disposisi Divisi',
+          subtitle: `${d.noAgenda || d.id} | ${d.asalSurat || '-'}`,
+          footerLeft: `Target: Divisi ${divCode.toUpperCase()}`,
+          btnLabel: 'Laporkan Progres'
+        });
+      });
+
+      prokerList.forEach((p) => {
+        if (!isInUserTenant(p.tenantId, user) || String(p.divisiKode || '').toLowerCase() !== divCode) return;
+        const st = String(p.status || '').toUpperCase();
+        if (st === 'PAGU_DISETUJUI' || st === 'DISETUJUI') {
+          countsBySource.proker++;
+          items.push({
+            id: p.id,
+            workspace: 'proker',
+            badge: 'PROKER SIAP DICAIRKAN',
+            badgeCls: 'bg-primary-fixed text-primary',
+            meta: p.divisiNama || divCode.toUpperCase(),
+            title: p.namaProgram || 'Program Kerja Disetujui',
+            subtitle: `Pagu RAB: Rp ${Number(p.rabNominal || 0).toLocaleString('id-ID')}`,
+            footerLeft: `Status: ${st}`,
+            btnLabel: 'Ajukan Pencairan'
+          });
+        } else if ((st === 'BERJALAN' || st === 'PELAKSANAAN') && (!p.lpjDriveUrl || p.lpjDriveUrl === '#') && p.statusLpj !== 'LPJ_SELESAI') {
+          countsBySource.proker++;
+          items.push({
+            id: p.id,
+            workspace: 'proker',
+            badge: 'UNGGAH LPJ PROKER',
+            badgeCls: 'bg-amber-100 text-amber-950',
+            meta: p.divisiNama || divCode.toUpperCase(),
+            title: p.namaProgram || 'Program Kerja Berjalan',
+            subtitle: `Realisasi: Rp ${Number(p.realisasiDana || 0).toLocaleString('id-ID')}`,
+            footerLeft: `Status: ${st}`,
+            btnLabel: 'Unggah LPJ'
+          });
+        }
+      });
+
+      if (divCode === 'hukum') pushPendingAdvokasi();
+      if (divCode === 'dakwah' || divCode === 'litbang') pushPendingConsultations();
+
+      return { items, countsBySource, isReadOnlySummary: false };
+    }
+
+    return { items, countsBySource, isReadOnlySummary: false };
+  }
+
+  function buildBellBreakdownText(user, urgentCount, countsBySource, scopeLabel) {
+    const roleLabel = (typeof CONFIG !== 'undefined' && CONFIG.ROLES && CONFIG.ROLES[user.role]?.label) || user.role;
+    if (user.role === 'pembina' || user.role === 'pengawas') {
+      return `Lonceng (${urgentCount}) untuk ${roleLabel}: peran pengawasan bersifat read-only sehingga tidak ada antrean otorisasi mutasi.`;
+    }
+    if (user.role === 'anggota_divisi') {
+      return `Lonceng (${urgentCount}) untuk ${roleLabel}: kader/anggota tidak memiliki antrean persetujuan struktural.`;
+    }
+    const parts = [];
+    if (countsBySource.surat > 0) parts.push(`${countsBySource.surat} Surat`);
+    if (countsBySource.disposisi > 0) parts.push(`${countsBySource.disposisi} Disposisi`);
+    if (countsBySource.kas > 0) parts.push(`${countsBySource.kas} Kas`);
+    if (countsBySource.proker > 0) parts.push(`${countsBySource.proker} Proker`);
+    if (countsBySource.kta > 0) parts.push(`${countsBySource.kta} KTA`);
+    if (countsBySource.advokasi > 0) parts.push(`${countsBySource.advokasi} Advokasi`);
+    if (countsBySource.konsultasi > 0) parts.push(`${countsBySource.konsultasi} Konsultasi`);
+    const detail = parts.length > 0 ? parts.join(', ') : '0 antrean tertunda';
+    return `Antrean (${urgentCount}) untuk ${roleLabel} [${scopeLabel}]: ${detail}.`;
+  }
+
+  function renderRoleGuideBanner(user) {
+    const guideEl = document.getElementById('dashboard-role-guide');
+    if (!guideEl || !user) return;
+    const guides = {
+      superadmin: 'Pantau seluruh wilayah DPP dan DPW, tangani berkas tertunda, dan kelola akun serta konten publik.',
+      ketua: 'Periksa usulan surat keluar, lembar disposisi, pengesahan anggaran kas & proker, serta aktifasi KTA.',
+      sekretaris: 'Catat surat masuk & risalah rapat, susun surat keluar resmi, serta periksa berkas pendaftar KTA baru.',
+      bendahara: 'Cocokkan bukti donasi infaq publik ke kas BKM dan periksa kelengkapan nota pengajuan pengeluaran kas.',
+      ketua_divisi: 'Jalankan program kerja divisi Anda, tindak lanjuti disposisi pimpinan, dan laporkan progres atau LPJ.',
+      pembina: 'Mode pantau eksekutif (hanya-baca): tinjau ringkasan nasional, transparansi kas, dan jejak audit sistem.',
+      pengawas: 'Mode pantau forensik (hanya-baca): periksa log audit WORM, kepatuhan kas syariah, dan pengawasan wilayah.',
+      anggota_divisi: 'Lihat kartu KTA digital pribadi, catat kehadiran kajian QR, dan pelajari materi di Maktabah.'
+    };
+    const roleLabel = (typeof CONFIG !== 'undefined' && CONFIG.ROLES && CONFIG.ROLES[user.role]?.label) || user.role;
+    const msg = guides[user.role] || 'Pilih menu di samping atau tekan kartu tugas hari ini untuk mulai bekerja.';
+    guideEl.className = 'p-4 rounded-xl bg-primary-fixed border border-primary/25 text-primary text-xs flex items-start gap-2.5';
+    guideEl.innerHTML = `<span class="material-symbols-outlined text-[18px] shrink-0 mt-0.5" aria-hidden="true">tips_and_updates</span><div><strong class="font-bold">Panduan Ringkas (${esc(roleLabel)}):</strong> ${esc(msg)}</div>`;
+    guideEl.classList.remove('hidden');
+  }
+
+  function renderNationalOverviewPanel(user, db, wilayahList) {
+    const panel = document.getElementById('dashboard-national-overview');
+    if (!panel) return;
+    const homeTenant = (user && (user.homeTenantId || user.tenantId)) || 'DPP_PUSAT';
+    const isDppExec = user && homeTenant === 'DPP_PUSAT'
+      && ['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas'].includes(user.role);
+    if (!isDppExec) {
+      panel.classList.add('hidden');
+      panel.innerHTML = '';
+      return;
+    }
+
+    let rows = Array.isArray(db.nationalOverview) && db.nationalOverview.length > 0 ? db.nationalOverview : null;
+    if (!rows) {
+      const balMap = (db.kas && db.kas.balances) ? db.kas.balances : {};
+      const suratList = Array.isArray(db.surat) ? db.surat : [];
+      const kasTrx = (db.kas && Array.isArray(db.kas.transactions)) ? db.kas.transactions : [];
+      const anggotaList = Array.isArray(db.anggota) ? db.anggota : [];
+      const smList = Array.isArray(db.suratMasuk) ? db.suratMasuk : [];
+      const advList = Array.isArray(db.advokasi) ? db.advokasi : [];
+      const rsvpList = Array.isArray(db.agendaRsvps) ? db.agendaRsvps : [];
+
+      rows = wilayahList.map((w) => {
+        const wCode = w.code || w.id;
+        const bal = balMap[wCode] || {};
+        const saldoTotal = (Number(bal.AMIL_OPERASIONAL) || 0) + (Number(bal.ZAKAT) || 0) + (Number(bal.INFAQ_DAKWAH) || 0) + (Number(bal.WAKAF) || 0);
+        return {
+          wilayah_id: wCode,
+          kode: wCode,
+          nama: w.name || wCode,
+          saldo_total: saldoTotal,
+          pending_surat: suratList.filter(s => (s.tenantId || 'DPP_PUSAT') === wCode && ['AJUKAN', 'PENDING_KETUA', 'DRAFT_REVISI'].includes(String(s.status || '').toUpperCase())).length,
+          pending_kas: kasTrx.filter(t => (t.tenantId || 'DPP_PUSAT') === wCode && ['VERIFIKASI_BENDAHARA', 'VERIFIKASI_KETUM', 'VERIFIED_BENDAHARA'].includes(String(t.statusApproval || '').toUpperCase())).length,
+          pending_kta: anggotaList.filter(a => (a.tenantId || 'DPP_PUSAT') === wCode && ['MENUNGGU_VERIFIKASI', 'PENDING', 'VERIFIED_SEKRETARIS'].includes(String(a.status || '').toUpperCase())).length,
+          pending_disposisi: smList.filter(d => (d.tenantId || 'DPP_PUSAT') === wCode && ['PENDING_KETUA', 'MENUNGGU_DISPOSISI', 'DRAF_SEKRETARIS', 'IN_PROGRESS'].includes(String(d.statusDisposisi || '').toUpperCase())).length,
+          active_advokasi: advList.filter(a => (a.tenantId || 'DPP_PUSAT') === wCode && a.status !== 'SELESAI').length,
+          active_anggota: anggotaList.filter(a => (a.tenantId || 'DPP_PUSAT') === wCode && String(a.status || '').toUpperCase() === 'APPROVED').length,
+          upcoming_rsvp_count: rsvpList.filter(r => !r.wilayahId || r.wilayahId === wCode).length
+        };
+      });
+    }
+
+    const wrapFn = (typeof App !== 'undefined' && App.util && typeof App.util.wrapResponsiveTable === 'function')
+      ? App.util.wrapResponsiveTable
+      : (h => `<div class="overflow-x-auto">${h}</div>`);
+
+    const tableHtml = `
+      <table class="w-full min-w-[760px] text-left text-xs">
+        <thead class="bg-surface-container font-bold text-on-surface border-b border-surface-container-high">
+          <tr>
+            <th class="px-4 py-3">Wilayah Kepengurusan</th>
+            <th class="px-4 py-3 text-right">Saldo 4 Kantong</th>
+            <th class="px-4 py-3 text-center">Antrean Tertunda</th>
+            <th class="px-4 py-3 text-center">Advokasi LBH</th>
+            <th class="px-4 py-3 text-center">Kader Aktif</th>
+            <th class="px-4 py-3 text-center">RSVP Kajian</th>
+            <th class="px-4 py-3 text-right">Akses Cepat</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-surface-container bg-surface-container-lowest">
+          ${rows.map((w) => {
+            const wCode = w.wilayah_id || w.kode || 'DPP_PUSAT';
+            const totalPending = (Number(w.pending_surat) || 0) + (Number(w.pending_kas) || 0) + (Number(w.pending_kta) || 0) + (Number(w.pending_disposisi) || 0);
+            return `
+              <tr class="hover:bg-surface-container-low transition-colors">
+                <td class="px-4 py-3">
+                  <span class="font-bold text-on-surface block">${esc(w.nama || wCode)}</span>
+                  <span class="text-[10px] font-mono text-on-surface-variant">${esc(wCode)}</span>
+                </td>
+                <td class="px-4 py-3 text-right font-mono font-bold text-primary tabular-nums whitespace-nowrap">Rp ${Number(w.saldo_total || 0).toLocaleString('id-ID')}</td>
+                <td class="px-4 py-3 text-center tabular-nums">
+                  <span class="px-2 py-0.5 rounded-[3px] text-[11px] font-mono font-bold ${totalPending > 0 ? 'bg-[#FCF1DF] text-[#7A4B12] border border-[#A67C52]' : 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]'}">${totalPending} Berkas</span>
+                </td>
+                <td class="px-4 py-3 text-center font-semibold text-on-surface tabular-nums">${Number(w.active_advokasi || 0)}</td>
+                <td class="px-4 py-3 text-center font-semibold text-on-surface tabular-nums">${Number(w.active_anggota || 0)}</td>
+                <td class="px-4 py-3 text-center font-semibold text-on-surface tabular-nums">${Number(w.upcoming_rsvp_count || 0)}</td>
+                <td class="px-4 py-3 text-right">
+                  <button type="button" onclick="App.switchTenant('${esc(wCode)}')" class="min-h-[44px] px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white font-bold text-xs whitespace-nowrap transition-colors">Buka Wilayah</button>
+                </td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    `;
+
+    panel.innerHTML = `
+      <div class="rounded-xl bg-surface-container-lowest border border-surface-container shadow-sm p-4 flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="font-display font-bold text-base text-primary">Pantauan Nasional Seluruh Wilayah (${rows.length})</h3>
+            <p class="text-xs text-on-surface-variant">Ringkasan saldo kas, antrean persetujuan, layanan LBH, dan RSVP kegiatan setiap wilayah.</p>
+          </div>
+        </div>
+        ${wrapFn(tableHtml, 'Geser tabel ke kanan untuk membuka pintasan wilayah.')}
+      </div>
+    `;
+    panel.classList.remove('hidden');
+  }
+
   function renderDashboard() {
     const db = State.getDb();
     const user = Auth.getCurrentUser();
     if (!user) return;
 
     const repoState = renderRepoBanner();
+    renderRoleGuideBanner(user);
     const tenantId = user.tenantId || 'DPP_PUSAT';
-    const isDivRole = (user.role === 'ketua_divisi' || user.role === 'anggota_divisi') && !!user.divisi;
+    const wilayahList = App.util.getWilayahOptionsSafe();
+    const activeWilayahMeta = wilayahList.find(w => w.code === tenantId || w.id === tenantId);
+    const scopeLabel = user.role === 'superadmin'
+      ? 'Nasional (Semua Wilayah)'
+      : (activeWilayahMeta ? activeWilayahMeta.name : tenantId);
 
     const suratList = Array.isArray(db.surat) ? db.surat : [];
     const suratMasukList = Array.isArray(db.suratMasuk) ? db.suratMasuk : [];
     const kasTrxList = (db.kas && Array.isArray(db.kas.transactions)) ? db.kas.transactions : [];
     const anggotaList = Array.isArray(db.anggota) ? db.anggota : [];
 
-    const pendingSurat = suratList.filter(s =>
-      (s.status === 'AJUKAN' || s.status === 'PENDING_KETUA') &&
-      App.util.isScopedRecordVisible(s.tenantId)
-    );
-    const pendingDisposisi = suratMasukList.filter(s => {
-      if (!App.util.isScopedRecordVisible(s.tenantId, isDivRole ? s.targetDivisi : null)) return false;
-      if (isDivRole) {
-        const isDone = s.statusDisposisi === 'SELESAI' || s.statusDisposisi === 'SELESAI_DITINDAKLANJUTI';
-        return !isDone && (!s.laporanPerDivisi || !s.laporanPerDivisi[user.divisi]);
-      }
-      return s.statusDisposisi === 'PENDING_KETUA' || s.statusDisposisi === 'DRAFT_DISPOSISI' || s.statusDisposisi === 'MENUNGGU_ARAHAN_KETUA';
-    });
-    const pendingKas = kasTrxList.filter(t =>
-      t.statusApproval !== 'APPROVED' && App.util.isScopedRecordVisible(t.tenantId)
-    );
-    const pendingKta = anggotaList.filter(a =>
-      a.status !== 'APPROVED' && App.util.isScopedRecordVisible(a.tenantId)
-    );
-
-    let urgentCount = 0;
-    if (Auth.canAccessWorkspace('surat')) urgentCount += pendingSurat.length;
-    if (Auth.canAccessWorkspace('disposisi')) urgentCount += pendingDisposisi.length;
-    if (Auth.canAccessWorkspace('kas')) urgentCount += pendingKas.length;
-    if (Auth.canAccessWorkspace('keanggotaan')) urgentCount += pendingKta.length;
+    const { items: actionItems, countsBySource, isReadOnlySummary } = buildRoleActionItems(user, db);
+    const urgentCount = actionItems.length;
 
     const badgeEl = document.getElementById('dash-urgent-count');
     if (badgeEl) badgeEl.textContent = urgentCount;
+
+    const bellBreakdownText = buildBellBreakdownText(user, urgentCount, countsBySource, scopeLabel);
+    const bellBtn = badgeEl ? badgeEl.closest('button') : null;
+    if (bellBtn) {
+      bellBtn.setAttribute('title', bellBreakdownText);
+      bellBtn.setAttribute('aria-label', bellBreakdownText);
+    }
 
     const btnDashSurat = document.getElementById('dash-btn-surat');
     if (btnDashSurat) {
@@ -98,11 +589,20 @@ window.AppWorkspaces.dashboard = (() => {
       }
     }
 
+    const hasStage2BkkKetua = kasTrxList.some(t => {
+      const st = String(t.statusApproval || '').toUpperCase();
+      return isInUserTenant(t.tenantId, user) &&
+        (st === 'VERIFIED_BENDAHARA' || st === 'MENUNGGU_OTORISASI_KETUA' || st === 'VERIFIKASI_KETUM');
+    });
     const btnDashKas = document.getElementById('dash-btn-kas');
     if (btnDashKas) {
       if (Auth.canAccessWorkspace('kas')) {
         btnDashKas.classList.remove('hidden');
-        btnDashKas.textContent = user.role === 'ketua' ? 'Otorisasi Kas Tahap 2' : 'Buka Kas Syar\'i';
+        if (user.role === 'ketua') {
+          btnDashKas.textContent = hasStage2BkkKetua ? 'Otorisasi Kas Tahap 2' : 'Buka Buku Kas';
+        } else {
+          btnDashKas.textContent = 'Buka Buku Kas';
+        }
       } else {
         btnDashKas.classList.add('hidden');
       }
@@ -110,171 +610,190 @@ window.AppWorkspaces.dashboard = (() => {
 
     const inboxContainer = document.getElementById('dashboard-action-inbox');
     if (inboxContainer) {
+      let captionEl = document.getElementById('dash-bell-breakdown');
+      if (!captionEl && inboxContainer.parentNode && typeof document.createElement === 'function') {
+        captionEl = document.createElement('p');
+        captionEl.id = 'dash-bell-breakdown';
+        captionEl.className = 'text-xs text-on-surface-variant mb-3';
+        inboxContainer.parentNode.insertBefore(captionEl, inboxContainer);
+      }
+      if (captionEl) {
+        captionEl.textContent = bellBreakdownText;
+      }
+
       let cardsHtml = '';
-
-      if (pendingSurat.length > 0 && Auth.canAccessWorkspace('surat')) {
-        cardsHtml += `
-          <div class="p-4 rounded-lg bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
-            <div>
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900">OTORISASI SURAT DINAS</span>
-                <span class="text-xs font-mono text-slate-600">${esc(pendingSurat[0].jenisSurat || pendingSurat[0].tipe || 'DINAS')}</span>
-              </div>
-              <h3 class="font-bold text-sm text-slate-900">${esc(pendingSurat[0].perihal)}</h3>
-              <p class="tabular-nums text-xs text-slate-600 font-mono mt-1">${esc(pendingSurat[0].nomorSurat || '-')}</p>
-            </div>
-            <div class="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between">
-              <span class="tabular-nums text-xs font-semibold text-slate-600">${pendingSurat.length} Menunggu Pengesahan</span>
-              <button type="button" onclick="App.switchWorkspace('surat')" class="min-h-[44px] px-2 text-xs font-bold text-emerald-900 hover:underline">Tinjau Surat &rarr;</button>
-            </div>
-          </div>
-        `;
-      }
-
-      if (pendingDisposisi.length > 0 && Auth.canAccessWorkspace('disposisi')) {
-        cardsHtml += `
-          <div class="p-4 rounded-lg bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
-            <div>
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-red-100 text-red-900">URGENSI DISPOSISI</span>
-                <span class="text-xs text-slate-600">${esc(pendingDisposisi[0].tingkatUrgensi || 'Normal')}</span>
-              </div>
-              <h3 class="font-bold text-sm text-slate-900">${esc(pendingDisposisi[0].asalSurat)}</h3>
-              <p class="text-xs text-slate-600 mt-1 line-clamp-2">${esc(pendingDisposisi[0].perihal)}</p>
-            </div>
-            <div class="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between">
-              <span class="tabular-nums text-xs font-semibold text-slate-600">${pendingDisposisi.length} Menunggu Arahan/Laporan</span>
-              <button type="button" onclick="App.switchWorkspace('disposisi')" class="min-h-[44px] px-2 text-xs font-bold text-emerald-900 hover:underline">Buka Disposisi &rarr;</button>
-            </div>
-          </div>
-        `;
-      }
-
-      if (pendingKas.length > 0 && Auth.canAccessWorkspace('kas')) {
-        cardsHtml += `
-          <div class="p-4 rounded-lg bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
-            <div>
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900">DUAL-APPROVAL KAS</span>
-                <span class="text-xs text-slate-600">${esc(pendingKas[0].kantongSyariah)}</span>
-              </div>
-              <h3 class="font-bold text-sm text-slate-900">${esc(pendingKas[0].keterangan)}</h3>
-              <p class="tabular-nums text-xs text-emerald-800 font-extrabold mt-1">Rp ${Number(pendingKas[0].nominal || 0).toLocaleString('id-ID')}</p>
-            </div>
-            <div class="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between">
-              <span class="text-xs font-semibold text-slate-600">Status: ${esc(pendingKas[0].statusApproval)}</span>
-              <button type="button" onclick="App.switchWorkspace('kas')" class="min-h-[44px] px-2 text-xs font-bold text-emerald-900 hover:underline">Verifikasi Kas &rarr;</button>
-            </div>
-          </div>
-        `;
-      }
-
-      if (pendingKta.length > 0 && Auth.canAccessWorkspace('keanggotaan')) {
-        cardsHtml += `
-          <div class="p-4 rounded-lg bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
-            <div>
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-900">VERIFIKASI KTA</span>
-                <span class="text-xs text-slate-600">Lisensi Tingkat ${esc(pendingKta[0].tingkatLisensi || 1)}</span>
-              </div>
-              <h3 class="font-bold text-sm text-slate-900">${esc(pendingKta[0].namaLengkap || pendingKta[0].nama || 'Pendaftar')}</h3>
-              <p class="text-xs text-slate-600 mt-1">${esc(pendingKta[0].kota || '-')} &bull; Keahlian: ${esc(pendingKta[0].keahlian || '-')}</p>
-            </div>
-            <div class="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between">
-              <span class="tabular-nums text-xs font-semibold text-slate-600">${pendingKta.length} Pendaftar Baru</span>
-              <button type="button" onclick="App.switchWorkspace('keanggotaan')" class="min-h-[44px] px-2 text-xs font-bold text-emerald-900 hover:underline">Verifikasi &rarr;</button>
-            </div>
-          </div>
-        `;
-      }
-
-      if (!cardsHtml) {
-        if (repoState.state === 'loading') {
+      if (isReadOnlySummary) {
+        if (user.role === 'anggota_divisi') {
+          const myProkerCount = Array.isArray(db.proker)
+            ? db.proker.filter(p => isInUserTenant(p.tenantId, user) && (!user.divisi || p.divisiKode === user.divisi)).length
+            : 0;
           cardsHtml = `
-            <div class="col-span-3 p-6 text-center rounded-lg bg-white border border-slate-200">
-              <span class="material-symbols-outlined text-slate-600 text-[32px]">sync</span>
-              <h4 class="font-bold text-sm text-slate-900 mt-2">Memuat Kotak Masuk Tindakan...</h4>
-              <p class="text-xs text-slate-600">Menunggu sinkronisasi data terbaru dari server.</p>
+            <div class="md:col-span-3 p-5 bg-[#FAF6EC] border border-[#1B1712] border-l-[5px] border-l-[#1E6B2E] fn-taped flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <span class="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-[3px] bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]">RINGKASAN KADER DIVISI</span>
+                <h3 class="font-bold text-sm text-on-surface mt-2">Tidak Ada Antrean Persetujuan Struktural</h3>
+                <p class="text-xs text-on-surface-variant mt-1">Peran Anggota Divisi berfokus pada pelaksanaan kegiatan divisi (${myProkerCount} program kerja aktif) dan pembelajaran di Maktabah.</p>
+              </div>
+              <button type="button" onclick="App.switchWorkspace('proker')" class="min-h-[44px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-white text-xs font-bold shrink-0">Buka Program Kerja</button>
             </div>
           `;
         } else {
           cardsHtml = `
-            <div class="col-span-3 p-6 text-center rounded-lg bg-white border border-slate-200">
-              <span class="material-symbols-outlined text-emerald-700 text-[36px]">check_circle</span>
-              <h4 class="font-bold text-sm text-slate-900 mt-2">Semua Tindakan Mandat Selesai</h4>
-              <p class="text-xs text-slate-600">Tidak ada berkas yang membutuhkan persetujuan peran ${esc(CONFIG.ROLES[user.role]?.label || user.role)} saat ini.</p>
+            <div class="md:col-span-3 p-5 bg-[#FAF6EC] border border-[#1B1712] border-l-[5px] border-l-[#9A3412] fn-taped flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <span class="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-[3px] bg-[#F2ECDC] text-[#1B1712] border border-[#1B1712]">RINGKASAN PENGAWASAN (READ-ONLY)</span>
+                <h3 class="font-bold text-sm text-[#1B1712] mt-2">Mode Tinjauan dan Audit Forensik</h3>
+                <p class="text-xs text-[#4A4238] mt-1">Peran ${esc(CONFIG.ROLES[user.role]?.label || user.role)} tidak memiliki antrean persetujuan atau mutasi. Gunakan panel Audit untuk inspeksi log WORM dan kepatuhan.</p>
+              </div>
+              <button type="button" onclick="App.switchWorkspace('audit')" class="min-h-[44px] px-4 py-2 border border-[#1B1712] bg-[#1B1712] hover:bg-[#312B23] text-[#FAF6EC] text-xs font-bold shadow-btn shrink-0">Buka Panel Audit</button>
             </div>
           `;
         }
+      } else if (actionItems.length > 0) {
+        cardsHtml = actionItems.map((item) => `
+          <div class="p-4 bg-[#FAF6EC] border border-[#1B1712] border-l-[5px] border-l-[#9A3412] fn-pinned flex flex-col justify-between" data-inbox-id="${esc(item.id)}">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-[3px] ${item.badgeCls}">${esc(item.badge)}</span>
+                <span class="text-xs font-mono text-[#4A4238] truncate">${esc(item.meta)}</span>
+              </div>
+              <h3 class="font-bold text-sm text-[#1B1712]">${esc(item.title)}</h3>
+              <p class="tabular-nums text-xs text-[#4A4238] font-medium mt-1">${esc(item.subtitle)}</p>
+            </div>
+            <div class="mt-4 pt-3 border-t border-[#DCD5C2] flex items-center justify-between gap-2">
+              <span class="tabular-nums text-xs font-semibold text-[#4A4238] truncate">${esc(item.footerLeft)}</span>
+              <button type="button" onclick="App.switchWorkspace('${esc(item.workspace)}', { recordId: '${esc(item.id)}', subTab: '${esc(item.subTab || '')}' })" class="min-h-[44px] px-2.5 text-xs font-bold text-[#9A3412] hover:underline whitespace-nowrap shrink-0">${esc(item.btnLabel)} &rarr;</button>
+            </div>
+          </div>
+        `).join('');
+      } else if (repoState.state === 'loading') {
+        cardsHtml = `
+          <div class="md:col-span-3 p-6 text-center rounded-lg bg-surface-container-lowest border border-surface-container">
+            <span class="material-symbols-outlined text-on-surface-variant text-[32px]" aria-hidden="true">sync</span>
+            <h4 class="font-bold text-sm text-on-surface mt-2">Memuat Kotak Masuk Tindakan...</h4>
+            <p class="text-xs text-on-surface-variant">Menunggu sinkronisasi data terbaru dari server.</p>
+          </div>
+        `;
+      } else {
+        cardsHtml = `
+          <div class="md:col-span-3 p-6 text-center bg-[#FAF6EC] border border-[#1B1712] fn-taped">
+            <span class="material-symbols-outlined text-[#1E6B2E] text-[36px]" aria-hidden="true">check_circle</span>
+            <h4 class="font-bold text-sm text-on-surface mt-2">Semua Tindakan Mandat Selesai</h4>
+            <p class="text-xs text-on-surface-variant">Tidak ada berkas yang membutuhkan persetujuan peran ${esc(CONFIG.ROLES[user.role]?.label || user.role)} pada wilayah ini saat ini.</p>
+          </div>
+        `;
       }
 
       inboxContainer.innerHTML = cardsHtml;
     }
 
     const balMap = (db.kas && db.kas.balances) ? db.kas.balances : {};
+    const hasScopedBal = Boolean(balMap && (Object.prototype.hasOwnProperty.call(balMap, tenantId) || (tenantId === 'DPP_PUSAT' && Object.prototype.hasOwnProperty.call(balMap, 'DPP_PUSAT'))));
     const balances = balMap[tenantId] || balMap.DPP_PUSAT || {};
     const computedKas = (Number(balances.AMIL_OPERASIONAL) || 0) + (Number(balances.ZAKAT) || 0) + (Number(balances.INFAQ_DAKWAH) || 0) + (Number(balances.WAKAF) || 0);
-    const totalKas = computedKas || Number(db.dashboardStats?.saldoKas || 0);
+    const totalKas = (hasScopedBal || repoState.state === 'ready')
+      ? computedKas
+      : Number(db.dashboardStats?.saldoKas?.total !== undefined ? db.dashboardStats.saldoKas.total : (db.dashboardStats?.saldoKas || 0));
     const totalKasEl = document.getElementById('dash-total-kas');
     if (totalKasEl) totalKasEl.textContent = 'Rp ' + totalKas.toLocaleString('id-ID');
 
-    const scopedSuratCount = suratList.filter(s => App.util.isScopedRecordVisible(s.tenantId)).length || Number(db.dashboardStats?.suratKeluarCount || 0);
+    const scopedSurat = suratList.filter(s => App.util.isScopedRecordVisible(s.tenantId));
+    const hasSuratData = repoState.state === 'ready' || suratList.length > 0;
+    const scopedSuratCount = hasSuratData
+      ? scopedSurat.length
+      : Number(db.dashboardStats?.suratKeluarCount || 0);
+    const finalSuratCount = scopedSurat.filter(s => String(s.status || '').toUpperCase() === 'APPROVED').length;
+    const draftPendingSuratCount = Math.max(0, scopedSuratCount - finalSuratCount);
     const totalSuratEl = document.getElementById('dash-total-surat');
-    if (totalSuratEl) totalSuratEl.textContent = scopedSuratCount + ' Naskah';
+    if (totalSuratEl) {
+      totalSuratEl.textContent = scopedSuratCount + ' Naskah';
+      if (totalSuratEl.nextElementSibling) {
+        totalSuratEl.nextElementSibling.textContent = `Termasuk draft/pending (${draftPendingSuratCount}) vs Hanya final/aktif (${finalSuratCount}) | Lingkup wilayah: ${scopeLabel}`;
+      }
+    }
 
-    const scopedAnggotaCount = anggotaList.filter(a => App.util.isScopedRecordVisible(a.tenantId)).length || Number(db.dashboardStats?.pendaftarCount || 0);
+    const scopedAnggota = anggotaList.filter(a => App.util.isScopedRecordVisible(a.tenantId));
+    const hasAnggotaData = repoState.state === 'ready' || anggotaList.length > 0;
+    const scopedAnggotaCount = hasAnggotaData
+      ? scopedAnggota.length
+      : Number(db.dashboardStats?.pendaftarCount || 0);
+    const activeKaderCount = scopedAnggota.filter(a => String(a.status || '').toUpperCase() === 'APPROVED').length;
+    const applicantKtaCount = Math.max(0, scopedAnggotaCount - activeKaderCount);
     const totalAnggotaEl = document.getElementById('dash-total-anggota');
-    if (totalAnggotaEl) totalAnggotaEl.textContent = scopedAnggotaCount + ' Kader';
+    if (totalAnggotaEl) {
+      totalAnggotaEl.textContent = scopedAnggotaCount + ' Kader';
+      if (totalAnggotaEl.nextElementSibling) {
+        totalAnggotaEl.nextElementSibling.textContent = `Pendaftar KTA (${applicantKtaCount}) vs Roster aktif (${activeKaderCount}) | Lingkup wilayah: ${scopeLabel}`;
+      }
+    }
 
-    const wilayahList = App.util.getWilayahOptionsSafe();
     const dpwList = wilayahList.filter(w => w.code !== 'DPP_PUSAT' && w.id !== 'DPP_PUSAT');
     const totalWilayahEl = document.getElementById('dash-total-wilayah');
     const wilayahCaptionEl = document.getElementById('dash-wilayah-caption');
     if (totalWilayahEl) totalWilayahEl.textContent = `${dpwList.length} DPW`;
     if (wilayahCaptionEl) {
-      wilayahCaptionEl.textContent = dpwList.length > 0
-        ? dpwList.map(w => w.name).slice(0, 2).join(', ')
-        : 'DPP Pusat (Nasional)';
+      const dpwNames = dpwList.length > 0 ? dpwList.map(w => w.name).slice(0, 2).join(', ') : 'DPP Pusat (Nasional)';
+      wilayahCaptionEl.textContent = `Lingkup wilayah: ${scopeLabel} (${dpwNames})`;
     }
 
     const saSummaryEl = document.getElementById('dash-superadmin-summary');
     if (saSummaryEl) {
-      if (user.role === 'superadmin') {
-        const quota = db.driveQuota || {};
-        const driveUsed = quota.usedGb !== undefined
-          ? Number(quota.usedGb)
-          : Number(((Number(quota.usedMb || 0)) / 1024).toFixed(2));
-        const driveMax = quota.totalGb !== undefined
-          ? Number(quota.totalGb)
-          : Number(((Number(quota.limitMb || 15360)) / 1024).toFixed(0));
-        const drivePct = driveMax > 0 ? Math.min(100, Math.round((driveUsed / driveMax) * 100)) : 0;
-        const deadlockTotal = pendingSurat.length + pendingDisposisi.length + pendingKas.length + pendingKta.length;
-        saSummaryEl.classList.remove('hidden');
-        saSummaryEl.innerHTML = `
-          <div class="p-4 rounded-lg bg-white border border-slate-200 shadow-sm flex items-center justify-between gap-4">
-            <div>
-              <span class="text-[10px] font-bold uppercase tracking-wider text-slate-600">Google Drive Vault Quota</span>
-              <h4 class="tabular-nums font-display font-bold text-base text-slate-900 mt-0.5">${driveUsed} GB / ${driveMax} GB (${drivePct}%)</h4>
-              <p class="text-[11px] ${drivePct >= 80 ? 'text-red-700 font-bold' : 'text-slate-600'} mt-0.5">
-                ${drivePct >= 90 ? 'Kritis (>= 90%): Segera arsipkan atau bersihkan Recycle Bin!' : (drivePct >= 80 ? 'Peringatan (>= 80%): Mendekati batas kapasitas.' : 'Kapasitas Vault Nasional dalam batas aman.')}
-              </p>
+      if (user.role === 'superadmin' || user.role === 'ketua') {
+        const deadlockQueue = (typeof App !== 'undefined' && App.util && typeof App.util.getDeadlockQueue === 'function')
+          ? App.util.getDeadlockQueue(user)
+          : [];
+        const deadlockTotal = deadlockQueue.length;
+        const firstDeadlock = deadlockQueue[0] || null;
+        const deadlockBtnHtml = user.role === 'superadmin'
+          ? `<button type="button" onclick="App.switchWorkspace('sistem'); App.switchSistemSubTab('deadlock');" class="min-h-[44px] px-3 py-2 rounded bg-[#B45309] hover:bg-amber-800 text-white text-xs font-bold shrink-0">Panel Deadlock</button>`
+          : (firstDeadlock
+            ? `<button type="button" onclick="App.switchWorkspace('${esc(firstDeadlock.workspace || 'surat')}', { recordId: '${esc(firstDeadlock.id)}' })" class="min-h-[44px] px-3 py-2 rounded bg-primary hover:bg-primary-container text-white text-xs font-bold shrink-0">Tinjau Antrean</button>`
+            : `<button type="button" onclick="App.switchWorkspace('surat')" class="min-h-[44px] px-3 py-2 rounded bg-primary-container hover:bg-primary text-white text-xs font-bold shrink-0">Semua Tuntas</button>`);
+
+        let summaryCardsHtml = '';
+        if (user.role === 'superadmin') {
+          const quota = (typeof State !== 'undefined' && typeof State.computeDriveQuota === 'function')
+            ? State.computeDriveQuota(db)
+            : (db.driveQuota || {});
+          const usedMb = Number(quota.usedMb || 0);
+          const driveUsedStr = (usedMb / 1024).toFixed(2);
+          const driveMax = Number(quota.limitGb || quota.totalGb || Math.round((Number(quota.limitMb || 15360)) / 1024));
+          const drivePct = Number(quota.pct !== undefined ? quota.pct : (driveMax > 0 ? Math.min(100, Math.round((usedMb / (driveMax * 1024)) * 100)) : 0));
+          const fileCount = Number(quota.fileCount !== undefined ? quota.fileCount : (Array.isArray(db.drive) ? db.drive.length : 0));
+          summaryCardsHtml += `
+            <div class="p-4 rounded-lg bg-surface-container-lowest border border-surface-container shadow-sm flex items-center justify-between gap-4">
+              <div>
+                <span class="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Google Drive Vault Quota</span>
+                <h4 class="tabular-nums font-display font-bold text-base text-on-surface mt-0.5">${driveUsedStr} GB / ${driveMax} GB (${drivePct}%)</h4>
+                <p class="text-[11px] ${drivePct >= 80 ? 'text-on-error-container font-bold' : 'text-on-surface-variant'} mt-0.5">
+                  ${drivePct >= 90 ? 'Kritis (>= 90%): Segera arsipkan atau bersihkan Recycle Bin!' : (drivePct >= 80 ? 'Peringatan (>= 80%): Mendekati batas kapasitas.' : `Kapasitas Vault Nasional aman (${fileCount} berkas terindeks).`)}
+                </p>
+              </div>
+              <button type="button" onclick="App.switchWorkspace('sistem'); App.switchSistemSubTab('drive');" class="min-h-[44px] px-3 py-2 rounded bg-primary-container hover:bg-primary text-white text-xs font-bold shrink-0">Buka Vault</button>
             </div>
-            <button type="button" onclick="App.switchWorkspace('sistem'); App.switchSistemSubTab('drive');" class="min-h-[44px] px-3 py-2 rounded bg-slate-900 text-white text-xs font-bold shrink-0">Buka Vault</button>
-          </div>
-          <div class="p-4 rounded-lg bg-white border border-slate-200 shadow-sm flex items-center justify-between gap-4">
+          `;
+        }
+
+        summaryCardsHtml += `
+          <div class="p-4 rounded-lg bg-surface-container-lowest border border-surface-container shadow-sm flex items-center justify-between gap-4 ${user.role === 'ketua' ? 'md:col-span-2' : ''}">
             <div>
-              <span class="text-[10px] font-bold uppercase tracking-wider text-slate-600">Antrean Deadlock Breaker</span>
-              <h4 class="tabular-nums font-display font-bold text-base text-slate-900 mt-0.5">${deadlockTotal} Berkas Tertunda</h4>
-              <p class="text-[11px] text-slate-600 mt-0.5">Hak prerogatif pengambilalihan darurat Superadmin Nasional.</p>
+              <span class="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Antrean Deadlock Breaker</span>
+              <h4 class="tabular-nums font-display font-bold text-base text-on-surface mt-0.5">${deadlockTotal} Berkas Tertunda</h4>
+              <p class="text-[11px] text-on-surface-variant mt-0.5">Daftar berkas tertunda lintas modul (${esc(scopeLabel)}).</p>
             </div>
-            <button type="button" onclick="App.switchWorkspace('sistem'); App.switchSistemSubTab('deadlock');" class="min-h-[44px] px-3 py-2 rounded bg-amber-800 text-white text-xs font-bold shrink-0">Panel Deadlock</button>
+            ${deadlockBtnHtml}
           </div>
         `;
+
+        saSummaryEl.classList.remove('hidden');
+        saSummaryEl.innerHTML = summaryCardsHtml;
       } else {
         saSummaryEl.classList.add('hidden');
         saSummaryEl.innerHTML = '';
       }
     }
+
+    renderNationalOverviewPanel(user, db, wilayahList);
   }
 
   return {

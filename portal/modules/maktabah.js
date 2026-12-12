@@ -68,7 +68,9 @@ const MaktabahModule = (() => {
         pic: a.pic || 'Divisi Terkait',
         deadline: formatDateDDMMYYYY(a.deadline),
         status: a.status || 'PROGRES',
-        dispatchedTo: a.dispatchedTo || a.dispatched_to || null
+        dispatchedTo: a.dispatchedTo || a.dispatched_to || null,
+        disposisiId: a.disposisiId || a.disposisi_id || '',
+        disposisiNo: a.disposisiNo || a.disposisi_no || ''
       };
     });
   }
@@ -106,6 +108,9 @@ const MaktabahModule = (() => {
 
     meeting(row) {
       if (!row || typeof row !== 'object') return null;
+      const parafPimpinan = row.paraf_pimpinan || row.parafPimpinan || '';
+      const explicitKetua = row.paraf_ketua || row.parafKetua || '';
+      const inferredKetua = explicitKetua || (/ketua|dio pratama/i.test(parafPimpinan) ? parafPimpinan : '');
       return {
         id: row.id || '',
         tenantId: row.wilayah_id || row.tenant_id || row.tenantId || 'DPP_PUSAT',
@@ -115,8 +120,10 @@ const MaktabahModule = (() => {
         notulenText: row.notulen_text || row.notulenText || '',
         actionItems: parseActionItems(row.action_items || row.actionItems || row.action_items_json),
         dokumentasiUrl: row.dokumentasi_url || row.dokumentasiUrl || '#',
-        pimpinanRapat: row.pimpinan_rapat || row.pimpinanRapat || row.paraf_pimpinan || row.created_by || 'Pimpinan Rapat',
-        parafPimpinan: row.paraf_pimpinan || row.parafPimpinan || '',
+        pimpinanRapat: row.pimpinan_rapat || row.pimpinanRapat || parafPimpinan || row.created_by || 'Pimpinan Rapat',
+        parafPimpinan,
+        parafKetua: inferredKetua,
+        parafAt: formatDateDDMMYYYY(row.paraf_at || row.parafAt || ''),
         peserta: row.peserta || '',
         createdBy: row.created_by || row.createdBy || ''
       };
@@ -153,11 +160,17 @@ const MaktabahModule = (() => {
     return adapted;
   }
 
-  function markMeetingItemDispatched(meetingId, itemIdx, dispatchedLabel) {
+  function markMeetingItemDispatched(meetingId, itemIdx, dispatchedLabel, linkMeta = {}) {
     const updateItems = (list) => {
       const m = (list || []).find(x => x.id === meetingId);
       if (m && Array.isArray(m.actionItems) && m.actionItems[itemIdx]) {
         m.actionItems[itemIdx].dispatchedTo = dispatchedLabel;
+        if (linkMeta && linkMeta.disposisiId) {
+          m.actionItems[itemIdx].disposisiId = linkMeta.disposisiId;
+        }
+        if (linkMeta && linkMeta.disposisiNo) {
+          m.actionItems[itemIdx].disposisiNo = linkMeta.disposisiNo;
+        }
       }
     };
     updateItems(cache.meetings);
@@ -209,9 +222,7 @@ const MaktabahModule = (() => {
     };
   }
 
-  // =========================================================================
-  // DEMO BACKEND HANDLERS (Active ONLY in Demo Mode)
-  // =========================================================================
+  // Demo backend handlers (active only in Demo Mode)
   function isNationalExec(user) {
     if (!user) return false;
     if (user.role === 'superadmin') return true;
@@ -269,6 +280,8 @@ const MaktabahModule = (() => {
       action_items: Array.isArray(m.actionItems) ? m.actionItems : [],
       dokumentasi_url: m.dokumentasiUrl || '',
       paraf_pimpinan: m.parafPimpinan || m.pimpinanRapat || '',
+      paraf_ketua: m.parafKetua || (/ketua|dio pratama/i.test(m.parafPimpinan || '') ? m.parafPimpinan : ''),
+      paraf_at: m.parafAt || '',
       pimpinan_rapat: m.pimpinanRapat || '',
       peserta: m.peserta || '',
       created_by: m.createdBy || ''
@@ -405,6 +418,8 @@ const MaktabahModule = (() => {
         notulenText: notulen,
         actionItems: parseActionItems(src.action_items || src.actionItems || []),
         parafPimpinan: `${pimpinan} & ${user.fullName}`,
+        parafKetua: (user.role === 'ketua' || user.role === 'superadmin') ? user.fullName : '',
+        parafAt: (user.role === 'ketua' || user.role === 'superadmin') ? formatDateDDMMYYYY(new Date()) : '',
         dokumentasiUrl: src.dokumentasi_url || '#',
         createdBy: user.username
       };
@@ -422,6 +437,51 @@ const MaktabahModule = (() => {
         data: {
           meeting: toSnakeMeeting(newMeeting),
           message: 'Risalah musyawarah pleno berhasil didokumentasikan.'
+        }
+      };
+    });
+
+    DemoBackend.register('parafMeetingPlenary', (payload = {}, session, ctx) => {
+      const user = session && session.user;
+      if (!user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak aktif.' };
+      if (isReadOnly(user)) {
+        return { ok: false, code: 'READ_ONLY_ROLE', error: 'Peran read-only tidak berwenang memberikan paraf risalah.' };
+      }
+      if (!['superadmin', 'ketua'].includes(user.role)) {
+        return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Hanya Ketua atau Superadmin yang berwenang memberikan paraf eksekutif risalah.' };
+      }
+
+      const targetId = payload.id || payload.meeting_id;
+      if (!targetId) {
+        return { ok: false, code: 'VALIDATION', error: 'ID risalah rapat wajib disertakan.' };
+      }
+
+      const db = ctx.getDb();
+      const meeting = (db.meetings || []).find(m => m.id === targetId);
+      if (!meeting) {
+        return { ok: false, code: 'NOT_FOUND', error: 'Risalah rapat tidak ditemukan.' };
+      }
+      if (!isNationalExec(user) && meeting.tenantId && meeting.tenantId !== user.tenantId) {
+        return { ok: false, code: 'FORBIDDEN_TENANT', error: 'Anda tidak berwenang memaraf risalah wilayah lain.' };
+      }
+
+      const parafDate = formatDateDDMMYYYY(new Date());
+      meeting.parafKetua = `${user.fullName} (Ketua)`;
+      meeting.parafAt = parafDate;
+      meeting.parafPimpinan = meeting.parafPimpinan && !/ketua/i.test(meeting.parafPimpinan)
+        ? `${user.fullName} (Ketua) & ${meeting.parafPimpinan}`
+        : `${user.fullName} (Ketua)`;
+
+      ctx.saveDb();
+      if (typeof State !== 'undefined' && typeof State.logAudit === 'function') {
+        State.logAudit('PARAF_RISALAH_KETUA', 'Meeting', meeting.id, { paraf_ketua: meeting.parafKetua });
+      }
+
+      return {
+        ok: true,
+        data: {
+          meeting: toSnakeMeeting(meeting),
+          message: 'Paraf eksekutif Ketua pada risalah pleno berhasil dicatat.'
         }
       };
     });

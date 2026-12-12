@@ -75,6 +75,17 @@ const DisposisiModule = (() => {
       .filter(Boolean);
   }
 
+  function isValidDivisiReport(entry) {
+    if (!entry || typeof entry !== 'object') return false;
+    const text = String(entry.text !== undefined ? entry.text : (entry.laporan !== undefined ? entry.laporan : '')).trim();
+    const reporter = String(
+      entry.reporter || entry.reporter_name || entry.reporterName || entry.reported_by || entry.reportedBy || entry.pelapor || ''
+    ).trim();
+    if (!text || text === '-' || text.toLowerCase() === 'undefined') return false;
+    if (!reporter || reporter === '-' || reporter.toLowerCase() === 'undefined') return false;
+    return true;
+  }
+
   function parseLaporanPerDivisi(raw) {
     let obj = {};
     if (!raw) return {};
@@ -93,33 +104,51 @@ const DisposisiModule = (() => {
     }
 
     if (!obj || typeof obj !== 'object') return {};
+    const adapted = (typeof Adapters !== 'undefined' && typeof Adapters.normalizeLaporanPerDivisi === 'function')
+      ? Adapters.normalizeLaporanPerDivisi(obj)
+      : {};
     const normalized = {};
     Object.keys(obj).forEach((divKey) => {
       const entry = obj[divKey];
       const code = String(divKey || '').trim().toLowerCase();
-      if (!code || !entry) return;
+      if (!code || entry === undefined || entry === null) return;
       if (typeof entry === 'string') {
+        const cleanText = entry.trim();
+        const fromAdp = adapted[code] || {};
         normalized[code] = {
-          text: entry,
-          laporan: entry,
-          reporter: '-',
-          at: '',
+          text: cleanText,
+          laporan: cleanText,
+          reporter: fromAdp.reporter || 'Pengurus Divisi',
+          reporterRole: fromAdp.reporterRole || 'Ketua Divisi',
+          reporterDivisi: fromAdp.reporterDivisi || code,
+          at: fromAdp.at || '',
           isTuntas: true
         };
         return;
       }
       if (typeof entry === 'object') {
-        const text = String(entry.text || entry.laporan || '').trim();
-        const reporter = String(entry.reporter || entry.reported_by || entry.reportedBy || entry.pelapor || '').trim() || '-';
-        const at = formatDateDDMMYYYY(entry.at || entry.updated_at || entry.updatedAt || entry.tanggal || '');
+        const fromAdp = adapted[code] || {};
+        const rawText = entry.text !== undefined ? entry.text : (entry.laporan !== undefined ? entry.laporan : '');
+        const text = String(rawText === undefined || rawText === null ? '' : rawText).trim();
+        const rawReporter = entry.reporter || entry.reporter_name || entry.reporterName || entry.reported_by || entry.reportedBy || entry.pelapor || '';
+        const reporterClean = String(rawReporter === undefined || rawReporter === null ? '' : rawReporter).trim();
+        const reporter = (reporterClean && reporterClean.toLowerCase() !== 'undefined' && reporterClean !== '-')
+          ? reporterClean
+          : '';
+        const reporterRole = String(fromAdp.reporterRole || entry.reporterRole || entry.reporter_role || '').trim();
+        const reporterDivisi = String(fromAdp.reporterDivisi || entry.reporterDivisi || entry.reporter_divisi || code).trim().toLowerCase();
+        const rawAt = fromAdp.at || entry.at || entry.updated_at || entry.updatedAt || entry.tanggal || '';
+        const at = rawAt ? formatDateDDMMYYYY(rawAt) : '';
         const isTuntas = entry.is_tuntas !== undefined
           ? Boolean(entry.is_tuntas)
           : (entry.isTuntas !== undefined ? Boolean(entry.isTuntas) : true);
         normalized[code] = {
-          text,
-          laporan: text,
+          text: text.toLowerCase() === 'undefined' ? '' : text,
+          laporan: text.toLowerCase() === 'undefined' ? '' : text,
           reporter,
-          at,
+          reporterRole: reporterRole.toLowerCase() === 'undefined' ? '' : reporterRole,
+          reporterDivisi,
+          at: String(at || '').toLowerCase() === 'undefined' ? '' : (at || ''),
           isTuntas
         };
       }
@@ -292,9 +321,7 @@ const DisposisiModule = (() => {
     };
   }
 
-  // =========================================================================
-  // DEMO BACKEND HANDLERS (Active ONLY in Demo Mode)
-  // =========================================================================
+  // Demo backend handlers (active only in Demo Mode)
   function isNationalExec(user) {
     if (!user) return false;
     if (user.role === 'superadmin') return true;
@@ -425,7 +452,10 @@ const DisposisiModule = (() => {
       if (isReadOnly(user)) {
         return { ok: false, code: 'READ_ONLY_ROLE', error: 'Peran read-only tidak berwenang mencatat surat masuk.' };
       }
-      if (!['superadmin', 'sekretaris'].includes(user.role)) {
+      const targetWil = String(payload.target_wilayah_id || payload.targetWilayahId || '').trim();
+      const isDppAdmin = (user.homeTenantId || user.tenantId) === 'DPP_PUSAT' && ['superadmin', 'ketua', 'sekretaris'].includes(user.role);
+      const allowedSuratMasukRoles = (targetWil && isDppAdmin) ? ['superadmin', 'ketua', 'sekretaris'] : ['superadmin', 'sekretaris'];
+      if (!allowedSuratMasukRoles.includes(user.role)) {
         return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Akses ditolak: Hanya Sekretaris atau Superadmin yang berwenang mencatat surat masuk.' };
       }
 
@@ -443,11 +473,54 @@ const DisposisiModule = (() => {
 
       let fileId = String(payload.file_id || payload.pdf_file_id || '').trim();
       let pdfUrl = String(payload.pdf_file_url || payload.pdfFileUrl || '').trim();
-      if (!fileId && pdfUrl && pdfUrl !== '#') {
-        fileId = extractDriveFileId(pdfUrl);
-      }
-      if (fileId && (!pdfUrl || pdfUrl === '#')) {
+      const inlineBase64 = String(payload.pdf_base64 || payload.file_base64 || payload.base64_data || '').trim();
+      let attachmentName = String(payload.attachment_name || payload.attachmentName || payload.file_name || '').trim();
+      let attachmentType = String(payload.attachment_type || payload.attachmentType || payload.mime_type || '').trim();
+      let attachmentSizeKb = Number(payload.attachment_size_kb || payload.attachmentSizeKb || 0);
+
+      if (inlineBase64 && !fileId) {
+        const cleanMime = (attachmentType || 'application/pdf').toLowerCase() === 'image/jpg'
+          ? 'image/jpeg'
+          : (attachmentType || 'application/pdf').toLowerCase();
+        if (!ALLOWED_MIMES.includes(cleanMime)) {
+          return { ok: false, code: 'VALIDATION', error: 'Tipe berkas tidak diizinkan. Gunakan WebP, JPEG, PNG, atau PDF.' };
+        }
+        const byteSize = decodeBase64ByteSize(inlineBase64);
+        if (cleanMime === 'application/pdf' && byteSize > MAX_PDF_BYTES) {
+          return { ok: false, code: 'VALIDATION', error: 'Ukuran berkas PDF melebihi batas maksimal 5 MB.' };
+        }
+        if (cleanMime !== 'application/pdf' && byteSize >= MAX_IMAGE_BYTES) {
+          return { ok: false, code: 'VALIDATION', error: 'Ukuran gambar harus kurang dari 500 KB.' };
+        }
+        fileId = 'demo_file_' + Math.random().toString(36).substring(2, 10);
         pdfUrl = 'vault://' + fileId;
+        const cleanB64 = inlineBase64.replace(/^data:[^;]+;base64,/i, '');
+        if (!db.driveVaultFiles || typeof db.driveVaultFiles !== 'object') {
+          db.driveVaultFiles = {};
+        }
+        attachmentName = attachmentName || ('surat-masuk-' + Date.now() + (cleanMime === 'application/pdf' ? '.pdf' : '.webp'));
+        attachmentType = cleanMime;
+        attachmentSizeKb = attachmentSizeKb || Math.max(1, Math.round(byteSize / 1024));
+        db.driveVaultFiles[fileId] = {
+          file_id: fileId,
+          wilayah_id: wilayahId,
+          category: '02_SURAT_MASUK',
+          name: attachmentName,
+          mime_type: cleanMime,
+          size: byteSize,
+          access: 'PRIVATE',
+          url: pdfUrl,
+          download_url: pdfUrl,
+          base64_data: cleanB64,
+          data_url: `data:${cleanMime};base64,${cleanB64}`
+        };
+      } else {
+        if (!fileId && pdfUrl && pdfUrl !== '#') {
+          fileId = extractDriveFileId(pdfUrl);
+        }
+        if (fileId && (!pdfUrl || pdfUrl === '#')) {
+          pdfUrl = 'vault://' + fileId;
+        }
       }
 
       const newSm = {
@@ -462,9 +535,9 @@ const DisposisiModule = (() => {
         ringkasan: String(payload.ringkasan || '').trim() || ('Surat dinas resmi dari ' + asal),
         pdfFileUrl: pdfUrl || '#',
         pdfFileId: fileId || '',
-        attachmentName: String(payload.attachment_name || payload.attachmentName || '').trim(),
-        attachmentType: String(payload.attachment_type || payload.attachmentType || '').trim(),
-        attachmentSizeKb: Number(payload.attachment_size_kb || payload.attachmentSizeKb || 0),
+        attachmentName,
+        attachmentType,
+        attachmentSizeKb,
         statusDisposisi: 'PENDING_KETUA',
         drafRekomendasiSekretaris: String(payload.draf_rekomendasi || payload.drafRekomendasiSekretaris || '').trim(),
         targetDivisi: targetDivisi.length > 0 ? targetDivisi : ['litbang', 'humas'],
@@ -596,12 +669,14 @@ const DisposisiModule = (() => {
       sm.laporanPerDivisi[divKey] = {
         text,
         laporan: text,
-        reporter: user.fullName,
+        reporter: user.fullName || user.username || 'Ketua Divisi',
+        reporterRole: user.role || 'ketua_divisi',
+        reporterDivisi: divKey,
         at: nowStr,
         isTuntas: payload.is_tuntas !== false
       };
 
-      const allDone = targetDivs.every(code => Boolean(sm.laporanPerDivisi[code]));
+      const allDone = targetDivs.every(code => isValidDivisiReport(sm.laporanPerDivisi[code]));
       sm.statusDisposisi = allDone ? 'SELESAI' : 'IN_PROGRESS';
       sm.laporanTindakLanjut = targetDivs
         .filter(c => sm.laporanPerDivisi[c])
@@ -633,8 +708,8 @@ const DisposisiModule = (() => {
         if (isReadOnly(user)) {
           return { ok: false, code: 'READ_ONLY_ROLE', error: 'Peran read-only tidak diizinkan mengunggah berkas.' };
         }
-        if (!['superadmin', 'ketua', 'sekretaris', 'bendahara', 'ketua_divisi'].includes(user.role)) {
-          return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Peran tidak memiliki izin unggah Drive Vault.' };
+        if (user.role !== 'superadmin') {
+          return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Hanya Superadmin yang berwenang mengunggah langsung ke Drive Vault.' };
         }
 
         const category = String(payload.category || '02_SURAT_MASUK');
@@ -773,6 +848,7 @@ const DisposisiModule = (() => {
   return {
     fromServer,
     parseLaporanPerDivisi,
+    isValidDivisiReport,
     extractDriveFileId,
     upsertFromServerResponse,
     getSuratMasukList,

@@ -126,40 +126,40 @@ const Repo = (() => {
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-labelledby', 'forced-pwd-title');
-    modal.className = 'fixed inset-0 z-[70] bg-slate-950/75 backdrop-blur-sm hidden flex items-center justify-center p-4';
+    modal.className = 'fixed inset-0 z-[70] bg-[#1B1712]/70 hidden flex items-center justify-center p-4';
     modal.innerHTML = `
-      <div class="bg-white max-w-md w-full rounded-xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
-        <div class="p-4 bg-[#0F172A] text-white flex items-center gap-2.5">
-          <span class="material-symbols-outlined text-[20px] text-amber-400" aria-hidden="true">lock_reset</span>
-          <h2 id="forced-pwd-title" class="font-display font-bold text-sm">Wajib Ganti Kata Sandi</h2>
+      <div class="diwan-modal-card bg-[#FAF6EC] max-w-md w-full shadow-float border-2 border-[#1B1712] overflow-hidden flex flex-col">
+        <div class="p-4 bg-[#1B1712] text-[#FAF6EC] flex items-center gap-2.5 border-b-2 border-[#9A3412]">
+          <span class="material-symbols-outlined text-[20px] text-[#E4572E]" aria-hidden="true">lock_reset</span>
+          <h2 id="forced-pwd-title" class="font-display font-bold text-base">Wajib Ganti Kata Sandi</h2>
         </div>
         <form id="forced-pwd-form" class="p-5 flex flex-col gap-3.5" novalidate>
-          <p id="forced-pwd-desc" class="text-xs text-slate-700 leading-relaxed">
+          <p id="forced-pwd-desc" class="text-xs text-[#1B1712] leading-relaxed">
             Demi keamanan akun, Anda wajib mengganti kata sandi sementara sebelum mengakses fitur portal.
           </p>
-          <div id="forced-pwd-error" role="alert" class="hidden p-3 rounded-lg bg-[#FEF2F2] border border-red-300 text-[#991B1B] text-xs font-medium"></div>
+          <div id="forced-pwd-error" role="alert" class="hidden p-3 bg-[#FCEAEA] border border-[#B3261E] text-[#9A2121] text-xs font-medium"></div>
           <div>
-            <label for="forced-pwd-old" class="block text-xs font-bold text-slate-900 mb-1">Kata Sandi Saat Ini</label>
+            <label for="forced-pwd-old" class="block text-xs font-bold text-[#1B1712] mb-1">Kata Sandi Saat Ini</label>
             <input type="password" id="forced-pwd-old" autocomplete="current-password" required
-              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#064E3B]"/>
+              class="w-full min-h-[44px] px-3 py-2 border-[1.5px] border-[#1B1712] bg-[#FAF6EC] text-sm text-[#1B1712] focus:outline-none focus:ring-2 focus:ring-[#9A3412]"/>
           </div>
           <div>
-            <label for="forced-pwd-new" class="block text-xs font-bold text-slate-900 mb-1">Kata Sandi Baru (Minimal 6 Karakter)</label>
-            <input type="password" id="forced-pwd-new" autocomplete="new-password" required minlength="6"
-              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#064E3B]"/>
+            <label for="forced-pwd-new" class="block text-xs font-bold text-[#1B1712] mb-1">Kata Sandi Baru (Min. 8 Karakter Huruf &amp; Angka)</label>
+            <input type="password" id="forced-pwd-new" autocomplete="new-password" required minlength="8"
+              class="w-full min-h-[44px] px-3 py-2 border-[1.5px] border-[#1B1712] bg-[#FAF6EC] text-sm text-[#1B1712] focus:outline-none focus:ring-2 focus:ring-[#9A3412]"/>
           </div>
           <div>
-            <label for="forced-pwd-confirm" class="block text-xs font-bold text-slate-900 mb-1">Konfirmasi Kata Sandi Baru</label>
-            <input type="password" id="forced-pwd-confirm" autocomplete="new-password" required minlength="6"
-              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#064E3B]"/>
+            <label for="forced-pwd-confirm" class="block text-xs font-bold text-[#1B1712] mb-1">Konfirmasi Kata Sandi Baru</label>
+            <input type="password" id="forced-pwd-confirm" autocomplete="new-password" required minlength="8"
+              class="w-full min-h-[44px] px-3 py-2 border-[1.5px] border-[#1B1712] bg-[#FAF6EC] text-sm text-[#1B1712] focus:outline-none focus:ring-2 focus:ring-[#9A3412]"/>
           </div>
-          <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-2 border-t border-slate-200">
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-3 border-t border-[#DCD5C2]">
             <button type="button" id="forced-pwd-logout"
-              class="min-h-[44px] px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-slate-500">
+              class="min-h-[44px] px-4 py-2 border border-[#1B1712] bg-[#FAF6EC] hover:bg-[#F2ECDC] text-[#1B1712] font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-[#9A3412]">
               Keluar dari Akun
             </button>
             <button type="submit" id="forced-pwd-submit"
-              class="min-h-[44px] px-4 py-2 rounded-lg bg-[#064E3B] hover:bg-[#003527] text-white font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#064E3B] focus:ring-offset-2">
+              class="min-h-[44px] px-4 py-2 bg-[#9A3412] hover:bg-[#7C2D12] text-[#FAF6EC] font-bold text-xs border border-[#1B1712] shadow-btn focus:outline-none focus:ring-2 focus:ring-[#9A3412] focus:ring-offset-2">
               Simpan Kata Sandi Baru
             </button>
           </div>
@@ -171,11 +171,28 @@ const Repo = (() => {
 
     if (!forcedModalBound) {
       forcedModalBound = true;
-      // Block Escape while forced password modal is open so user cannot dismiss without changing password or logging out
+      // Block Escape and trap Tab while forced password modal is active
       document.addEventListener('keydown', (e) => {
-        if (forcedModalActive && e.key === 'Escape') {
+        if (!forcedModalActive) return;
+        if (e.key === 'Escape') {
           if (typeof e.preventDefault === 'function') e.preventDefault();
           if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+          return;
+        }
+        if (e.key === 'Tab') {
+          const dialog = document.getElementById('modal-forced-password-change');
+          if (!dialog || typeof dialog.querySelectorAll !== 'function') return;
+          const focusables = Array.from(dialog.querySelectorAll('input:not([disabled]), button:not([disabled])'));
+          if (focusables.length === 0) return;
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && document.activeElement === first) {
+            if (typeof e.preventDefault === 'function') e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            if (typeof e.preventDefault === 'function') e.preventDefault();
+            first.focus();
+          }
         }
       }, true);
     }
@@ -219,8 +236,8 @@ const Repo = (() => {
           showErr('Kata sandi saat ini dan kata sandi baru wajib diisi.');
           return;
         }
-        if (newPass.length < 6) {
-          showErr('Kata sandi baru minimal terdiri dari 6 karakter.');
+        if (newPass.length < 8 || !/[A-Za-z]/.test(newPass) || !/\d/.test(newPass)) {
+          showErr('Kata sandi baru minimal 8 karakter dan mengandung huruf serta angka.');
           return;
         }
         if (newPass !== confirmPass) {
@@ -310,8 +327,16 @@ const Repo = (() => {
 
     let rawResponse;
     if (demo) {
-      if (typeof DemoBackend !== 'undefined' && typeof DemoBackend.handle === 'function') {
-        rawResponse = await DemoBackend.handle(action, payload, getActiveSession());
+      const demoSess = getActiveSession();
+      const exempt = ['login', 'changePassword', 'logout', 'getBootstrap', 'verifyPublic', 'verifyDocument', 'getPublicContent', 'getPublicCauses', 'getPublicAgenda', 'getPublicAgendaRsvps', 'getKasTransparency', 'getWilayahList', 'registerMember', 'submitAdvokasiIntake', 'submitConsultation', 'checkConsultation', 'recordVisitor', 'recordPublicAgendaRsvp', 'submitPublicDonationIntent'];
+      if (demoSess && (demoSess.mustChangePassword || (demoSess.user && demoSess.user.mustChangePassword)) && !exempt.includes(action)) {
+        rawResponse = {
+          ok: false,
+          code: 'PASSWORD_CHANGE_REQUIRED',
+          error: 'Kata sandi sementara wajib diganti terlebih dahulu sebelum mengakses fitur sistem.'
+        };
+      } else if (typeof DemoBackend !== 'undefined' && typeof DemoBackend.handle === 'function') {
+        rawResponse = await DemoBackend.handle(action, payload, demoSess);
       } else {
         rawResponse = {
           ok: false,

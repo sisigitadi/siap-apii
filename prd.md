@@ -1,6 +1,7 @@
-# PRD (Product Requirements Document) - SIAP APII v3.0.0 Enterprise
-**Sistem Informasi & Administrasi Terpadu Yayasan Apologet Islam Indonesia (APII)**
-*Dielaborasi dan diselaraskan secara komprehensif dari Kerangka Acuan Kerja (TOR) resmi oleh RetroBOT by Sigit Adi (https://sigitadi.id)*
+# PRD (Product Requirements Document) - SIAP APII v3.4.0 Enterprise
+
+**Sistem Informasi Administrasi Pengurus Apologet Islam Indonesia (SIAP APII)**
+*Dielaborasi dan diselaraskan secara komprehensif dari Kerangka Acuan Kerja (TOR) resmi oleh RetroBOT by Sigit Adi (<https://sigitadi.id>)*
 
 ---
 
@@ -9,34 +10,33 @@ ZONA ATAS: SPESIFIKASI KEBUTUHAN PRODUK (BLUEPRINT UTAMA)
 ================================================================================
 
 ## 1. Identitas Sistem, Landasan Hukum, Wilayah Kerja & Problem Statement
-- **Nama Sistem:** SIAP APII (Sistem Informasi & Administrasi Terpadu Yayasan Apologet Islam Indonesia).
+
+- **Nama Sistem:** SIAP APII (Sistem Informasi Administrasi Pengurus Apologet Islam Indonesia).
 - **Pemberi Tugas:** Yayasan Apologet Islam Indonesia (APII).
-- **Pelaksana Pekerjaan:** Sigit Adi Irianto (Freelance Software Engineer - https://sigitadi.id | https://wa.me/6281358575678).
-- **Landasan Hukum & Legalitas:**
-  - Akta Pendirian Yayasan & Keputusan Menteri Hukum dan HAM RI Nomor: **AHU-0014970.AH.01.04.Tahun 2023**.
+- **Pelaksana Pekerjaan:** Sigit Adi Irianto (Freelance Software Engineer - <https://sigitadi.id> | <https://wa.me/6281358575678>).
+- **Landasan Tata Kelola & Regulasi:**
   - Anggaran Dasar dan Anggaran Rumah Tangga (AD/ART) Yayasan APII (16 Bab Kodifikasi Organisasi).
   - Undang-Undang Perlindungan Data Pribadi (UU PDP) No. 27 Tahun 2022.
 - **Wilayah Kerja & Multi-Tenancy:**
   - Dewan Pimpinan Pusat (DPP) Nasional.
   - Dewan Pimpinan Wilayah (DPW) se-Indonesia (Pilot Wilayah Perdana: **DPW Jabodetabek**, disusul Riau, Jawa Barat, Jawa Tengah, Jawa Timur, Sumatera Utara, dan provinsi lainnya).
-- **Arsitektur Domain & Wildcard Subdomain Routing (Federated Multi-Tenant):**
+- **Arsitektur Multi-Tenant & Deteksi Konteks Wilayah (Federated Multi-Tenant):**
   - **Sistem Pusat (DPP Nasional):**
-    - **Portal Publik DPP:** `https://apologetislamindonesia.or.id` (Landing page nasional, warta maklumat pusat, pendaftaran anggota nasional, kanal infaq pusat, verifikasi QR dokumen/KTA, peta dakwah nasional).
-    - **Portal Pengurus DPP:** `https://apologetislamindonesia.or.id/portal` (Workspace administrasi internal pimpinan pusat dengan akses Tenant Switcher nasional).
+    - **Layanan Publik DPP:** Halaman publik berkelanjutan (*continuous scroll*) untuk profil nasional, warta maklumat pusat, pendaftaran anggota nasional, kanal infaq pusat, konsultasi akidah, advokasi LBH, peta dakwah nasional, serta pusat verifikasi dokumen (opsional, nonaktif secara bawaan via kontrol Superadmin).
+    - **Ruang Kerja Pengurus DPP:** Aplikasi internal pimpinan pusat (`/portal`) dengan akses Tenant Switcher nasional dan panel Kontrol Layanan Publik bagi Superadmin.
   - **Sistem Wilayah (DPW se-Indonesia):**
-    - **Portal Publik DPW:** `https://{wilayah}.apologetislamindonesia.or.id` (Contoh: `jabodetabek.`, `riau.`, `jabar.`, `jateng.`, `jatim.apologetislamindonesia.or.id`).
-    - **Portal Pengurus DPW:** `https://{wilayah}.apologetislamindonesia.or.id/portal` (Workspace administrasi lokal pengurus wilayah terpartisi ketat).
+    - **Layanan Publik DPW:** Subdomain wilayah yang terisolasi per provinsi/daerah secara otomatis tanpa pemilih wilayah manual di antarmuka publik.
+    - **Ruang Kerja Pengurus DPW:** Aplikasi internal pengurus wilayah (`/portal`) terpartisi ketat sesuai `wilayah_id`.
   - **Infrastruktur Routing Tunggal (Wildcard DNS + Single DocumentRoot):**
-    - Konfigurasi DNS Wildcard `*.apologetislamindonesia.or.id` diarahkan ke satu IP server / DocumentRoot hosting yang sama.
-    - **Hostname Sniffer (`detectCurrentTenant()`):** Saat peramban membuka situs, skrip JavaScript secara instan mendeteksi `window.location.hostname`.
-      - Jika hostname adalah `apologetislamindonesia.or.id` atau `www.apologetislamindonesia.or.id` $\to$ sistem menetapkan konteks tenant `DPP_PUSAT`.
-      - Jika hostname memiliki subdomain `{slug}.apologetislamindonesia.or.id` $\to$ sistem mencocokkan `{slug}` ke tabel `Sheet_Wilayah` (misal: `riau` $\to$ `DPW_RIAU`).
+    - **Hostname & Parameter Sniffer (`detectCurrentTenant()`):** Saat peramban membuka situs, skrip frontend mendeteksi subdomain aktif atau parameter `?dpw=` secara otomatis tanpa UI pemilih wilayah publik.
+      - Host utama menetapkan konteks tenant `DPP_PUSAT`.
+      - Subdomain `{slug}` mencocokkan `{slug}` ke tabel `Sheet_Wilayah` (misal: `riau` $\to$ `DPW_RIAU`).
     - **Kustomisasi Tampilan Publik DPW vs Sindikasi Nasional:**
-      - *Kerangka Standar Seragam:* Tata letak, tipografi, logo resmi APII, palet warna, navigasi, dan legalitas tetap seragam mengikuti standar mutu DPP nasional.
-      - *Kustomisasi Konten Lokal DPW:* Pengurus DPW dapat mengkustomisasi banner hero lokal, kontak hotline & alamat sekretariat daerah, warta lokal, agenda kajian wilayah, dan rekening/QRIS kas wilayah.
-      - *Smart Fallback:* Jika pengurus DPW belum mengunggah banner atau warta lokal, antarmuka publik secara cerdas menampilkan konten unggulan DPP Pusat (*National Fallback*).
-      - *Sindikasi Ticker Nasional:* Baris warta maklumat penting (*National Announcement Ticker*) dari DPP Pusat tetap tersindikasikan otomatis di seluruh portal publik DPW se-Indonesia.
-  - *(Lingkungan Staging/Demo Pengembang: `siapii.sigitadi.id` & `apii.sigitadi.id`)*.
+      - *Kerangka Standar Seragam:* Tata letak, tipografi, logo resmi APII, palet warna, dan struktur navigasi tetap seragam mengikuti standar mutu DPP nasional.
+      - *Kustomisasi Konten Lokal DPW:* Pengurus DPW dapat mengkustomisasi teks hero lokal, kontak hotline & alamat sekretariat daerah, warta lokal, agenda kajian wilayah, dan rekening/QRIS kas wilayah.
+      - *Smart Fallback:* Jika pengurus DPW belum mengunggah konten lokal, antarmuka publik secara cerdas menampilkan konten unggulan DPP Pusat (*National Fallback*).
+      - *Sindikasi Ticker Nasional:* Baris warta maklumat penting (*National Announcement Ticker*) dari DPP Pusat tetap tersindikasikan otomatis di seluruh tampilan publik DPW se-Indonesia.
+  - *(Lingkungan Demo/Pengujian diaktifkan eksplisit melalui parameter `?demo=1` atau host demo terkonfigurasi)*.
 - **Problem Statement:**
   Yayasan APII memiliki jangkauan dakwah nasional yang berkembang pesat. Sebelumnya, tata kelola persuratan, buku kas keuangan, program 7 divisi kerja, dan pendaftaran anggota baru berjalan parsial melalui WhatsApp dan spreadsheet terpisah. Pola kerja manual ini menimbulkan risiko fatal:
   1. Tabrakan atau lompatan nomor surat dinas resmi di hadapan instansi eksternal.
@@ -52,6 +52,7 @@ ZONA ATAS: SPESIFIKASI KEBUTUHAN PRODUK (BLUEPRINT UTAMA)
 ## 2. Struktur Organisasi & Peran Pengguna (RBAC Matrix 8 Peran)
 
 ### 2.1 Struktur Organisasi Yayasan APII (Berdasarkan Bagan Resmi TOR)
+
 1. **Dewan Pembina:** Penentu arah kebijakan maklumat dakwah & pengesahan SK Pusat.
 2. **Dewan Pengawas:** Pengawas tata kelola hukum, kepatuhan anggaran kas, dan jejak audit.
 3. **Pengurus Harian (BPH):**
@@ -82,6 +83,7 @@ ZONA ATAS: SPESIFIKASI KEBUTUHAN PRODUK (BLUEPRINT UTAMA)
 | **`anggota_divisi`** | Anggota staf lapangan yang terdaftar pada divisi terkait. | Usulan Divisi (Bantu Draf), Catatan Kegiatan, Kotak Disposisi Divisi | Draf Teknis Internal Divisi |
 
 ### 2.3 Spesifikasi Alur Kerja, Logika, UI/UX, dan Batasan Kewenangan 8 Peran
+
 1. **Superadmin (Sistem & Tata Kelola Nasional):**
    - *Logic & Scope:* Memiliki hak akses omnipresen lintas-tenant (DPP dan seluruh DPW). Dapat melihat, memfilter, dan mengelola seluruh data melalui Tenant Switcher di topbar.
    - *UI/UX:* Dilengkapi tab menu khusus "Sistem & IAM" (Manajemen Pengguna, Reset Password, Registrasi DPW Baru, Audit Log Inspector, dan Master Settings). Di dashboard, terdapat ringkasan kesehatan server (*system health*), kuota Google Drive yayasan, dan traffic API.
@@ -108,8 +110,9 @@ ZONA ATAS: SPESIFIKASI KEBUTUHAN PRODUK (BLUEPRINT UTAMA)
    - *Logic & Scope:* Pelaksana lapangan. Membantu penyusunan draf usulan kegiatan, mengunggah dokumentasi foto kegiatan lapangan, dan mencatat presensi acara.
    - *UI/UX:* Tampilan ringkas ramah ponsel cerdas (*mobile-first*) untuk penginputan laporan kegiatan dan pemindaian QR Code KTA pada acara dakwah.
 
-### 2.4 Mekanisme Tenant Switcher di Portal Pengurus
-- **Lokasi UI:** Terletak di bagian atas bilah navigasi (*topbar navbar*) portal pengurus (`/portal`), berdampingan dengan profil pengguna.
+### 2.4 Mekanisme Tenant Switcher di Ruang Kerja Pengurus
+
+- **Lokasi UI:** Terletak di bagian atas bilah navigasi (*topbar navbar*) aplikasi pengurus (`/portal`), berdampingan dengan profil pengguna.
 - **Ketersediaan Akses:**
   - *Aktif & Bebas Memilih:* Akun tingkat pusat dengan peran `superadmin`, `ketua` (Ketum), `sekretaris` (Sekjen), `bendahara` (Bendum), `pembina`, dan `pengawas` dapat membuka dropdown pemilih tenant:
     `[DPP PUSAT (Nasional)]` | `[DPW JABODETABEK]` | `[DPW RIAU]` | `[DPW JAWA BARAT]` | `[DPW JAWA TENGAH]` | `[DPW JAWA TIMUR]` | `[+ Tambah DPW Baru]`.
@@ -123,7 +126,7 @@ ZONA ATAS: SPESIFIKASI KEBUTUHAN PRODUK (BLUEPRINT UTAMA)
 ```mermaid
 graph TD
     UserClient["Perangkat Pengurus (PC/HP)<br/>Private SPA (Vanilla JS + Tailwind + PWA)"] -->|HTTPS + Token UUID| RoutingGateway["Backend Gateway (Code.gs)"]
-    PublicUser["Masyarakat / Calon Anggota<br/>Portal Publik Adaptif (*.apologetislamindonesia.or.id)"] -->|HTTPS (Hostname Sniffer)| RoutingGateway
+    PublicUser["Masyarakat / Calon Anggota<br/>Layanan Publik Adaptif"] -->|HTTPS (Tenant Sniffer)| RoutingGateway
     
     subgraph Google_Apps_Script_Modular_Engine ["Google Apps Script Modular Backend Engine"]
         RoutingGateway --> AuthMod["Auth.gs (RBAC & Sesi 7 Hari)"]
@@ -143,6 +146,7 @@ graph TD
 ```
 
 ### 3.1 Spesifikasi Arsitektur Backend, Frontend & Multi-Tenancy
+
 - **Struktur Repositori (Monorepo Terpadu):** Kode dikelola dalam 1 repositori monorepo dengan 4 folder utama:
   - `apps-script/`: Seluruh modul logika backend Google Apps Script.
   - `portal/`: Single Page Application (SPA) untuk portal internal pengurus.
@@ -154,7 +158,9 @@ graph TD
 - **Multi-Tenant Partitioning:** Seluruh entitas transaksi dan master data memiliki kolom partisi `wilayah_id` (`DPP_PUSAT`, `DPW_JABODETABEK`, `DPW_RIAU`, dll.). Pengurus hanya dapat melihat dan mengelola data sesuai tenant masing-masing, kecuali peran berotoritas nasional dengan Tenant Switcher.
 
 ### 3.2 Struktur Folder Google Drive Vault 3-Tingkat
+
 Penyimpanan berkas dikelola otomatis oleh `DriveVault.gs` dengan hierarki terisolasi:
+
 ```text
 [ROOT_VAULT_APII]
 ├── [DPP_PUSAT]
@@ -179,6 +185,7 @@ Penyimpanan berkas dikelola otomatis oleh `DriveVault.gs` dengan hierarki teriso
     ├── 08_ASET_LOGISTIK
     └── 09_RISALAH_RAPAT
 ```
+
 - **Ketentuan Vault:**
   1. Kompresi gambar sisi klien sebelum unggah (WebP format, ukuran $< 250\text{ KB}$).
   2. Proteksi Akses: File KTP dan berkas perkara hukum hanya memiliki hak akses *Restricted* dan hanya dapat dilihat oleh pejabat berwenang via token presigned URL sementara.
@@ -189,6 +196,7 @@ Penyimpanan berkas dikelola otomatis oleh `DriveVault.gs` dengan hierarki teriso
 ## 4. Alur Kerja Aplikasi (8 User Flows & Rangkaian Inovasi Terpadu)
 
 ### Flow 1: Naskah Surat Dinas Keluar & Live Preview A4
+
 1. **Draf Naskah:** Sekretaris menyusun surat dinas di modul persuratan. Form dilengkapi pemilihan jenis naskah (Surat Keputusan, Surat Tugas, Undangan, Rekomendasi, Maklumat, Surat Keterangan).
 2. **Split-Screen Virtual A4 Preview:** Sekretaris melihat pratinjau langsung berukuran standar A4 lengkap dengan KOP resmi (DPP atau DPW dinamis), penanggalan Hijriah & Masehi otomatis, margin standar, konsideran hukum (Menimbang, Mengingat, Memutuskan), serta penataan paragraf otomatis.
 3. **Pengajuan (`AJUKAN`):** Naskah diajukan ke Ketua. Notifikasi otomatis masuk ke *Action Inbox* Ketua.
@@ -201,6 +209,7 @@ Penyimpanan berkas dikelola otomatis oleh `DriveVault.gs` dengan hierarki teriso
    - Dokumen diekspor menjadi PDF beresolusi cetak tinggi dan tersimpan aman di Google Drive Vault.
 
 ### Flow 2: Kotak Surat Masuk & Lembar Disposisi Berjenjang (Multi-Divisi)
+
 1. **Penerimaan & Pencatatan Agenda (Sekretaris):**
    - Surat masuk fisik di-scan atau surat digital PDF diunggah oleh Sekretaris ke Modul Kotak Surat Masuk.
    - Sekretaris mengisi metadata: Nomor Agenda, Asal Instansi/Pengirim, Nomor Surat Asli, Tanggal Diterima, Perihal, Ringkasan Isi, dan mengunggah berkas PDF lampiran.
@@ -225,6 +234,7 @@ Penyimpanan berkas dikelola otomatis oleh `DriveVault.gs` dengan hierarki teriso
    - Status disposisi divisi ditutup menjadi `SELESAI_DITINDAKLANJUTI`.
 
 ### Flow 3: Keuangan Kas Syar'i, Penomoran BKM/BKK & Dual-Slip Kwitansi
+
 1. **Pencatatan Transaksi & Penomoran Resmi:**
    - Draf transaksi kas menggunakan ID sementara (`DRAFT-KEU-XXX`) untuk menjaga integritas urutan buku kas.
    - **Kas Masuk (Infaq, Sedekah, Donasi Dakwah, Zakat):** Bendahara menginput penerimaan $\to$ status langsung `APPROVED` $\to$ sistem menerbitkan nomor resmi **BKM-YYYYMM-XXX** (Bukti Kas Masuk) sekuensial. Saldo kas bertambah seketika dan kwitansi resmi siap dicetak.
@@ -242,6 +252,7 @@ Penyimpanan berkas dikelola otomatis oleh `DriveVault.gs` dengan hierarki teriso
    - Fitur **Kas Simulator** memungkinkan Bendahara mensimulasikan arus kas masa depan sebelum menyetujui proposal program kerja besar.
 
 ### Flow 4: Program Kerja 7 Divisi Resmi (Integrasi Bertahap ke Kas)
+
 1. **Pengajuan Proposal (`DRAFT` $\to$ `AJUKAN`):** Ketua Divisi menyusun rincian program kerja (latar belakang, target sasaran umat, rencana anggaran biaya/RAB, tanggal pelaksanaan).
 2. **Persetujuan Pimpinan (`DISETUJUI` sebagai Pagu Otorisasi):** Ketua Umum/Wilayah menelaah proposal dan ketersediaan anggaran. Persetujuan ini menetapkan pagu otorisasi kegiatan resmi.
 3. **Permohonan Pencairan Kas (Integrasi Bertahap):**
@@ -252,7 +263,8 @@ Penyimpanan berkas dikelola otomatis oleh `DriveVault.gs` dengan hierarki teriso
 6. **Rekonsiliasi Anggaran:** Dana sisa otomatis dikembalikan ke buku kas umum yayasan melalui modul keuangan sebagai transaksi Kas Masuk pengembalian sisa anggaran.
 
 ### Flow 5: Keanggotaan Nasional & Penerbitan KTA Digital 5 Tahun (100% Bebas Biaya)
-1. **Pendaftaran Mandiri Bebas Biaya:** Calon anggota mengakses formulir online di portal publik adaptif (`apologetislamindonesia.or.id`). Pendaftaran **100% Bebas Biaya (Gratis & Selektif)**, tanpa pungutan uang pangkal/iuran.
+
+1. **Pendaftaran Mandiri Bebas Biaya:** Calon anggota mengakses formulir online di halaman pendaftaran publik (aktif bila `PUBLIC_KTA_STATUS = 'BUKA'`). Pendaftaran **100% Bebas Biaya (Gratis & Selektif)**, tanpa pungutan uang pangkal/iuran.
 2. **Client-Side Watermarking KTP Otomatis (Amanat UU PDP No. 27/2022):**
    - Sebelum berkas KTP terkirim ke server, browser menjalankan modul Canvas untuk menimpa foto KTP dengan garis watermark tebal menyilang bertuliskan:
      `"VERIFIKASI KTA YAYASAN APII - DILARANG MENYALAHGUNAKAN - TANGGAL: [YYYY-MM-DD]"`.
@@ -266,17 +278,19 @@ Penyimpanan berkas dikelola otomatis oleh `DriveVault.gs` dengan hierarki teriso
    - **Tampak Muka (Depan):** Logo Yayasan APII keemasan, KOP DPP, Pasfoto formal, Nama Lengkap, NIA, Wilayah Domisili, Tingkat Kompetensi Da'i (Tingkat 1/2/3), dan **Masa Berlaku Terkunci Mutlak 5 Tahun** sejak tanggal diterbitkan.
    - **Tampak Belakang:** Memuat teks resmi **5 Butir Kode Etik Anggota Yayasan APII**, tanda tangan digital Ketua Umum, dan QR Code verifikasi publik.
 
-### Flow 6: Redaksi Konten Portal Publik (Mini-CMS Pengurus)
-1. Tim Divisi Sosmed & Digital / Sekretaris membuka Modul Redaksi di portal pengurus.
-2. Pengurus memperbarui teks: Warta Maklumat Pimpinan, Pengumuman Penting, Agenda Safari Dakwah & Kajian, Banner Hero, Daftar Tanya-Jawab (FAQ), dan Rekening Infaq Resmi.
-3. Seluruh revisi tersimpan dengan jejak rekam riwayat di `Sheet_EditorialHistory` dan langsung tayang seketika di portal publik tanpa kompilasi ulang kode.
+### Flow 6: Redaksi Konten & Kontrol Layanan Publik (Mini-CMS Pengurus)
+
+1. Tim Divisi Sosmed & Digital / Sekretaris membuka Modul Redaksi di aplikasi pengurus, sedangkan Superadmin mengelola visibilitas seksi, status pendaftaran KTA, dan salinan tajuk publik di menu Sistem.
+2. Pengurus memperbarui teks: Warta Maklumat Pimpinan, Pengumuman Penting, Agenda Safari Dakwah & Kajian, Banner Hero, dan Rekening Infaq Resmi.
+3. Seluruh revisi tersimpan di `Sheet_EditorialHistory` serta `Sheet_Settings` dan langsung tayang seketika di halaman publik tanpa kompilasi ulang kode.
 
 ### Flow 7: Mesin Notifikasi & Estafet Kerja WhatsApp Lintas-Pengurus (Smart Relay Dispatcher)
+
 Untuk menjamin seluruh mata rantai tata kelola organisasi berjalan berkesinambungan tanpa ada berkas yang mandek atau saling menunggu tanpa kabar, sistem mengintegrasikan **Smart WhatsApp Handover & Request Relay**:
 
 1. **Prinsip Dwi-Fungsi Estafet WhatsApp:**
    - **Laporan Penyelesaian Tugas (*Completion Handover*):** Menginformasikan kepada pengurus terkait bahwa suatu tahapan tugas telah berhasil diselesaikan oleh pejabat yang berwenang.
-   - **Permintaan Tindak Lanjut (*Action Request*):** Meminta pejabat berikutnya pada rantai komando untuk segera memeriksa, memproses, atau melanjutkan tugas tersebut dilengkapi tautan langsung ke dokumen di portal pengurus.
+   - **Permintaan Tindak Lanjut (*Action Request*):** Meminta pejabat berikutnya pada rantai komando untuk segera memeriksa, memproses, atau melanjutkan tugas tersebut disertai kode dokumen rujukan di ruang kerja pengurus.
 
 2. **Matriks 5 Alur Estafet Kerja Lintas-Pengurus:**
    - **A. Estafet Persuratan Dinas:**
@@ -297,7 +311,7 @@ Untuk menjamin seluruh mata rantai tata kelola organisasi berjalan berkesinambun
      - *Proposal Disetujui:* Ketua setujui proposal $\to$ memicu WA ke **Ketua Divisi**: *"Laporan: Program kerja telah disetujui. Divisi dipersilakan mengajukan permohonan pencairan kas bertahap ke Bendahara saat kegiatan dimulai."*
      - *Kegiatan Selesai & LPJ:* Ketua Divisi unggah LPJ $\to$ memicu WA ke **Bendahara & Ketua**: *"Laporan: LPJ kegiatan [Nama] telah diunggah di Drive Vault dengan realisasi dana [Rp ...]. Sisa anggaran sebesar [Rp ...] siap disetorkan kembali ke kas yayasan."*
    - **E. Estafet Pendaftaran Anggota & KTA (Internal Antar-Pengurus Saja):**
-     - *Batasan Privasi Mutlak:* Jalur WhatsApp pendaftaran anggota **hanya beroperasi untuk koordinasi internal antar-pengurus**, tidak pernah mengirim pesan WhatsApp keluar ke nomor publik/calon anggota (mencegah nomor pengurus dijadikan sasaran spam). Calon anggota memantau status secara mandiri via portal publik atau email otomatis.
+     - *Batasan Privasi Mutlak:* Jalur WhatsApp pendaftaran anggota **hanya beroperasi untuk koordinasi internal antar-pengurus**, tidak pernah mengirim pesan WhatsApp keluar ke nomor publik/calon anggota (mencegah nomor pengurus dijadikan sasaran spam). Calon anggota memantau status melalui email resmi atau pemberitahuan di halaman pendaftaran.
      - *Pendaftar Masuk:* Calon anggota submit form publik $\to$ memicu notifikasi internal ke **Sekretaris**: *"Pemberitahuan Internal: Calon anggota baru atas nama [Nama] NIK [16 digit terproteksi] telah mendaftar di portal. Mohon Sekretaris memeriksa kelayakan berkas KTP ber-watermark."*
      - *Verifikasi Tahap 1 Tuntas:* Sekretaris loloskan berkas $\to$ memicu WA internal ke **Ketua**: *"Laporan Internal: Berkas KTP & biodata [Nama] telah diverifikasi lengkap oleh Sekretaris. Permintaan: Mohon Ketua mengesahkan pengangkatan anggota & nomor NIA nasional di portal."*
      - *KTA Disahkan:* Ketua sahkan anggota $\to$ memicu WA konfirmasi internal ke **Sekretaris**: *"Laporan Internal: Anggota atas nama [Nama] telah disahkan Ketua (NIA: [NIA], Masa Berlaku 5 Tahun). Berkas KTA digital resmi telah terbit di Drive Vault. Proses administrasi tuntas."*
@@ -307,7 +321,7 @@ Untuk menjamin seluruh mata rantai tata kelola organisasi berjalan berkesinambun
        - *KOP Resmi:* `*YAYASAN APOLOGET ISLAM INDONESIA (APII)*`
        - *Kategori Siaran:* `[AGENDA DAKWAH & KAJIAN ILMIAH]` atau `[WARTA MAKLUMAT RESMI]`
        - *Rincian Lengkap:* Judul Kegiatan/Edaran, Hari/Tanggal, Waktu Pelaksanaan, Lokasi/Link Streaming, Pemateri/Dewan Pakar APII, dan Keterangan Kehadiran (Gratis / Terbuka untuk Umum).
-       - *Tautan Resmi:* Link langsung ke portal publik untuk konfirmasi kehadiran atau unduh PDF maklumat (`https://apologetislamindonesia.or.id/#/agenda/...`).
+       - *Tautan Resmi:* Ajakan konfirmasi kehadiran atau pengunduhan maklumat dengan kode agenda resmi.
        - *Penutup Adab:* Salam penutup resmi kelembagaan.
 
 3. **Mekanisme UI/UX Modal "Smart WhatsApp Relay Action Card":**
@@ -326,7 +340,7 @@ Untuk menjamin seluruh mata rantai tata kelola organisasi berjalan berkesinambun
 Guna menempatkan Yayasan APII sebagai organisasi dakwah apologetika paling modern, transparan, dan tangguh di Indonesia, sistem diperkaya dengan 17 modul inovasi terintegrasi:
 
 1. **Feature A: PWA (Progressive Web App) & Offline Fallback**
-   - Portal pengurus dan publik dilengkapi file manifest `manifest.json`, icon multi-resolusi, dan Service Worker ringan.
+   - Aplikasi pengurus dan halaman publik dilengkapi file manifest `manifest.json`, icon multi-resolusi, dan Service Worker ringan.
    - Pengurus dan jamaah dapat memasang (*install*) aplikasi langsung ke layar utama smartphone (Android/iOS) atau desktop layaknya aplikasi native tanpa beban memori.
    - Menyediakan kemampuan *offline caching* untuk dokumen teks penting (Kode Etik, Bank Dalil, Agenda Kajian) saat berada di area blank spot dakwah pedalaman.
 
@@ -344,7 +358,7 @@ Guna menempatkan Yayasan APII sebagai organisasi dakwah apologetika paling moder
    - Dilengkapi kartu kampanye interaktif, target nominal dana, nominal terkumpul secara real-time, dan persentase progres donasi yang langsung terikat ke pos kas masuk yang relevan.
 
 5. **Feature E: Presensi Digital Acara via Pemindai QR KTA (Event Attendance Scanner)**
-   - Modul pemindai kamera web/ponsel di portal pengurus untuk mencatat kehadiran kader/anggota pada dauroh ilmiah, tabligh akbar, atau musyawarah kerja.
+   - Modul pemindai kamera web/ponsel di ruang kerja pengurus untuk mencatat kehadiran kader/anggota pada dauroh ilmiah, tabligh akbar, atau musyawarah kerja.
    - Pengurus memindai QR Code pada KTA fisik/digital peserta $\to$ sistem memvalidasi keaktifan anggota dan langsung mencatat waktu kehadiran ke `Sheet_Attendance`.
 
 6. **Feature F: Benteng 4 Kantong Fiqih Kas (Multi-Wallet Sharia Separation)**
@@ -373,7 +387,7 @@ Guna menempatkan Yayasan APII sebagai organisasi dakwah apologetika paling moder
     - Sistem menghasilkan stiker QR Code unik untuk setiap aset fisik. Saat dipindai, menampilkan riwayat pemeliharaan, kondisi alat, dan log peminjaman antar-divisi yang terdata rapi di `Sheet_Asset_Loans`.
 
 11. **Feature K: Anti-Leak Dynamic Watermarking Dokumen Internal**
-    - Saat pengurus membuka pratinjau dokumen persuratan internal, draf rahasia, atau data pendaftar KTP di portal pengurus, canvas antarmuka secara otomatis menimpakan watermark diagonal transparan:
+    - Saat pengurus membuka pratinjau dokumen persuratan internal, draf rahasia, atau data pendaftar KTP di ruang kerja pengurus, canvas antarmuka secara otomatis menimpakan watermark diagonal transparan:
       `[NAMA PENGURUS] - [NIK/USER ID] - [TIMESTAMP DETIK] - RAHASIA APII`.
     - Mencegah kebocoran tangkapan layar (*screenshot*) dokumen internal ke publik karena sumber pembocor dapat diidentifikasi secara pasti.
 
@@ -411,6 +425,7 @@ Guna menempatkan Yayasan APII sebagai organisasi dakwah apologetika paling moder
 Seluruh tabel menggunakan penamaan bersih dengan awalan `Sheet_` tanpa karakter underscore ganda, diakses menggunakan konstanta pemetaan indeks numerik posisi kolom di `Database.gs`:
 
 ### 5.1 Kelompok Master Data & Identitas
+
 1. `Sheet_Wilayah`: Master tenant wilayah (ID Wilayah, Nama DPP/DPW, Kode Penomoran, Alamat Sekretariat, Status Aktif).
 2. `Sheet_Users`: Kredensial akun pengurus, email, password ter-hash SHA-256 + salt, peran RBAC, ID wilayah, nomor WhatsApp E.164, status aktif.
 3. `Sheet_Sessions`: Token sesi aktif UUID (berlaku 7 hari), user ID, peran, timestamp expired.
@@ -420,80 +435,95 @@ Seluruh tabel menggunakan penamaan bersih dengan awalan `Sheet_` tanpa karakter 
 7. `Sheet_AuditLogs`: Rekam jejak permanen WORM (*Write-Once-Read-Many*) atas setiap login, mutasi kas, pengesahan surat, dan perubahan hak akses pengurus (dilengkapi timestamp, user, IP, dan payload aksi).
 
 ### 5.2 Kelompok Administrasi & Persuratan
-8. `Sheet_Surat`: Master naskah surat keluar resmi, nomor urut sekuensial, kode surat, perihal, isi konsideran JSON, status approval, tanda tangan, link PDF Drive, hash verifikasi.
-9. `Sheet_Surat_Masuk`: Agenda registrasi surat masuk, nomor agenda, asal instansi, nomor surat asal, tanggal diterima, perihal, file scan PDF Drive, status tindak lanjut.
-10. `Sheet_Disposisi`: Lembar disposisi digital berjenjang, relasi ID surat masuk, draf rekomendasi Sekretaris, instruksi resmi Ketua, pejabat/divisi penerima disposisi, batas tenggat waktu, paraf digital, catatan pelaporan balik.
-11. `Sheet_Templates`: Master template surat Docs/PDF, konfigurasi posisi koordinat stempel, KOP dinamis, dan teks statis regulasi.
+
+1. `Sheet_Surat`: Master naskah surat keluar resmi, nomor urut sekuensial, kode surat, perihal, isi konsideran JSON, status approval, tanda tangan, link PDF Drive, hash verifikasi.
+2. `Sheet_Surat_Masuk`: Agenda registrasi surat masuk, nomor agenda, asal instansi, nomor surat asal, tanggal diterima, perihal, file scan PDF Drive, status tindak lanjut.
+3. `Sheet_Disposisi`: Lembar disposisi digital berjenjang, relasi ID surat masuk, draf rekomendasi Sekretaris, instruksi resmi Ketua, pejabat/divisi penerima disposisi, batas tenggat waktu, paraf digital, catatan pelaporan balik.
+4. `Sheet_Templates`: Master template surat Docs/PDF, konfigurasi posisi koordinat stempel, KOP dinamis, dan teks statis regulasi.
 
 ### 5.3 Kelompok Keuangan & Perbendaharaan Syar'i
-12. `Sheet_Keuangan`: Buku kas umum voucher penerimaan/pengeluaran kas, kategori transaksi, pos kantong syar'i (Zakat/Infaq/Wakaf/Amil), nominal Rupiah, tanggal, status dual-approval, link nota Drive, nomor kwitansi, ID wilayah.
-13. `Sheet_Accounts`: Master rekening bank yayasan, dompet digital, akun kas tunai kasir, dan QRIS donasi.
-14. `Sheet_Kas_Simulator`: Data proyeksi simulasi arus kas jangka pendek/menengah untuk perencanaan anggaran kegiatan.
-15. `Sheet_Causes`: Program donasi tematik (crowdfunding divisi), target nominal, nominal terkumpul, periode aktif, rekening terhubung.
+
+ 1. `Sheet_Keuangan`: Buku kas umum voucher penerimaan/pengeluaran kas, kategori transaksi, pos kantong syar'i (Zakat/Infaq/Wakaf/Amil), nominal Rupiah, tanggal, status dual-approval, link nota Drive, nomor kwitansi, ID wilayah.
+ 2. `Sheet_Accounts`: Master rekening bank yayasan, dompet digital, akun kas tunai kasir, dan QRIS donasi.
+ 3. `Sheet_Kas_Simulator`: Data proyeksi simulasi arus kas jangka pendek/menengah untuk perencanaan anggaran kegiatan.
+ 4. `Sheet_Causes`: Program donasi tematik (crowdfunding divisi), target nominal, nominal terkumpul, periode aktif, rekening terhubung.
 
 ### 5.4 Kelompok Program Divisi & Keanggotaan
-16. `Sheet_Divisi`: Proposal usulan program kerja dari 7 divisi resmi, rincian RAB, target capaian umat, status persetujuan Ketua, tautan berkas LPJ Google Drive, realisasi biaya.
-17. `Sheet_Pendaftar`: Formulir registrasi calon anggota baru, biodata lengkap, NIK 16 digit terproteksi, pilihan divisi minat, tautan KTP ber-watermark UU PDP, status seleksi.
-18. `Sheet_KTA_Nasional`: Master data keanggotaan tetap, NIA nasional resmi, tingkat lisensi dai (1/2/3), tanggal disahkan, tanggal kedaluwarsa (terkunci 5 tahun), link kartu KTA format cetak CR80 di Drive Vault.
-19. `Sheet_Attendance`: Rekam presensi acara/dauroh via pemindaian QR KTA, ID event, NIA anggota, timestamp presensi, status validasi.
+
+ 1. `Sheet_Divisi`: Proposal usulan program kerja dari 7 divisi resmi, rincian RAB, target capaian umat, status persetujuan Ketua, tautan berkas LPJ Google Drive, realisasi biaya.
+ 2. `Sheet_Pendaftar`: Formulir registrasi calon anggota baru, biodata lengkap, NIK 16 digit terproteksi, pilihan divisi minat, tautan KTP ber-watermark UU PDP, status seleksi.
+ 3. `Sheet_KTA_Nasional`: Master data keanggotaan tetap, NIA nasional resmi, tingkat lisensi dai (1/2/3), tanggal disahkan, tanggal kedaluwarsa (terkunci 5 tahun), link kartu KTA format cetak CR80 di Drive Vault.
+ 4. `Sheet_Attendance`: Rekam presensi acara/dauroh via pemindaian QR KTA, ID event, NIA anggota, timestamp presensi, status validasi.
 
 ### 5.5 Kelompok Redaksi, Komunikasi & Publikasi
-20. `Sheet_EditorialHistory`: Riwayat pembaruan teks redaksi portal publik (warta maklumat, agenda kegiatan, pengumuman, rilis tabayyun).
-21. `Sheet_Visitors`: Rekam statistik anonim kunjungan portal publik (device viewport, waktu akses, hit counter).
+
+ 1. `Sheet_EditorialHistory`: Riwayat pembaruan teks redaksi portal publik (warta maklumat, agenda kegiatan, pengumuman, rilis tabayyun).
+ 2. `Sheet_Visitors`: Rekam statistik anonim kunjungan portal publik (device viewport, waktu akses, hit counter).
 
 ### 5.6 Kelompok Modul Khusus Inovasi Dakwah
-22. `Sheet_Advokasi`: Data pelaporan kasus advokasi hukum dai, pelapor, kronologi, urgensi (KILAT/BIASA), status penanganan LBH APII, arsip berkas perkara.
-23. `Sheet_Muallaf`: Data pembinaan muallaf terenkripsi, tanggal syahadat, pembimbing, nomor sertifikat syahadat, status penyaluran zakat muallaf.
-24. `Sheet_Assets`: Master inventaris logistik dakwah fisik, kode QR aset, kondisi, lokasi simpan, penanggung jawab Divisi Umum.
-25. `Sheet_Asset_Loans`: Catatan peminjaman logistik dakwah fisik, tanggal pinjam/kembali, divisi peminjam, paraf penanggung jawab.
-26. `Sheet_Consultations`: Tiket konsultasi aqidah privat (Anonymous Inquiry Desk), token rahasia, teks pertanyaan, jawaban Dewan Pakar, status selesai.
-27. `Sheet_Knowledge_Base`: Bank dalil dan komparasi teologi apologetika, topik pembahasan, dalil Al-Qur'an/Hadits/kitab eksternal, kurasi Divisi Litbang.
-28. `Sheet_Meetings`: Risalah rapat pleno BPH/Rakernas, daftar hadir berparaf digital, rangkuman keputusan, daftar tindak lanjut (*action items*).
+
+ 1. `Sheet_Advokasi`: Data pelaporan kasus advokasi hukum dai, pelapor, kronologi, urgensi (KILAT/BIASA), status penanganan LBH APII, arsip berkas perkara.
+ 2. `Sheet_Muallaf`: Data pembinaan muallaf terenkripsi, tanggal syahadat, pembimbing, nomor sertifikat syahadat, status penyaluran zakat muallaf.
+ 3. `Sheet_Assets`: Master inventaris logistik dakwah fisik, kode QR aset, kondisi, lokasi simpan, penanggung jawab Divisi Umum.
+ 4. `Sheet_Asset_Loans`: Catatan peminjaman logistik dakwah fisik, tanggal pinjam/kembali, divisi peminjam, paraf penanggung jawab.
+ 5. `Sheet_Consultations`: Tiket konsultasi aqidah privat (Anonymous Inquiry Desk), token rahasia, teks pertanyaan, jawaban Dewan Pakar, status selesai.
+ 6. `Sheet_Knowledge_Base`: Bank dalil dan komparasi teologi apologetika, topik pembahasan, dalil Al-Qur'an/Hadits/kitab eksternal, kurasi Divisi Litbang.
+ 7. `Sheet_Meetings`: Risalah rapat pleno BPH/Rakernas, daftar hadir berparaf digital, rangkuman keputusan, daftar tindak lanjut (*action items*).
 
 ---
 
 ## 6. Aturan Validasi Khusus, Algoritma & Keamanan Sistem
 
 ### 6.1 Format Penomoran Naskah Sekuensial Otomatis (Atomic Locking)
+
 Format standar penomoran surat keluar yayasan:
 $$\text{[NOMOR\_URUT] / [KODE\_SURAT] - [KODE\_TENANT] / [BULAN\_ROMAWI] / [TAHUN]}$$
+
 - Contoh Surat Mandat DPP: `005/SM-DPP-APII/XI/2026`
 - Contoh Surat Tugas DPW: `012/ST-DPW-JABO/XI/2026`
 - **Jaminan Keamanan:** Nomor dihitung dari counter `Sheet_Sequences` di dalam blok `LockService.getScriptLock()` dengan perintah `SpreadsheetApp.flush()` sebelum pelepasan kunci lock, menjamin penomoran tidak akan pernah dobel meskipun ada 10 pengurus mengajukan surat pada detik yang sama.
 
 ### 6.2 Format Penomoran Induk Anggota (NIA) Nasional
+
 Format baku kartu anggota nasional:
 $$\text{APII - [KODE\_WILAYAH] - [TAHUN\_MASUK] - [NOMOR\_URUT\_NASIONAL]}$$
+
 - Contoh: `APII-JKT-2026-00042`
 - Masa berlaku dihitung tepat 5 tahun kalender: $\text{Tanggal Terbit} + 5\text{ Tahun}$.
 
 ### 6.3 Standar Kepatuhan UU PDP No. 27 Tahun 2022
+
 1. Seluruh citra KTP wajib diolah di memori peramban klien (*Client-Side HTML5 Canvas*) sebelum byte data dikirim melalui jaringan.
 2. Teks watermark bertuliskan tanggal transaksi dan tujuan spesifik menutup minimal $60\%$ area kartu identitas tanpa menutupi NIK untuk kepentingan verifikasi admin.
 3. NIK disimpan dengan proteksi akses, dan tidak pernah ditampilkan secara utuh pada antarmuka publik atau QR code verifikasi (hanya menampilkan 4 digit awal dan 4 digit akhir, contoh: `3174**********01`).
 
 ### 6.4 Format Kwitansi Kas Dual-Slip Syar'i
+
 - Lembar kwitansi mencantumkan: Nomor Voucher, Tanggal Pembukuan, Telah Diterima Dari / Diserahkan Kepada, Jumlah Nominal (Angka dan Huruf Terbilang Otomatis), Perihal Keperluan (Akun Pos Kas), dan Tanda Tangan/Paraf Bendahara + Cap Digital Kas.
 - Kwitansi memiliki 2 bagian terpisah dengan garis putus-putus (*tear-off separator*):
   - Bagian Kiri ($30\%$): Bonggol arsip buku kas yayasan.
   - Bagian Kanan ($70\%$): Kwitansi sah untuk pihak pembayar/penerima.
 
 ### 6.5 Benteng 4 Kantong Fiqih Kas & Sharia Guard Engine
+
 - Seluruh mutasi kas keluar divalidasi oleh `ShariaGuard.gs`:
   - Kas masuk dari pos `ZAKAT` hanya boleh dialokasikan untuk pos pengeluaran ashnaf (Muallaf Care, Bantuan Dai Pedalaman, Fakir Miskin).
   - Upaya penarikan dana Zakat untuk operasional kesekretariatan atau pengadaan aset fisik secara mutlak dibatalkan oleh sistem (*validation error exception*).
 
 ### 6.6 Anti-Leak Dynamic Watermarking Dokumen Internal
-- Pratinjau draf surat dan dokumen berstatus rahasia di portal pengurus dilindungi oleh modul watermark canvas yang menimpakan pola teks diagonal transparan ($15\%$ opacity) memuat identitas pengurus aktif, ID sesi, dan stempel waktu UTC+7.
+
+- Pratinjau draf surat dan dokumen berstatus rahasia di ruang kerja pengurus dilindungi oleh modul watermark canvas yang menimpakan pola teks diagonal transparan ($15\%$ opacity) memuat identitas pengurus aktif, ID sesi, dan stempel waktu UTC+7.
 
 ### 6.7 Mesin Penanggalan Hijriah Otomatis (Auto-Hijri Engine)
+
 - Modul `HijriEngine.gs` mengonversi tanggal Gregorian ke penanggalan Hijriah dengan algoritma Ummul Qura yang disinkronkan dengan kriteria Imkanur Rukyah Kementerian Agama RI, menghasilkan penanggalan akurat tanpa intervensi manual.
 
 ---
 
 ## 7. Rencana Antarmuka Pengguna (UI/UX Design Specs)
 
-### 7.1 Portal Pengurus (Private SPA - 10 Workspace Terpadu)
+### 7.1 Ruang Kerja Pengurus (Private SPA - 10 Workspace Terpadu)
+
 1. **Workspace 1: Dashboard Eksekutif & Action Inbox:**
    - Ringkasan statistik operasional: Surat Terbit Bulan Ini, Saldo 4 Kantong Kas, Program Divisi Berjalan, Anggota Baru.
    - *Action Inbox (Kotak Aksi Cepat):* Notifikasi mendesak berbasis peran pengguna.
@@ -526,7 +556,8 @@ $$\text{APII - [KODE\_WILAYAH] - [TAHUN\_MASUK] - [NOMOR\_URUT\_NASIONAL]}$$
     - Manajemen akun pengurus (8-Role RBAC), reset sandi darurat, dan registrasi DPW baru.
     - File explorer Drive Vault 3-tingkat dan indikator kapasitas kuota Google Drive.
 
-### 7.2 Portal Publik Adaptif (Landing Page & Layanan Umat)
+### 7.2 Layanan Publik Adaptif (Continuous Scroll & Pelayanan Umat)
+
 - **Design System Islami Kontemporer Elegan (Anti-AI Slop):**
   - Palet warna resmi: Deep Emerald (`#064E3B`), Warm Gold (`#D97706`), dan Slate Grey (`#0F172A`).
   - Tipografi: Manrope / Poppins dengan hierarki visual kuat, whitespace lapang, dan bayangan lembut.
@@ -543,7 +574,7 @@ $$\text{APII - [KODE\_WILAYAH] - [TAHUN\_MASUK] - [NOMOR\_URUT\_NASIONAL]}$$
 ## 8. Kriteria Pengujian & Matriks Penerimaan UAT (Acceptance Checklist)
 
 - [ ] **Wildcard Routing & Hostname Sniffing:** Akses melalui subdomain wilayah (misal `jabodetabek.`) otomatis menampilkan profil, kontak sekretariat, dan agenda DPW Jabodetabek dengan fallback cerdas ke konten nasional.
-- [ ] **Tenant Switcher Pimpinan:** Akun pimpinan DPP dan Superadmin dapat beralih tenant wilayah dalam $0\text{ ms}$ di topbar portal pengurus; akun DPW terkunci ketat pada wilayahnya.
+- [ ] **Tenant Switcher Pimpinan:** Akun pimpinan DPP dan Superadmin dapat beralih tenant wilayah dalam $0\text{ ms}$ di topbar aplikasi pengurus; akun DPW terkunci ketat pada wilayahnya.
 - [ ] **Otentikasi & Keamanan Sesi:** Pengurus dapat login aman; sesi kedaluwarsa otomatis dalam 7 hari; hak akses 8 peran terisolasi ketat sesuai matriks RBAC.
 - [ ] **Penomoran Sekuensial Surat Keluar:** Penomoran berjalan sekuensial tanpa loncat atau dobel, stempel transparan multiply terpasang rapi, penanggalan Hijriah terisi akurat, QR Code verifikasi terbaca valid.
 - [ ] **Alur Kotak Surat & Disposisi:** Sekretaris berhasil meregistrasi surat masuk dan menerbitkan draf rekomendasi; Ketua berhasil mengesahkan instruksi disposisi; disposisi terdistribusi ke kotak masuk divisi pelaksana.
@@ -560,13 +591,15 @@ ZONA BAWAH: MASTER CONTEXT & LOGIKA SISTEM TERKINI (LIVING CONTEXT)
 ================================================================================
 
 ### A. Status Arsitektur & Lingkungan Aktif
-- **Versi Sistem Terkini:** v3.0.0 Enterprise (Multi-Tenant DPP + DPW se-Indonesia).
+
+- **Versi Sistem Terkini:** v3.6.0 Enterprise (Multi-Tenant DPP + DPW se-Indonesia, Sistem Desain Field Notes, Audit Keamanan & Alur End-to-End).
 - **Core Engine:** Modular Google Apps Script terpusat di `apps-script/` dengan builder lintas platform Node.js (`scripts/build-apps-script.mjs`).
 - **Penyebaran Skrip (Deploy):** Terintegrasi via `@google/clasp` dengan syntax gate dan version release reporter otomatis.
 - **Frontend SPA Runtime:** Vanilla JavaScript ES6+, Tailwind CSS CDN, SWR In-Memory Caching (`portal/auth.js` dan modul pengurus), proteksi `.htaccess` untuk server Apache/LiteSpeed mandiri.
 - **Mode Notifikasi Aktif:** Manual WhatsApp Dispatcher (E.164 + `wa.me` URI click-to-chat) + Direct Workspace Email Service.
 
 ### B. Skema 28 Kolom Database Berjalan & Pemetaan Indeks (Index-Based Mapping)
+
 Setiap mutasi dan pembacaan tabel pada `Database.gs` dikontrol melalui konstanta `COL` berbasis indeks array posisi integer:
 
 ```javascript
@@ -607,27 +640,46 @@ const COL_MEETINGS = { ID: 0, WILAYAH_ID: 1, JUDUL_RAPAT: 2, TANGGAL: 3, NOTULEN
 ```
 
 ### C. Logika Bisnis & Formula Hitung yang Berlaku
+
 - **Formula Terbilang Rupiah:** Rekursif terbilang baku Indonesia terpasang di `KwitansiEngine.gs` menangani nominal ribuan hingga miliaran Rupiah dengan imbuhan `Rupiah` resmi.
 - **Enkripsi Integritas Dokumen:** Setiap surat keluar yang disahkan dihitung hash-nya menggunakan:
   $$\text{Hash} = \text{SHA-256}(\text{NomorSurat} + \text{Tanggal} + \text{KontenUtama} + \text{Penandatangan})$$
 - **Pembersihan Sesi Otomatis Resisten Bug:** `purgeExpiredSessions_` menghapus baris sesi kedaluwarsa secara descending (*bottom-up*) untuk mencegah pergeseran baris data yang membatalkan sesi pengurus aktif lain.
 
 ### D. Log Pembaruan Resmi (Official Update Log)
+
 - **v1.0.0 s/d v2.0.0:** Fondasi awal sistem administrasi internal berbasis Google Apps Script monolitik dan spreadsheet tunggal.
 - **v2.5.0:** Pemisahan arsitektur monolitik menjadi 17 modul modular Apps Script, integrasi Mini-CMS Redaksi, pemantauan pengunjung `Visitor.gs`, penegasan dual-approval kas keluar, dan standardisasi UI Anti-AI.
 - **v2.5.1 & v2.5.2:** Audit performa RetroBOT, eliminasi N+1 kueri dashboard, akselerasi `createTextFinder`, perbaikan race condition verifikasi sesi, cache-busting `&_t=` dinamis, dan penegakan `SpreadsheetApp.flush()` mutlak di setiap penulisan data.
 - **v3.0.0 Enterprise (Harmonisasi Paripurna PRD, TOR Resmi, & Rangkaian Inovasi Terpadu):**
-  - **Arsitektur Subdomain & Wildcard Routing:** Penetapan domain produksi `apologetislamindonesia.or.id` (DPP) dan `{wilayah}.apologetislamindonesia.or.id` (DPW se-Indonesia) berbasis Wildcard DNS tunggal dan deteksi hostname instan (`detectCurrentTenant()`).
-  - **Tenant Switcher & Otonomi DPW:** Penambahan pemilih tenant instan $0\text{ ms}$ untuk pimpinan DPP di topbar portal pengurus, disertai partisi data terisolasi untuk masing-masing DPW.
+  - **Arsitektur Subdomain & Multi-Tenant Routing:** Penetapan pemisahan tenant DPP (`DPP_PUSAT`) dan DPW (`DPW_*`) se-Indonesia berbasis deteksi hostname dan parameter wilayah (`detectCurrentTenant()`).
+  - **Tenant Switcher & Otonomi DPW:** Penambahan pemilih tenant instan $0\text{ ms}$ untuk pimpinan DPP di topbar ruang kerja pengurus, disertai partisi data terisolasi untuk masing-masing DPW.
   - **Superadmin RBAC Omnipresence & Governance:** Wewenang global Superadmin melintasi tenant DPP & seluruh DPW, dilengkapi penegakan WORM Audit Trail bertanda `SUPERADMIN_OVERRIDE`.
   - **Spesifikasi 8 Peran RBAC Terpadu:** Kodifikasi mendalam atas alur kerja harian, batasan wewenang, dan personalisasi antarmuka UI/UX untuk Ketua, Sekretaris, Bendahara, Ketua Divisi, Anggota Divisi, Pembina, Pengawas, dan Superadmin.
   - **Smart WhatsApp Handover & Relay Dispatcher:** Penegasan alur pendaftaran anggota hanya untuk internal antar-pengurus (tanpa pesan WA ke publik), serta fitur *Community Broadcast* 1-klik untuk syiar Warta, Agenda Dakwah, dan Infaq ke WhatsApp Group.
   - **Rangkaian 17 Fitur Inovasi Dakwah:** Penambahan PWA & Offline Fallback, One-Click Decree Generator, LBH Siaga Advokasi, Infaq Tematik Crowdfunding, Presensi Scan QR KTA, Benteng 4 Kantong Fiqih Kas (Sharia Guard), Kanal Konsultasi Aqidah Rahasia, Maktabah Dalil, Muallaf Care & E-Sertifikat Syahadat, Aset QR Tracker, Anti-Leak Dynamic Watermarking, Auto-Hijri Engine, Auto-Closing Kas Bulanan, Radar Tabayyun Media, Jenjang Lisensi Da'i di KTA, Geo-Dakwah Hub, dan Risalah Musyawarah Digital.
   - **Ekspansi Basis Data ACID:** Skema database ditingkatkan dari 19 menjadi **28 Tabel Google Sheets ACID Wrapper** terindeks numerik.
-  - **Kepatuhan Regulasi Penuh:** Penegakan Akta & SK Kemenkumham No. AHU-0014970.AH.01.04.Tahun 2023, AD/ART APII 16 Bab, dan standar UU Perlindungan Data Pribadi No. 27/2022.
-- **v3.2.0 (Fullstack Server-Authoritative: Portal & Publik <-> Google Apps Script):**
-  - **Backend sebagai Sumber Kebenaran Tunggal:** Seluruh 10 workspace Portal Pengurus (`/portal/`) dan Portal Publik (`/public/`) terhubung penuh ke backend Google Apps Script (`apps-script/*.gs`) dan 28 tabel Google Sheets melalui kontrak API baku (`docs/API_CONTRACT.md`) dengan envelope `{ ok, data, error, code }` berformat `snake_case`.
-  - **Pemisahan Ketat Mode Server vs Mode Demo:** Mode Demo (`RUNTIME_MODE='demo'`) hanya aktif pada host `siapii.sigitadi.id` atau parameter `?demo=1` (disimpan di `sessionStorage` tab aktif) dengan banner **MODE DEMO**. Seluruh host lain berjalan di Mode Server tanpa silent fallback ke `localStorage`, serta tanpa penyimpanan snapshot database `siap_apii_shared_db_v3` di `localStorage` (kepatuhan UU PDP).
+  - **Kepatuhan Regulasi Penuh:** Penegakan tata kelola AD/ART APII 16 Bab dan standar UU Perlindungan Data Pribadi No. 27/2022.
+- **v3.2.0 (Fullstack Server-Authoritative: Aplikasi Pengurus & Layanan Publik <-> Google Apps Script):**
+  - **Backend sebagai Sumber Kebenaran Tunggal:** Seluruh 10 workspace Pengurus (`/portal/`) dan Layanan Publik (`/public/`) terhubung penuh ke backend Google Apps Script (`apps-script/*.gs`) dan 28 tabel Google Sheets melalui kontrak API baku (`docs/API_CONTRACT.md`) dengan envelope `{ ok, data, error, code }` berformat `snake_case`.
+  - **Pemisahan Ketat Mode Server vs Mode Demo:** Mode Demo (`RUNTIME_MODE='demo'`) hanya aktif secara eksplisit melalui parameter `?demo=1` (disimpan di `sessionStorage` tab aktif) atau host demo terkonfigurasi dengan banner **MODE DEMO**. Seluruh host produksi berjalan di Mode Server tanpa silent fallback ke `localStorage`, serta tanpa penyimpanan snapshot database `siap_apii_shared_db_v3` di `localStorage` (kepatuhan UU PDP).
   - **Keamanan Akun Produksi & Gate Ganti Sandi Wajib:** `setup()` membuat tepat 1 akun Superadmin dengan kata sandi acak kriptografis yang dicetak di log Apps Script (`Logger.log`) dan `must_change_password = true`; akun lain dibuat melalui IAM (`saveUser`/`resetUserPassword`) dengan sandi sementara satu kali pakai. Fixture akun `Demo123` dipisahkan ke `seedDevFixtures_()` khusus lingkungan dev/pengujian.
   - **Validasi Server-Side & Drive Vault Privat:** Penegakan Sharia Guard (`SHARIA_GUARD`), Cash Buffer maksimal Rp 2.000.000 tunai (`VALIDATION`), validasi unggahan base64 (allowlist WebP/JPEG/PNG/PDF, KTP < 200 KB, foto < 500 KB, PDF <= 5 MB) yang disimpan privat di Google Drive Vault serta diakses via `getDriveFile` berbasis RBAC dan isolasi tenant.
   - **Modularisasi Frontend & Verifikasi E2E Otomatis:** Pemecahan `portal/app.js` menjadi shell inti, `portal/repo.js`, `portal/adapters.js`, `portal/lib/a4.js`, `portal/modules/*.js`, `portal/workspaces/*.js`, dan `portal/demo/*`, serta penambahan harness VM GAS (`scripts/lib/gas-vm.mjs`) dan suite E2E fullstack (`scripts/test-fullstack-e2e.mjs`).
+- **v3.2.1 (Institutional Audit, RBAC Parity, Data Integrity & Mobile Refinement):**
+  - **Standar Desain Institusional (`DESIGN.md`):** Penerapan palet `#064E3B` (Deep Emerald), `#0F172A`/`#F8FAFC`/`#E2E8F0` (Slate), `#B45309` (Warm Gold), kontras WCAG AA, tap target minimal 44x44px, indikator `:focus-visible`, serta eliminasi em-dash UI.
+  - **Penyelarasan Identitas Organisasi:** Penyeragaman kontak sekretariat resmi (`sekretariat@apologetislamindonesia.org`), Ketua Umum DPP **Ustadz Dio Pratama**, alamat DPP tunggal di **Gedung Pusat Dakwah APII, Jl. Kramat Raya No. 45, Senen, Jakarta Pusat 10450**, serta pemisahan kontak Superadmin dari Ketua Umum.
+  - **RBAC & Workspace Audit Khusus Pengawas/Pembina:** Pemisahan `#nav-audit` & `#workspace-audit` khusus `pengawas` dan `pembina`, penguncian `#nav-sistem` eksklusif `superadmin`, perluasan mandat `ketua` ke 8 workspace, penolakan akses eksplisit + reset hash URL, serta deep-link fokus antar-workspace (`App.util.consumeFocusTarget`).
+  - **Paritas Demo-GAS & Indikator Sumber Data:** Penambahan indikator permanen sumber data di topbar (`Server GAS Aktif` vs `Mode Demo: data tersimpan lokal`), pencatatan audit navigasi (`recordAuditNavigation`), sinkronisasi kuota Drive (`State.computeDriveQuota`), saldo awal kas per tenant, dan penyempurnaan responsivitas mobile (`wrapResponsiveTable`, collapse sidebar desktop).
+- **v3.4.0 (Continuous Public Experience, Superadmin Public Controls & Brand Lockup):**
+  - **Layanan Publik Alur Vertikal Berkelanjutan:** Halaman publik dikonversi dari perpindahan tab ke alur gulir vertikal berkelanjutan (`#sec-beranda` hingga `#sec-kontak`) dengan `IntersectionObserver` scroll-spy, modal detail Warta & RSVP, dan penghapusan dropdown pemilih wilayah di UI publik (deteksi wilayah tetap berjalan otomatis).
+  - **Kontrol Layanan Publik oleh Superadmin (`public_config`):** Penambahan kunci `PUBLIC_SHOW_*`, `PUBLIC_KTA_STATUS` (`BUKA`, `PENDING`, `TUTUP`), `PUBLIC_KTA_MESSAGE`, dan `PUBLIC_SECTION_COPY` di `Sheet_Settings` serta penegakan backend `REGISTRATION_PENDING`, `REGISTRATION_CLOSED`, dan `FEATURE_DISABLED` (verifikasi dokumen nonaktif secara bawaan).
+  - **Cip Merek Berbingkai Terpisah & Higiene Naskah:** Penerapan pasangan cip berbingkai `[SIAP] [APII]` dan `[Sistem Informasi Administrasi Pengurus] [Apologet Islam Indonesia]`, penghapusan `&` pada nama sistem, serta pembersihan referensi SK dan tautan domain dari seluruh antarmuka dan dokumentasi.
+- **v3.5.0 (Transformasi Sistem Desain Field Notes: Layanan Publik & Portal Pengurus):**
+  - **Sistem Desain Terpadu (`DESIGN.md` & Konfigurasi Tailwind):** Pembaruan penuh token warna, tipografi (`Jost`, `Source Serif 4`, `IBM Plex Mono`, `Caveat`, serta `Amiri` untuk kaligrafi Arab), geometri sudut tajam `0px` (lencana stempel `3px`, status dot `999px`), dan bayangan offset keras (`2px 2px 0` & `4px 4px 0`) pada `tailwind.public.config.js`, `tailwind.portal.config.js`, `public/manifest.json`, dan `portal/manifest.json`.
+  - **Layanan Publik Mode Klien (`public/`):** Header & footer sampul Kraft (`#C49A6C`, garis tepi ganda `#A67C52`), kanvas kertas krim (`#FAF6EC`) bergaris buku tulis biru `28px`, kartu solid berbingkai tinta `#1B1712`, aksen oranye stempel `#9A3412`/`#7C2D12`, lencana miring `-2deg`, dan penghapusan seluruh efek glassmorphism (`backdrop-blur`).
+  - **Portal Pengurus Mode Pengembang (`portal/`):** Kanvas `.dev-theme` dot-grid coklat arsitek `20px`, pita atas `#portal-topbar` `4px solid #9A3412`, binder `#enterprise-drawer` dengan item aktif bertinta `#1B1712`/`#FAF6EC`, kartu prioritas Action Inbox (`[data-inbox-id]`) bergaris kiri `5px solid #9A3412`, modal berbayang `--shadow-float`, toast bertinta kiri `#E4572E`, dan isolasi mutlak permukaan cetak putih bersih (`#printable-a4-sheet`, `#kta-print-surface`, `.cr80-card`, `#syahadat-print-surface`, `#kwitansi-print-surface`, `#aset-qr-print-surface`).
+- **v3.6.0 (Audit Keamanan, Integritas Alur, QR/QRIS Standar ISO & Penyempurnaan Field Notes):**
+  - **Keamanan Backend & Infrastruktur Deploy:** Penghapusan bypass parameter URL pada `getPublicAgendaRsvps`, penegakan gate `mustChangePassword` pada `getNationalOverview`, penegakan `public_config` sisi server di `doGet`/`doPost`, penguncian `withScriptLock_` pada pembuatan salt sandi, folder Drive Vault, & `approveAnggotaKetua`, pembatasan hak tulis wilayah (`'ALL'` ditolak), pemisahan konfigurasi `Sheet_Settings` per wilayah (`TENANT:<wilayah_id>:<KEY>`), isolasi `dist/cpanel` pada `vercel.json` dan proteksi `env.example.js` + header CSP `.htaccess`, serta penghapusan kebocoran token portal pada `public/config.js` & `getActiveSessions` DemoBackend.
+  - **Integritas Logika & Sinkronisasi Portal-Publik:** Penegakan alur bertingkat Proker/LPJ (refund LPJ tanpa BKK berstatus `VERIFIKASI_BENDAHARA`, validasi negatif/over-RAB, kunci duplikat), kode surat Edaran `SE`, pemetaan `getCachedTransactions()` pada UI verifikasi Bendahara kas, pembatasan status Demo Mode public donation ke antrean verifikasi Bendahara, kewajiban KTP ber-watermark & pasfoto < 500 KB pada form registrasi publik, serta perbaikan cold-load `#/verifikasi?token=...` dan ScrollSpy `#sec-beranda-hero`.
+  - **QR Standar ISO/IEC 18004, EMVCo QRIS, A11y & Print:** Penambahan encoder QR murni (`public/lib/qr.js`, `portal/lib/qr.js`) beserta generator CRC-16 EMVCo untuk QRIS dinamis/pelabelan jujur, peralihan kanvas KTA CR80 300 DPI & template cetak A4 ke palet Field Notes `#1B1712`/`#FAF6EC`/`#9A3412`, perbaikan `@media print` (termasuk `Ctrl+P` native), penempatan `.fn-stapled`/`.fn-clipboard`, dan kelengkapan `aria-labelledby` serta tap target `44px`.

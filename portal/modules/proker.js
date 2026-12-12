@@ -210,8 +210,8 @@
         if (!auth.ok) return auth;
         const roleGuard = assertDemoMutationRoles(
           auth.user,
-          ['superadmin', 'ketua', 'sekretaris', 'bendahara', 'ketua_divisi'],
-          'Peran Anda tidak berwenang mengunggah berkas ke Drive Vault.'
+          ['superadmin'],
+          'Hanya Superadmin yang berwenang memanggil uploadDriveFile secara langsung.'
         );
         if (!roleGuard.ok) return roleGuard;
 
@@ -559,13 +559,30 @@
 
       const rabNominal = Number(program.rabNominal) || 0;
       const sisaAnggaran = Math.max(0, rabNominal - realisasiDana);
-      const lpjUrl = String(payload.lpj_drive_url || payload.lpj_file_id || payload.file_id || program.lpjDriveUrl || '');
+      let lpjUrl = String(payload.lpj_drive_url || payload.lpj_file_id || payload.file_id || program.lpjDriveUrl || '');
+      let lpjFileId = String(payload.lpj_file_id || payload.file_id || program.lpjFileId || '');
+      const inlineBase64 = String(payload.lpj_base64 || payload.file_base64 || payload.base64_data || '').replace(/^data:[^;]+;base64,/, '');
+      if (inlineBase64) {
+        const mimeType = String(payload.mime_type || payload.mimeType || 'application/pdf').toLowerCase();
+        if (!['image/webp', 'image/jpeg', 'image/png', 'application/pdf'].includes(mimeType)) {
+          return { ok: false, code: 'VALIDATION', error: 'Format berkas LPJ harus WebP, JPEG, PNG, atau PDF.' };
+        }
+        const approxBytes = Math.floor((inlineBase64.length * 3) / 4);
+        if (mimeType === 'application/pdf' && approxBytes > 5242880) {
+          return { ok: false, code: 'VALIDATION', error: 'Ukuran PDF LPJ melebihi batas 5 MB.' };
+        }
+        if (mimeType !== 'application/pdf' && approxBytes >= 512000) {
+          return { ok: false, code: 'VALIDATION', error: 'Ukuran gambar LPJ melebihi batas 500 KB.' };
+        }
+        lpjFileId = 'DRV-LPJ-' + Date.now().toString(36).toUpperCase();
+        lpjUrl = `vault://${lpjFileId}`;
+      }
 
       program.status = 'LPJ_SELESAI';
       program.statusLpj = 'LPJ_SELESAI';
       program.realisasiDana = realisasiDana;
       program.lpjDriveUrl = lpjUrl;
-      program.lpjFileId = String(payload.lpj_file_id || payload.file_id || program.lpjFileId || '');
+      program.lpjFileId = lpjFileId;
       program.updatedAt = formatNow();
 
       let refundTrx = null;

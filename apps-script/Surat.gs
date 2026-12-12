@@ -1,9 +1,9 @@
 /**
- * SIAP APII v3.2.0 Enterprise - Surat.gs
+ * SIAP APII v3.3.0 Enterprise - Surat.gs
  * Alur Kerja Persuratan Keluar, Penomoran Sekuensial Atomic, Verifikasi Hash & Drive Vault
  *
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
- * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
+ * Hak Cipta: Yayasan Apologet Islam Indonesia (APII)
  */
 
 function mapSuratRow_(row) {
@@ -29,10 +29,12 @@ function mapSuratRow_(row) {
 
 function handleGetSuratList_(session, payload) {
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
-  var targetWilayah = resolveAuthorizedWilayah_(session, reqWilayah);
+  var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
+  if (!wilGuard.ok) return wilGuard;
+  var targetWilayah = wilGuard.wilayah_id;
 
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
-  var rawList = dbFind('Sheet_Surat', filter, 200);
+  var rawList = dbFind('Sheet_Surat', filter);
   return apiOk_({ list: rawList.map(mapSuratRow_) });
 }
 
@@ -40,70 +42,78 @@ function handleSaveSurat_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'sekretaris']);
   if (!roleGuard.ok) return roleGuard;
 
-  var wilayahId = resolveAuthorizedWilayah_(session, payload && payload.wilayah_id);
-  var suratId = (payload && payload.id) || ('SRT-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Math.floor(Math.random() * 1000));
-  var kopMeta = getKopMetadata(wilayahId);
-  var now = new Date();
-  var tglStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy');
-  var hijriFormatted = formatOfficialDateKop(kopMeta.kotaKop, now);
+  var wilGuard = assertAuthorizedWriteWilayah_(session, payload && payload.wilayah_id);
+  if (!wilGuard.ok) return wilGuard;
+  var wilayahId = wilGuard.wilayah_id;
 
-  var status = (payload && payload.status) || 'DRAFT';
-  if (status === 'APPROVED' || status === 'PUBLISHED') {
-    status = 'AJUKAN';
-  }
+  return withScriptLock_(function() {
+    var suratId = (payload && payload.id) || ('SRT-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().substring(0, 6).toUpperCase());
+    var kopMeta = getKopMetadata(wilayahId);
+    var now = new Date();
+    var tglStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy');
+    var hijriFormatted = formatOfficialDateKop(kopMeta.kotaKop, now);
 
-  var existing = dbFindOne('Sheet_Surat', { id: suratId });
-  if (existing) {
-    var tenantGuard = assertRecordTenantAccess_(session, existing[COL_SURAT_KELUAR.WILAYAH_ID]);
-    if (!tenantGuard.ok) return tenantGuard;
-
-    if (existing[COL_SURAT_KELUAR.STATUS] === 'APPROVED') {
-      return apiErr_('VALIDATION', 'Surat yang telah disahkan (APPROVED) tidak dapat diubah kembali.');
+    var status = String((payload && payload.status) || 'DRAFT').trim().toUpperCase();
+    if (status === 'APPROVED' || status === 'PUBLISHED' || status === 'SAH') {
+      status = 'AJUKAN';
     }
 
-    var updateMap = {};
-    if (payload.tipe !== undefined) updateMap[COL_SURAT_KELUAR.TIPE] = payload.tipe;
-    if (payload.perihal !== undefined) updateMap[COL_SURAT_KELUAR.PERIHAL] = payload.perihal;
-    if (payload.tujuan !== undefined) updateMap[COL_SURAT_KELUAR.TUJUAN] = payload.tujuan;
-    if (payload.konten_json !== undefined) {
-      updateMap[COL_SURAT_KELUAR.KONTEN_JSON] = typeof payload.konten_json === 'string' ? payload.konten_json : JSON.stringify(payload.konten_json || {});
-    }
-    updateMap[COL_SURAT_KELUAR.STATUS] = status;
-    if (status === 'AJUKAN') {
-      updateMap[COL_SURAT_KELUAR.CATATAN_REVISI] = '';
-    }
-    dbUpdate('Sheet_Surat', COL_SURAT_KELUAR.ID, suratId, updateMap);
-  } else {
-    var kontenStr = (payload && payload.konten_json !== undefined)
-      ? (typeof payload.konten_json === 'string' ? payload.konten_json : JSON.stringify(payload.konten_json || {}))
-      : '{}';
+    var existing = dbFindOne('Sheet_Surat', { id: suratId });
+    if (existing) {
+      var tenantGuard = assertRecordTenantAccess_(session, existing[COL_SURAT_KELUAR.WILAYAH_ID]);
+      if (!tenantGuard.ok) return tenantGuard;
 
-    dbInsert('Sheet_Surat', [
-      suratId,
-      wilayahId,
-      (payload && payload.nomor_surat) || 'DRAFT / BELUM DITERBITKAN',
-      (payload && payload.tipe) || 'Surat Tugas',
-      (payload && payload.perihal) || 'Penugasan Dakwah',
-      (payload && payload.tujuan) || 'Yang Dituju',
-      tglStr,
-      hijriFormatted,
-      kontenStr,
-      status,
-      '',
-      '',
-      '',
-      session.username,
-      Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss'),
-      ''
-    ]);
-  }
+      if (String(existing[COL_SURAT_KELUAR.STATUS] || '').toUpperCase() === 'APPROVED') {
+        return apiErr_('VALIDATION', 'Surat yang telah disahkan (APPROVED) tidak dapat diubah kembali.');
+      }
 
-  var savedRow = dbFindOne('Sheet_Surat', { id: suratId });
-  logAudit(session.userId, wilayahId, 'SAVE_SURAT', 'SuratKeluar', suratId, { perihal: payload && payload.perihal, status: status });
-  return apiOk_({
-    surat: mapSuratRow_(savedRow),
-    message: 'Draf surat berhasil disimpan.'
-  });
+      var updateMap = {};
+      if (payload.tipe !== undefined) updateMap[COL_SURAT_KELUAR.TIPE] = payload.tipe;
+      if (payload.perihal !== undefined) updateMap[COL_SURAT_KELUAR.PERIHAL] = payload.perihal;
+      if (payload.tujuan !== undefined) updateMap[COL_SURAT_KELUAR.TUJUAN] = payload.tujuan;
+      if (payload.konten_json !== undefined) {
+        var parsedKonten = typeof payload.konten_json === 'string' ? JSON.parse(payload.konten_json || '{}') : (payload.konten_json || {});
+        updateMap[COL_SURAT_KELUAR.KONTEN_JSON] = JSON.stringify(parsedKonten);
+      }
+      updateMap[COL_SURAT_KELUAR.STATUS] = status;
+      if (status === 'AJUKAN') {
+        updateMap[COL_SURAT_KELUAR.CATATAN_REVISI] = '';
+      }
+      dbUpdate('Sheet_Surat', COL_SURAT_KELUAR.ID, suratId, updateMap);
+    } else {
+      var kontenStr = '{}';
+      if (payload && payload.konten_json !== undefined) {
+        var parsedNewKonten = typeof payload.konten_json === 'string' ? JSON.parse(payload.konten_json || '{}') : (payload.konten_json || {});
+        kontenStr = JSON.stringify(parsedNewKonten);
+      }
+
+      dbInsert('Sheet_Surat', [
+        suratId,
+        wilayahId,
+        (payload && payload.nomor_surat) || 'DRAFT / BELUM DITERBITKAN',
+        (payload && payload.tipe) || 'Surat Tugas',
+        (payload && payload.perihal) || 'Penugasan Dakwah',
+        (payload && payload.tujuan) || 'Yang Dituju',
+        tglStr,
+        hijriFormatted,
+        kontenStr,
+        status,
+        '',
+        '',
+        '',
+        session.username,
+        Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss'),
+        ''
+      ]);
+    }
+
+    var savedRow = dbFindOne('Sheet_Surat', { id: suratId });
+    logAudit(session.userId, wilayahId, 'SAVE_SURAT', 'SuratKeluar', suratId, { perihal: payload && payload.perihal, status: status });
+    return apiOk_({
+      surat: mapSuratRow_(savedRow),
+      message: 'Draf surat berhasil disimpan.'
+    });
+  }, 10000);
 }
 
 function handleApproveSurat_(session, payload) {
@@ -127,8 +137,12 @@ function handleApproveSurat_(session, payload) {
     var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
     if (!tenantGuard.ok) return tenantGuard;
 
-    if (suratRow[COL_SURAT_KELUAR.STATUS] === 'APPROVED') {
+    var curStatus = String(suratRow[COL_SURAT_KELUAR.STATUS] || '').toUpperCase();
+    if (curStatus === 'APPROVED') {
       return apiErr_('VALIDATION', 'Surat ini sudah disahkan sebelumnya.');
+    }
+    if (isApproved && curStatus !== 'AJUKAN' && curStatus !== 'PENDING_KETUA') {
+      return apiErr_('VALIDATION', 'Surat harus diajukan oleh Sekretaris terlebih dahulu sebelum disahkan (Status saat ini: ' + curStatus + ').');
     }
 
     var kopMeta = getKopMetadata(wilayahId);
@@ -147,19 +161,21 @@ function handleApproveSurat_(session, payload) {
       });
     }
 
-    var counterType = 'SURAT_' + (suratRow[COL_SURAT_KELUAR.TIPE] || 'UMUM');
+    var kodeTipe = 'ST';
+    var tipe = String(suratRow[COL_SURAT_KELUAR.TIPE] || '');
+    if (tipe.indexOf('Keputusan') !== -1 || /\bSK\b/i.test(tipe)) kodeTipe = 'SK';
+    else if (tipe.indexOf('Mandat') !== -1 || /\bSM\b/i.test(tipe)) kodeTipe = 'SM';
+    else if (tipe.indexOf('Undangan') !== -1 || /\bUND\b/i.test(tipe)) kodeTipe = 'UND';
+    else if (tipe.indexOf('Rekomendasi') !== -1 || /\bREK\b|\bSR\b/i.test(tipe)) kodeTipe = 'REK';
+    else if (tipe.indexOf('Maklumat') !== -1 || /\bMAK\b/i.test(tipe)) kodeTipe = 'MAK';
+    else if (tipe.indexOf('Edaran') !== -1 || /\bSE\b/i.test(tipe)) kodeTipe = 'SE';
+
+    var counterType = 'SURAT_' + kodeTipe;
     var seqNum = getNextSequence(wilayahId, counterType);
     var padSeq = ('000' + seqNum).slice(-3);
-    var romanMonth = toRomanMonth(now.getMonth() + 1);
-    var year = now.getFullYear();
-
-    var kodeTipe = 'ST';
-    var tipe = suratRow[COL_SURAT_KELUAR.TIPE] || '';
-    if (tipe.indexOf('Keputusan') !== -1 || tipe.indexOf('SK') !== -1) kodeTipe = 'SK';
-    else if (tipe.indexOf('Mandat') !== -1 || tipe.indexOf('SM') !== -1) kodeTipe = 'SM';
-    else if (tipe.indexOf('Undangan') !== -1 || tipe.indexOf('UND') !== -1) kodeTipe = 'UND';
-    else if (tipe.indexOf('Rekomendasi') !== -1 || tipe.indexOf('REK') !== -1) kodeTipe = 'REK';
-    else if (tipe.indexOf('Maklumat') !== -1 || tipe.indexOf('MAK') !== -1) kodeTipe = 'MAK';
+    var jktParts = getJakartaDateParts_(now);
+    var romanMonth = toRomanMonth(jktParts.month);
+    var year = jktParts.year;
 
     var nomorResmi = padSeq + '/' + kodeTipe + '-' + kopMeta.kodeSuratTenant + '/' + romanMonth + '/' + year;
     var rawToHash = nomorResmi + '|' + suratRow[COL_SURAT_KELUAR.PERIHAL] + '|' + suratRow[COL_SURAT_KELUAR.TANGGAL] + '|' + session.username;
@@ -190,7 +206,9 @@ function handleGenerateSKKepengurusan_(session, payload) {
   var roleGuard = assertAllowedRoles_(session, ['superadmin', 'sekretaris']);
   if (!roleGuard.ok) return roleGuard;
 
-  var wilayahId = resolveAuthorizedWilayah_(session, payload && payload.wilayah_id);
+  var wilGuard = assertAuthorizedWilayah_(session, payload && payload.wilayah_id);
+  if (!wilGuard.ok) return wilGuard;
+  var wilayahId = wilGuard.wilayah_id;
   var wilayahRow = dbFindOne('Sheet_Wilayah', { id: wilayahId });
   var namaWilayah = wilayahRow ? wilayahRow[COL_WILAYAH.NAMA] : 'Wilayah';
   var konsideran = getKonsideranSKStruktur(namaWilayah, payload && payload.periode_tahun);

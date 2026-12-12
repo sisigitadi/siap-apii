@@ -79,6 +79,53 @@ export function createGasVmRuntime(distCodeOrOptions) {
 
   const sheetsMap = new Map();
   const scriptProps = new Map();
+  if (opts.scriptProperties && typeof opts.scriptProperties === 'object') {
+    for (const [k, v] of Object.entries(opts.scriptProperties)) {
+      if (v !== undefined && v !== null) {
+        scriptProps.set(k, String(v));
+      }
+    }
+  }
+  if (seedFixtures && !scriptProps.has('ALLOW_DEV_SEED')) {
+    scriptProps.set('ALLOW_DEV_SEED', 'TRUE');
+  }
+  const cacheStore = new Map();
+  const createCacheBucket = (prefix) => ({
+    get: (key) => {
+      const entry = cacheStore.get(`${prefix}:${key}`);
+      if (!entry) return null;
+      if (Date.now() > entry.exp) {
+        cacheStore.delete(`${prefix}:${key}`);
+        return null;
+      }
+      return entry.val;
+    },
+    put: (key, value, expirationInSeconds = 600) => {
+      const ttlMs = Math.max(1, Number(expirationInSeconds) || 600) * 1000;
+      cacheStore.set(`${prefix}:${key}`, { val: String(value ?? ''), exp: Date.now() + ttlMs });
+    },
+    remove: (key) => { cacheStore.delete(`${prefix}:${key}`); },
+    getAll: (keys = []) => {
+      const out = {};
+      for (const k of keys) {
+        const v = createCacheBucket(prefix).get(k);
+        if (v !== null) out[k] = v;
+      }
+      return out;
+    },
+    putAll: (values = {}, expirationInSeconds = 600) => {
+      const bucket = createCacheBucket(prefix);
+      for (const [k, v] of Object.entries(values)) bucket.put(k, v, expirationInSeconds);
+    },
+    removeAll: (keys = []) => {
+      for (const k of keys) cacheStore.delete(`${prefix}:${k}`);
+    }
+  });
+  const CacheService = {
+    getScriptCache: () => createCacheBucket('script'),
+    getUserCache: () => createCacheBucket('user'),
+    getDocumentCache: () => createCacheBucket('doc')
+  };
   const logs = [];
   let lockDepth = 0;
 
@@ -290,7 +337,7 @@ export function createGasVmRuntime(distCodeOrOptions) {
     getStorageUsed: () => {
       let total = 0;
       for (const file of driveFiles.values()) {
-        total += file.size || 0;
+        if (!file.trashed) total += file.size || 0;
       }
       return total;
     },
@@ -340,7 +387,13 @@ export function createGasVmRuntime(distCodeOrOptions) {
         getValue: () => rangeApi.getValues()[0]?.[0] ?? '',
         getDisplayValue: () => rangeApi.getDisplayValues()[0]?.[0] ?? '',
         setValues: (matrix) => {
+          if (!Array.isArray(matrix) || matrix.length !== numRows) {
+            throw new Error(`Range.setValues row count mismatch: expected ${numRows}, got ${Array.isArray(matrix) ? matrix.length : 0}`);
+          }
           for (let r = 0; r < matrix.length; r++) {
+            if (!Array.isArray(matrix[r]) || matrix[r].length !== numCols) {
+              throw new Error(`Range.setValues col count mismatch at row ${r}: expected ${numCols}, got ${Array.isArray(matrix[r]) ? matrix[r].length : 0}`);
+            }
             const rIdx = row - 1 + r;
             while (rows.length <= rIdx) rows.push([]);
             const targetRow = rows[rIdx];
@@ -402,7 +455,7 @@ export function createGasVmRuntime(distCodeOrOptions) {
 
   const SpreadsheetApp = {
     getActiveSpreadsheet: () => mockSpreadsheet,
-    flush: () => {}
+    flush: () => { }
   };
 
   const LockService = {
@@ -433,8 +486,9 @@ export function createGasVmRuntime(distCodeOrOptions) {
     getUuid: () => crypto.randomUUID(),
     formatDate: (date, timeZone, format) => formatGasDate(date, timeZone, format),
     base64Decode: (base64Str) => {
-      const buf = Buffer.from(String(base64Str || ''), 'base64');
-      return Array.from(buf);
+      const cleaned = String(base64Str || '').replace(/\s+/g, '');
+      const buf = Buffer.from(cleaned, 'base64');
+      return Array.from(buf, (b) => (b > 127 ? b - 256 : b));
     },
     base64Encode: (data) => {
       if (Array.isArray(data)) {
@@ -495,7 +549,7 @@ export function createGasVmRuntime(distCodeOrOptions) {
 
   const Session = {
     getScriptTimeZone: () => 'Asia/Jakarta',
-    getActiveUser: () => ({ getEmail: () => 'local-dev@apologetislamindonesia.or.id' })
+    getActiveUser: () => ({ getEmail: () => 'local-dev@apologetislamindonesia.org' })
   };
 
   const sandbox = {
@@ -505,6 +559,7 @@ export function createGasVmRuntime(distCodeOrOptions) {
     ContentService,
     DriveApp,
     PropertiesService,
+    CacheService,
     Logger,
     Session,
     console,
@@ -523,14 +578,16 @@ export function createGasVmRuntime(distCodeOrOptions) {
     isNaN,
     isFinite,
     encodeURIComponent,
-    decodeURIComponent
+    decodeURIComponent,
+    Intl
   };
 
   const context = vm.createContext(sandbox);
   vm.runInContext(distCode, context, { filename: 'build/dist_Code.gs' });
 
+  let setupResult = null;
   if (runSetup && typeof context.setup === 'function') {
-    context.setup();
+    setupResult = context.setup();
   }
   if (seedFixtures && typeof context.seedDevFixtures_ === 'function') {
     context.seedDevFixtures_();
@@ -596,6 +653,7 @@ export function createGasVmRuntime(distCodeOrOptions) {
     driveFiles,
     driveFolders,
     logs,
+    setupResult,
     post,
     get,
     createFetchShim

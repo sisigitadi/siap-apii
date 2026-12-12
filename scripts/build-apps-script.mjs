@@ -3,7 +3,7 @@
  * Validasi Sintaks Otomatis & Bundler Multi-Modul Apps Script ke build/dist_Code.gs
  * 
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
- * Hak Cipta: Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
+ * Hak Cipta: Yayasan Apologet Islam Indonesia (APII)
  */
 
 import fs from 'node:fs';
@@ -47,7 +47,7 @@ let combinedCode = `/**
  * 
  * Tanggal Kompilasi: ${new Date().toISOString()}
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
- * Yayasan Apologet Islam Indonesia (APII) - SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023
+ * Yayasan Apologet Islam Indonesia (APII)
  */
 
 `;

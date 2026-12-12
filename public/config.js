@@ -1,37 +1,81 @@
 /**
- * SIAP APII Enterprise v3.0.0 - Public Portal Configuration
- * Yayasan Apologet Islam Indonesia (SK Kemenkumham: AHU-0014970.AH.01.04.Tahun 2023)
+ * SIAP APII v3.6.0 - Public Website Configuration
+ * Yayasan Apologet Islam Indonesia
  * Pengembang: Sigit Adi Irianto (https://wa.me/6281358575678 | sigitadi.id)
  */
 
+const ALLOWED_GAS_PREFIX = 'https://script.google.com/macros/s/';
+
+function isAllowedApiUrl(candidate) {
+  const raw = String(candidate || '').trim();
+  if (!raw) return false;
+  if (raw === '/api' || raw.startsWith('/api/')) return true;
+  if (raw.startsWith(ALLOWED_GAS_PREFIX)) return true;
+  try {
+    if (typeof window !== 'undefined' && window.location && window.location.origin) {
+      const parsed = new URL(raw, window.location.origin);
+      if (parsed.origin === window.location.origin && (parsed.pathname === '/api' || parsed.pathname.startsWith('/api/'))) {
+        return true;
+      }
+      if (/\/exec$/i.test(parsed.pathname) && parsed.origin === 'https://script.google.com') {
+        return true;
+      }
+    }
+  } catch (e) {}
+  return false;
+}
+
+function resolveConfiguredApiUrl(explicitUrl) {
+  if (explicitUrl && typeof explicitUrl === 'string' && explicitUrl.trim()) {
+    const cleanExplicit = explicitUrl.trim();
+    if (isAllowedApiUrl(cleanExplicit) || /^https?:\/\//i.test(cleanExplicit)) {
+      return cleanExplicit;
+    }
+  }
+  try {
+    if (typeof window !== 'undefined' && window.__APII_CONFIG__ && typeof window.__APII_CONFIG__.API_URL === 'string') {
+      const envUrl = window.__APII_CONFIG__.API_URL.trim();
+      if (envUrl && isAllowedApiUrl(envUrl)) {
+        return envUrl;
+      }
+    }
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const override = window.localStorage.getItem('siap_apii_api_url');
+      if (override && isAllowedApiUrl(override)) {
+        return override.trim();
+      }
+    }
+    if (typeof window !== 'undefined' && window.location) {
+      const host = String(window.location.hostname || '').toLowerCase();
+      const href = String(window.location.href || '').split('?')[0].split('#')[0];
+      if (/\/exec$/i.test(href)) return href;
+      if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return '/api';
+    }
+  } catch (e) {}
+  return '';
+}
+
 const CONFIG = {
-  VERSION: '3.2.0 Enterprise',
-  APP_TITLE: 'Yayasan Apologet Islam Indonesia',
+  VERSION: '3.6.0',
+  APP_TITLE: 'SIAP APII - Yayasan Apologet Islam Indonesia',
   LEGAL_NAME: 'Yayasan Apologet Islam Indonesia',
-  LEGAL_SK: 'AHU-0014970.AH.01.04.Tahun 2023',
+  SERVICE_HOURS: 'Senin-Sabtu 08.00-20.00 WIB',
+  LBH_PIC: {
+    name: 'Adv. M. Rizqi, S.H., M.H.',
+    role: 'Ketua Divisi Hukum & Advokasi LBH APII',
+    phone: '6281358575678',
+    sla: 'Jam Layanan Sekretariat LBH: Senin-Sabtu 08.00-20.00 WIB (respon awal maks. 1x24 jam kerja)'
+  },
   DEV_CREDIT: 'Sigit Adi Irianto (Freelance Software Engineer) | https://wa.me/6281358575678 | sigitadi.id',
   LOGO_URL: './logo_apii.png',
 
-  // Shared Storage Key dengan Portal Pengurus (/portal) pada Mode Demo
+  // Shared Storage Key pada Mode Demo
   SHARED_STORAGE_KEY: 'siap_apii_shared_db_v3',
   RUNTIME_SESSION_KEY: 'siap_apii_runtime_mode',
 
-  // Google Apps Script Web App Endpoint (otomatis deteksi /api di localhost atau /exec)
-  API_URL: (function detectApiUrl() {
-    try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        const override = window.localStorage.getItem('siap_apii_api_url');
-        if (override && override.trim()) return override.trim();
-      }
-      if (typeof window !== 'undefined' && window.location) {
-        const host = String(window.location.hostname || '').toLowerCase();
-        const href = String(window.location.href || '').split('?')[0].split('#')[0];
-        if (/\/exec$/i.test(href)) return href;
-        if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return '/api';
-      }
-    } catch (e) {}
-    return '';
-  })(),
+  // Endpoint API Server (diisi via env.js __APII_CONFIG__.API_URL, allowlist localStorage, atau /api lokal)
+  API_URL: resolveConfiguredApiUrl(),
+  API_CONFIG_DIAGNOSTIC: '',
 
   RUNTIME_MODE: 'server',
 
@@ -47,16 +91,16 @@ const CONFIG = {
       badge: 'MARKAZ DAKWAH NASIONAL',
       headline: 'Membentengi Akidah Umat, Menegakkan Argumentasi Ilmiah',
       subheadline: 'Dewan Pengurus Pusat (Nasional) Yayasan Apologet Islam Indonesia',
-      mission: 'Pusat komando advokasi hukum da\'i tingkat nasional, standardisasi kurikulum Kristologi teruji, rujukan manuskrip kuno teologi komparatif, dan pembinaan muallaf terpadu di 38 provinsi.',
+      mission: 'Pusat koordinasi dakwah, kajian kristologi ilmiah, advokasi hukum da\'i, dan pembinaan muallaf. Aktif di 2 wilayah (DPP Pusat dan DPW Jabodetabek) menuju 38 provinsi.',
       phone: '6281358575678',
-      email: 'sekretariat@apologetislamindonesia.or.id',
+      email: 'sekretariat@apologetislamindonesia.org',
       city: 'Jakarta Pusat',
       address: 'Gedung Pusat Dakwah APII, Jl. Kramat Raya No. 45, Senen, Jakarta Pusat 10450',
       lat: -6.1856,
       lng: 106.8456,
       zoom: 14,
       pimpinan: {
-        ketua: 'Ust. H. Ahmad Fauzi, Lc., M.A. (Ketua Umum)',
+        ketua: 'Ustadz Dio Pratama (Ketua Umum)',
         sekretaris: 'Ust. M. Ridwan, S.Pd.I. (Sekretaris Umum)',
         bendahara: 'H. Syamsuddin, S.E., Ak. (Bendahara Umum)',
         pembina: 'Prof. Dr. K.H. Ma\'ruf Syafi\'i (Ketua Dewan Pembina)',
@@ -71,14 +115,14 @@ const CONFIG = {
       bank: {
         name: 'Bank Syariah Indonesia (BSI)',
         accountNo: '777-888-999-1',
-        accountName: 'Yayasan Apologet Islam Indonesia (Kas Pusat)',
+        accountName: 'Yayasan Apologet Islam Indonesia',
         qrisText: 'QRIS BSI PUSAT DAKWAH APII'
       },
       warta: [
         {
           tag: 'MAKLUMAT PUSAT',
           title: 'Maklumat Dewan Pengurus Pusat APII tentang Standar Verifikasi Syariah & Legalitas Dakwah',
-          summary: 'Penegasan integritas kelembagaan Yayasan Apologet Islam Indonesia dengan landasan SK Kemenkumham RI AHU-0014970.AH.01.04.Tahun 2023.',
+          summary: 'Penegasan standar verifikasi dokumen, legalitas dakwah, dan transparansi kas Yayasan Apologet Islam Indonesia.',
           date: '09 November 2026',
           author: 'Sekretariat DPP APII'
         },
@@ -117,9 +161,9 @@ const CONFIG = {
       badge: 'KORWIL 1: KHUSUS IBUKOTA & MITRA',
       headline: 'Benteng Akidah Megapolitan, Advokasi Muallaf Urban & Safari Kajian',
       subheadline: 'Dewan Pengurus Wilayah APII DKI Jakarta, Bogor, Depok, Tangerang & Bekasi',
-      mission: 'Fokus penanganan intensif pemurtadan di kawasan urban metropolitan, shelter perlindungan muallaf 24 jam di Jakarta Timur, serta safari kajian di masjid-masjid perkantoran SCBD dan Kuningan.',
+      mission: 'Fokus penanganan intensif pemurtadan di kawasan urban metropolitan, shelter perlindungan muallaf di Jakarta Timur, serta safari kajian di masjid-masjid perkantoran SCBD dan Kuningan.',
       phone: '6281234567891',
-      email: 'jabodetabek@apologetislamindonesia.or.id',
+      email: 'jabodetabek@apologetislamindonesia.org',
       city: 'Jakarta Selatan',
       address: 'Graha Dakwah DPW Jabodetabek, Jl. TB Simatupang No. 18, Cilandak, Jakarta Selatan 12560',
       lat: -6.2905,
@@ -141,7 +185,7 @@ const CONFIG = {
       bank: {
         name: 'Bank Syariah Indonesia (BSI)',
         accountNo: '777-111-222-2',
-        accountName: 'DPW APII Jabodetabek (Kas Infaq)',
+        accountName: 'DPW APII Jabodetabek (Yayasan Apologet Islam Indonesia)',
         qrisText: 'QRIS BSI DPW JABODETABEK'
       },
       warta: [
@@ -230,13 +274,35 @@ const Config = (() => {
     return UPLOAD_ACTIONS.has(String(action || '')) ? 30000 : 10000;
   }
 
+  function resolveTenantHintFromLocation() {
+    const out = { dpwParam: '', subdomain: '' };
+    try {
+      if (typeof window === 'undefined' || !window.location) return out;
+      const host = String(window.location.hostname || '').trim().toLowerCase();
+      const search = String(window.location.search || '');
+      if (search) {
+        const params = new URLSearchParams(search);
+        out.dpwParam = String(params.get('dpw') || '').trim();
+      }
+      const isWildcardDomain = host.includes('.apologetislamindonesia.org') || (host.endsWith('.localhost') && host.split('.').length >= 2);
+      if (isWildcardDomain) {
+        const sub = host.split('.')[0];
+        if (sub && !['www', 'siap', 'portal', 'public'].includes(sub)) {
+          out.subdomain = sub;
+        }
+      }
+    } catch (e) {}
+    return out;
+  }
+
   CONFIG.RUNTIME_MODE = resolveRuntimeMode();
 
   return {
     resolveRuntimeMode,
     getRuntimeMode,
     isDemoMode,
-    getDefaultTimeoutMs
+    getDefaultTimeoutMs,
+    resolveTenantHintFromLocation
   };
 })();
 
@@ -253,30 +319,23 @@ const ApiClient = (() => {
     'checkConsultation',
     'getPublicCauses',
     'getPublicAgenda',
+    'getPublicAgendaRsvps',
     'getKasTransparency'
   ]);
 
   function detectApiUrl(explicitUrl) {
-    if (explicitUrl && typeof explicitUrl === 'string' && explicitUrl.trim()) {
-      return explicitUrl.trim();
-    }
-    try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        const override = window.localStorage.getItem('siap_apii_api_url');
-        if (override && override.trim()) return override.trim();
-      }
-      if (typeof window !== 'undefined' && window.location) {
-        const host = String(window.location.hostname || '').toLowerCase();
-        const href = String(window.location.href || '').split('?')[0].split('#')[0];
-        if (/\/exec$/i.test(href)) return href;
-        if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return '/api';
-      }
-    } catch (e) {}
-    return '';
+    return resolveConfiguredApiUrl(explicitUrl);
   }
 
   function getApiUrl() {
-    return detectApiUrl(CONFIG.API_URL);
+    const resolved = detectApiUrl(CONFIG.API_URL);
+    if (!resolved && !Config.isDemoMode() && typeof window !== 'undefined' && window.location) {
+      const host = String(window.location.hostname || '').toLowerCase();
+      if (host && host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]') {
+        CONFIG.API_CONFIG_DIAGNOSTIC = 'Endpoint server API belum dikonfigurasi pada public/env.js (window.__APII_CONFIG__.API_URL).';
+      }
+    }
+    return resolved;
   }
 
   function isOnlineMode() {
@@ -287,15 +346,7 @@ const ApiClient = (() => {
   }
 
   function getStoredToken() {
-    try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        const raw = window.localStorage.getItem('siap_apii_session_v3');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && parsed.token) return parsed.token;
-        }
-      }
-    } catch (e) {}
+    // Public website requests never forward portal pengurus session tokens
     return '';
   }
 
@@ -303,10 +354,11 @@ const ApiClient = (() => {
     const apiUrl = options.apiUrl !== undefined ? options.apiUrl : getApiUrl();
 
     if (!apiUrl) {
+      const diagMsg = CONFIG.API_CONFIG_DIAGNOSTIC || 'Endpoint server API belum dikonfigurasi pada public/env.js (__APII_CONFIG__.API_URL).';
       return {
         ok: false,
         code: 'NETWORK',
-        error: 'Endpoint server API belum dikonfigurasi.'
+        error: diagMsg
       };
     }
 
