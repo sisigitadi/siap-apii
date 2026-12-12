@@ -134,7 +134,7 @@ Development Website DPP APII/
 ├── DESIGN.md                           # Sistem Desain Field Notes v3.5.1 (Kertas, Kraft, Tinta)
 ├── prd.md                              # Blueprint Teknis Lengkap 28 Tabel & 10 Workspace
 ├── revisi.md                           # Catatan Revisi Resmi v3.0.0 - v3.6.0
-├── vercel.json                         # Konfigurasi Edge Rewrite & Output Terisolasi dist/cpanel
+├── vercel.json                         # Konfigurasi Static Deploy Vercel (outputDirectory ".") & Isolasi Edge
 ├── PANDUAN_EKSEKUTIF_DAN_FITUR_SIAP_APII.md   # Dokumen Presentasi Klien
 └── README.md                           # Dokumentasi Panduan Utama (Berkas ini)
 ```
@@ -168,7 +168,7 @@ Development Website DPP APII/
 
 ### 2. Deploy Frontend ke Vercel (Otomatis via GitHub)
 
-Berkas `vercel.json` dikonfigurasi untuk membangun bundel terisolasi (`buildCommand: "npm run package:cpanel"`, `outputDirectory: "dist/cpanel"`) sehingga direktori backend (`apps-script/`), skrip internal (`scripts/`), dan dokumentasi tidak pernah ikut terekspose ke CDN publik. Konfigurasi ini juga menyertakan header HSTS, Permissions-Policy, Content-Security-Policy, `Cache-Control: no-cache` pada `sw.js`/`env.js`, serta redirect `/verifikasi` -> `/#/verifikasi`.
+Berkas `vercel.json` dikonfigurasi untuk deploy statis zero-build (`buildCommand: null`, `outputDirectory: "."`) yang dikombinasikan dengan `.vercelignore` (untuk deploy via Vercel CLI) serta aturan `redirects` di lapisan Edge Vercel (untuk deploy via Git) agar direktori backend (`apps-script/`), skrip internal (`scripts/`), `docs/`, `build/`, `*.md`, `package.json`, dan `src.css` tidak dapat diakses publik dari CDN. Konfigurasi ini juga menyertakan header HSTS, Permissions-Policy, Content-Security-Policy, `Cache-Control: no-cache` pada `sw.js`/`env.js` (baik pada root maupun `/public`/`/portal`), serta redirect `/verifikasi` -> `/#/verifikasi`.
 
 ### 3. Deploy Frontend ke cPanel / Shared Hosting (Apache / LiteSpeed)
 

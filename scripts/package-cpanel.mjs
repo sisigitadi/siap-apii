@@ -9,8 +9,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT_DIR = path.resolve(import.meta.dirname, '..');
+const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_CPANEL = path.join(ROOT_DIR, 'dist', 'cpanel');
 
 const PUBLIC_FILES = [

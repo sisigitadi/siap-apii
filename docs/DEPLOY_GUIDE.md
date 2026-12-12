@@ -44,11 +44,12 @@ Perintah tersebut memvalidasi sintaks modul serta menghasilkan tiga artefak utam
 
 ## 3. Deploy Frontend ke Vercel (Otomatis via GitHub)
 
-Konfigurasi di [vercel.json](../vercel.json) sudah mengatur:
-- **`buildCommand`**: `npm run package:cpanel`
-- **`outputDirectory`**: `dist/cpanel`
-- **Isolasi Publik**: Direktori `apps-script/`, `scripts/`, `docs/`, `build/`, serta file markdown tidak ikut terpublikasi.
-- **Header Keamanan & Cache**: HSTS 1 tahun, `X-Frame-Options: SAMEORIGIN`, `Permissions-Policy`, Content-Security-Policy (`script-src-attr 'unsafe-inline'` untuk handler portal), dan `Cache-Control: no-cache, no-store, must-revalidate` untuk `sw.js` serta `env.js`.
+Konfigurasi di [vercel.json](../vercel.json) dan [.vercelignore](../.vercelignore) sudah mengatur:
+- **`framework`**: `null`
+- **`buildCommand`**: `null` (aset statis `public/` dan `portal/` sudah terkompilasi langsung di repositori)
+- **`outputDirectory`**: `.`
+- **Isolasi Publik (Edge & CLI)**: `.vercelignore` mengecualikan berkas non-runtime saat deploy via Vercel CLI, sedangkan aturan `redirects` di lapisan Edge `vercel.json` mengalihkan akses langsung ke `apps-script/`, `scripts/`, `docs/`, `build/`, `dist/`, `assets/`, `*.md`, `*.gs`, `package.json`, maupun `src.css` agar tidak terekspose di deploy Git.
+- **Header Keamanan & Cache**: HSTS 1 tahun, `X-Frame-Options: SAMEORIGIN`, `Permissions-Policy`, Content-Security-Policy (`script-src-attr 'unsafe-inline'` untuk handler portal), dan `Cache-Control: no-cache, no-store, must-revalidate` untuk `/sw.js`, `/env.js`, `/public/sw.js`, `/public/env.js`, `/portal/sw.js`, serta `/portal/env.js`.
 - **Routing Multi-Zona**:
   - Domain utama melayani `/public/index.html` (`?dpw=<slug>` tetap diteruskan tanpa dropdown wilayah).
   - Host `siapii.sigitadi.id` maupun jalur `/portal/` melayani `/portal/index.html`.
@@ -56,7 +57,7 @@ Konfigurasi di [vercel.json](../vercel.json) sudah mengatur:
 
 Langkah menghubungkan ke Vercel:
 1. Sebelum push atau saat setup environment, isi `window.__APII_CONFIG__ = { API_URL: 'https://script.google.com/macros/s/<DEPLOYMENT_ID>/exec' };` di `public/env.js` dan `portal/env.js` (atau inject via Build Command / Custom Step di proyek Vercel agar URL deployment GAS aktif di semua pengunjung).
-2. Di dashboard Vercel, hubungkan repositori GitHub `sisigitadi/siap-apii`, pilih branch produksi (`main`), biarkan Framework Preset `Other` (mengikuti `vercel.json`), lalu klik **Deploy**.
+2. Di dashboard Vercel (**Project Settings -> General -> Build & Development Settings**), hubungkan repositori GitHub `sisigitadi/siap-apii`, pilih branch produksi (`main`), pastikan **Framework Preset = `Other`**, dan kosongkan/matikan override manual pada **Build Command** serta **Output Directory** agar `vercel.json` (`outputDirectory: "."`) dipakai sepenuhnya, lalu klik **Deploy**.
 
 ---
 

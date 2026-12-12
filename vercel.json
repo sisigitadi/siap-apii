@@ -2,8 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
   "framework": null,
-  "buildCommand": "npm run package:cpanel",
-  "outputDirectory": "dist/cpanel",
+  "buildCommand": null,
+  "outputDirectory": ".",
   "headers": [
     {
       "source": "/(.*)",
@@ -35,7 +35,52 @@
       ]
     },
     {
-      "source": "/(.*)/(sw|env)\\.js",
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/env.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/public/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/public/env.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/portal/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/portal/env.js",
       "headers": [
         {
           "key": "Cache-Control",
@@ -63,6 +108,121 @@
     {
       "source": "/verifikasi/",
       "destination": "/#/verifikasi",
+      "permanent": false
+    },
+    {
+      "source": "/apps-script/:path*",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/scripts/:path*",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/docs/:path*",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/build/:path*",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/dist/:path*",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/assets/:path*",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/graphify-out/:path*",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/(.*).md",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/(.*).gs",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/(.*).lock",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/(.*).log",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/(.*).pdf",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/(.*).mp4",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/(.*).pptx",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/package.json",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/package-lock.json",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/jsconfig.json",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/vercel.json",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/tailwind.public.config.js",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/tailwind.portal.config.js",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/PANDUAN_EKSEKUTIF_DAN_FITUR_SIAP_APII.html",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/public/src.css",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/portal/src.css",
+      "destination": "/",
       "permanent": false
     }
   ],
