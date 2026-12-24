@@ -85,9 +85,56 @@
 }
 #mobile-nav-drawer .siap-brand { font-size: 1rem; }
 .public-site-footer .siap-brand { font-size: 1.125rem; color: white; }
+
+.public-org-brand {
+  display: block;
+  font-size: clamp(1.2rem, 2.05vw, 1.8rem);
+  letter-spacing: 0.04em;
+  line-height: 1.15;
+  white-space: nowrap;
+  color: var(--tenant-primary, #155c39);
+}
+
+.public-brand-subtitle {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #4a4238;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+}
+
+#mobile-nav-drawer .public-org-brand {
+  font-size: 0.9375rem;
+  letter-spacing: 0.02em;
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.public-site-footer .public-org-brand {
+  font-size: 1.125rem;
+  letter-spacing: 0.03em;
+  color: white;
+  white-space: normal;
+  line-height: 1.2;
+}
+
+@media (max-width: 1023px) {
+  .public-site-header .public-org-brand {
+    font-size: clamp(0.875rem, 3.2vw, 1.25rem);
+    letter-spacing: 0.02em;
+    white-space: normal;
+    line-height: 1.15;
+  }
+  .public-brand-subtitle {
+    font-size: clamp(0.7rem, 2.4vw, 0.8125rem);
+  }
+}
+
 @media (max-width: 359px) {
   .public-site-header .public-logo-frame { width: 3rem; }
   .public-site-header .siap-brand { font-size: 1rem; }
+  .public-site-header .public-org-brand { font-size: 0.8125rem; }
 }
 
 body.public-tenant-host-blocked .public-site-header,

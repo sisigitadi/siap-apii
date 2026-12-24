@@ -2272,6 +2272,17 @@ const PublicApp = (() => {
     const elPill = document.getElementById('public-tenant-pill');
     if (elPill) elPill.textContent = t.name;
 
+    const cleanTenantName = String(t.name || '').replace(/\s*\([^)]*\)\s*$/, '').trim() || t.name;
+    const orgSubtitle = t.level === 'DPP'
+      ? 'Dewan Pengurus Pusat (APII)'
+      : `${cleanTenantName} (APII)`;
+    const elHeaderSub = document.getElementById('public-header-subtitle');
+    if (elHeaderSub) elHeaderSub.textContent = orgSubtitle;
+    const elMobileSub = document.getElementById('mobile-header-subtitle');
+    if (elMobileSub) elMobileSub.textContent = orgSubtitle;
+    const elFooterSub = document.getElementById('footer-header-subtitle');
+    if (elFooterSub) elFooterSub.textContent = `${orgSubtitle} | SIAP APII V3.6.0`;
+
     const elHeaderSummary = document.getElementById('header-wilayah-summary');
     if (elHeaderSummary) {
       elHeaderSummary.innerHTML = `PUSAT RISET DAN ADVOKASI UMAT <span aria-hidden="true">|</span> ${tenants.length} WILAYAH AKTIF`;

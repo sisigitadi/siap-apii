@@ -1083,9 +1083,11 @@ function killProcessTree(proc) {
       const allVerifHidden = Boolean(verifSec && verifSec.classList.contains('hidden')) &&
         verifFeatures.every(el => el.classList.contains('hidden') || getComputedStyle(el).display === 'none');
 
-      const brands = [...document.querySelectorAll(".siap-brand")];
-      const compactBrand = brands.length > 0 && brands.every(el =>
-        el.textContent.trim() === "SIAP APII V3.6.0" && getComputedStyle(el).whiteSpace === "nowrap");
+      const brands = [...document.querySelectorAll(".public-org-brand")];
+      const headerSubtitle = document.getElementById("public-header-subtitle")?.textContent?.trim() || "";
+      const compactBrand = brands.length === 3 && brands.every(el =>
+        el.textContent.trim() === "APOLOGET ISLAM INDONESIA") &&
+        headerSubtitle === "Dewan Pengurus Pusat (APII)";
 
       return {
         hasDioPratama: bodyTxt.includes('Ketua Umum DPP'),
@@ -1112,7 +1114,7 @@ function killProcessTree(proc) {
     assert.strictEqual(pubHomeInfo.hasMobileTenantSelect, false, 'v3.4.0: #mobile-tenant-select must be ABSENT from Website Publik');
     assert.strictEqual(pubHomeInfo.continuousVisible, true, 'v3.4.0: Infinite Scroll continuous sections must all be visible without tab clicks');
     assert.strictEqual(pubHomeInfo.allVerifHidden, true, 'v3.4.0: #sec-verifikasi & [data-feature="verifikasi"] must be hidden by default');
-    assert.strictEqual(pubHomeInfo.compactBrand, true, 'Public branding must read SIAP APII V3.6.0 on one line');
+    assert.strictEqual(pubHomeInfo.compactBrand, true, 'Public branding must read APOLOGET ISLAM INDONESIA with subtitle Dewan Pengurus Pusat (APII)');
     assert.strictEqual(pubHomeInfo.hasAmpInSysName, false, 'v3.4.0: Zero "&" in "Sistem Informasi Administrasi Pengurus"');
     assert.ok(pubHomeInfo.has2Wilayah, 'W-02: Hero must state 2 Wilayah Aktif honestly');
     assert.strictEqual(pubHomeInfo.portalLinkCount, 0, 'Security: Public site must have 0 links to portal pengurus');
@@ -1155,9 +1157,11 @@ function killProcessTree(proc) {
       hasSelect: Boolean(document.getElementById('public-tenant-select') || document.getElementById('mobile-tenant-select')),
       pill: document.getElementById('public-tenant-pill')?.innerText?.trim() || '',
       activeLabel: document.getElementById('geo-active-label')?.innerText?.trim() || '',
+      headerSubtitle: document.getElementById('public-header-subtitle')?.textContent?.trim() || '',
       statSub: document.getElementById('geo-stat-anggota-sub')?.innerText?.trim() || ''
     }));
     assert.strictEqual(dpwStats.hasSelect, false, 'v3.4.0: Tenant dropdown must remain absent on ?dpw=jabo');
+    assert.strictEqual(dpwStats.headerSubtitle, 'DPW Jabodetabek (APII)', 'Public header subtitle must switch dynamically on ?dpw=jabo');
     assert.ok(dpwStats.activeLabel.includes('Jabodetabek') && dpwStats.statSub.includes('Jabodetabek'), `v3.4.0: ?dpw=jabo must resolve DPW Jabodetabek content silently: ${JSON.stringify(dpwStats)}`);
 
     // Return to DPP_PUSAT for route, form, infaq, agenda & verifikasi checks
