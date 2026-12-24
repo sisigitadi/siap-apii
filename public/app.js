@@ -1487,6 +1487,7 @@ const PublicApp = (() => {
       'apologetislamindonesia.org', 'www.apologetislamindonesia.org',
       'public.apologetislamindonesia.org', 'portal.apologetislamindonesia.org',
       'siap.apologetislamindonesia.org', 'siapii.sigitadi.id',
+      'apologetislamindonesia.web.id', 'www.apologetislamindonesia.web.id',
       ...configuredHostList.map(value => String(value || '').trim().toLowerCase())
     ]);
     if (!isLocalHost && !allowedRootHosts.has(host)) {

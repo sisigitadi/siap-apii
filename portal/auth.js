@@ -261,7 +261,7 @@ const Auth = (() => {
       const link = document.createElement('a');
       link.id = 'demo-public-link';
       link.textContent = 'Lihat web publik';
-      link.href = window.location.hostname === 'apologetislamindonesia.web.id'
+      link.href = (window.location.hostname === 'apologetislamindonesia.web.id' && /^\/siap-demo-live(?:\/|$)/.test(window.location.pathname || ''))
         ? '/siap-demo-live/public/?demo=1' : '../public/?demo=1';
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
