@@ -10,6 +10,23 @@ const routeBlock = routeSource.match(/const ROUTE_SECTION_MAP\s*=\s*\{([\s\S]*?)
 if (!routeBlock) throw new Error('ROUTE_SECTION_MAP tidak ditemukan.');
 const knownRoutes = new Set([...routeBlock[1].matchAll(/['"](#\/[^'"]*)['"]\s*:/g)].map(match => match[1]));
 const issues = [];
+const portalHtml = fs.readFileSync(path.join(root, 'portal/index.html'), 'utf8');
+for (const [page, source, locations] of [
+  ['public', html, ['public-site-header', 'id="mobile-nav-drawer"', 'public-site-footer']],
+  ['portal', portalHtml, ['id="portal-login-screen"', 'id="portal-topbar"', 'id="enterprise-drawer"']]
+]) {
+  const labels = [...source.matchAll(/<strong\b[^>]*class="[^"]*\bsiap-brand\b[^"]*"[^>]*>(.*?)<\/strong>/g)];
+  for (const [index, location] of locations.entries()) {
+    const label = labels[index];
+    const start = source.indexOf(location);
+    const end = index + 1 < locations.length ? source.indexOf(locations[index + 1], start) : source.length;
+    if (start < 0 || !label || label.index < start || label.index >= end ||
+        label[1].replace(/<[^>]+>/g, '').trim() !== 'SIAP APII V3.6.0') {
+      issues.push(`Identitas SIAP APII V3.6.0 tidak sesuai di ${page}/${location}.`);
+    }
+  }
+  if (/brand-sub-(siap|apii|pair)/.test(source)) issues.push(`Subjudul merek lama masih ada di ${page}.`);
+}
 let localRefs = 0;
 let manualExternalRefs = 0;
 

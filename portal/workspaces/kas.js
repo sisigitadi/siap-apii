@@ -687,7 +687,7 @@ window.AppWorkspaces.kas = (() => {
       let actionsHtml = '';
       if (status === 'APPROVED') {
         actionsHtml = `
-          <button type="button" onclick="App.openKwitansiModal('${escapeHtml(t.id)}')" class="min-h-[44px] whitespace-nowrap px-2.5 py-2 rounded bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface">
+          <button type="button" data-ws-action="open-kwitansi-modal" data-id="${escapeHtml(t.id)}" class="min-h-[44px] whitespace-nowrap px-2.5 py-2 rounded bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface">
             Cetak Kwitansi
           </button>
         `;
@@ -697,7 +697,7 @@ window.AppWorkspaces.kas = (() => {
         if (canApproveDual) {
           actionsHtml = `
             <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
-              <button type="button" ${isBusy ? 'disabled' : ''} data-kas-trx="${escapeHtml(t.id)}" onclick="App.approveKasKetua('${escapeHtml(t.id)}')" class="min-h-[44px] whitespace-nowrap px-2.5 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+              <button type="button" ${isBusy ? 'disabled' : ''} data-kas-trx="${escapeHtml(t.id)}" data-ws-action="approve-kas-ketua" data-id="${escapeHtml(t.id)}" class="min-h-[44px] whitespace-nowrap px-2.5 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
                 ${isBusy ? 'Memproses...' : 'Sahkan Kas (Ketua)'}
               </button>
               <button type="button" ${isBusy ? 'disabled' : ''} data-kas-reject="ketua" data-kas-id="${escapeHtml(t.id)}" class="min-h-[44px] whitespace-nowrap px-2.5 py-2 rounded border border-tertiary/35 bg-surface-container-lowest hover:bg-error-container text-on-error-container font-bold text-xs disabled:opacity-50 disabled:cursor-not-allowed">
@@ -713,7 +713,7 @@ window.AppWorkspaces.kas = (() => {
           const verifyLabel = isPublicDonationPending ? 'Cocokkan & Sahkan BKM' : 'Verifikasi Bendahara';
           actionsHtml = `
             <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
-              <button type="button" ${isBusy ? 'disabled' : ''} data-kas-trx="${escapeHtml(t.id)}" onclick="App.verifyKasBendahara('${escapeHtml(t.id)}')" class="min-h-[44px] whitespace-nowrap px-2.5 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+              <button type="button" ${isBusy ? 'disabled' : ''} data-kas-trx="${escapeHtml(t.id)}" data-ws-action="verify-kas-bendahara" data-id="${escapeHtml(t.id)}" class="min-h-[44px] whitespace-nowrap px-2.5 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
                 ${isBusy ? 'Memproses...' : verifyLabel}
               </button>
               <button type="button" ${isBusy ? 'disabled' : ''} data-kas-reject="bendahara" data-kas-id="${escapeHtml(t.id)}" class="min-h-[44px] whitespace-nowrap px-2.5 py-2 rounded border border-tertiary/35 bg-surface-container-lowest hover:bg-error-container text-on-error-container font-bold text-xs disabled:opacity-50 disabled:cursor-not-allowed">
@@ -1263,8 +1263,8 @@ window.AppWorkspaces.kas = (() => {
   function recalculateKasSimulator() {
     const user = Auth.getCurrentUser();
     const balances = getCachedBalances((user && user.tenantId) || 'DPP_PUSAT');
-    const burnOps = parseInt(document.getElementById('sim-burn-ops')?.value || '5000000', 10) || 1;
-    const inflowInfaq = parseInt(document.getElementById('sim-inflow-infaq')?.value || '8000000', 10) || 0;
+    const burnOps = Math.max(1, parseInt(document.getElementById('sim-burn-ops')?.value || '5000000', 10) || 1);
+    const inflowInfaq = Math.max(0, parseInt(document.getElementById('sim-inflow-infaq')?.value || '8000000', 10) || 0);
     const opsNow = Number(balances.AMIL_OPERASIONAL || 0);
     const zakatNow = Number(balances.ZAKAT || 0);
     const infaqNow = Number(balances.INFAQ_DAKWAH || 0);
@@ -1391,7 +1391,15 @@ window.AppWorkspaces.kas = (() => {
     const isMasuk = String(trx.tipe || '').toUpperCase() === 'MASUK';
     const verifikator = trx.verifiedBendaharaBy || bendahara.name;
     const pengesah = trx.approvedKetuaBy || ketua.name;
-    const wilayahLabel = (typeof CONFIG !== 'undefined' && CONFIG.TENANTS && CONFIG.TENANTS[trx.tenantId]?.name) || (trx.tenantId === 'DPW_JABO' ? 'DPW Jabodetabek' : 'Dewan Pimpinan Pusat (Nasional)');
+    const matchedTenant = (typeof CONFIG !== 'undefined' && Array.isArray(CONFIG.TENANTS))
+      ? CONFIG.TENANTS.find(t => t && t.code === trx.tenantId)
+      : null;
+    const matchedWilayah = (typeof State !== 'undefined' && typeof State.getWilayahById === 'function')
+      ? State.getWilayahById(trx.tenantId)
+      : null;
+    const wilayahLabel = (matchedTenant && matchedTenant.name)
+      || (matchedWilayah && matchedWilayah.nama)
+      || (trx.tenantId === 'DPW_JABO' ? 'DPW Jabodetabek' : 'Dewan Pimpinan Pusat (Nasional)');
 
     setTxt('kwitansi-main-wilayah', wilayahLabel);
 

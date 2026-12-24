@@ -931,7 +931,7 @@ const PublicApp = (() => {
     section_copy: {},
     section_order: ['beranda', 'warta', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak'],
     module_layout: typeof window.PublicModuleLayoutDefaults === 'function' ? window.PublicModuleLayoutDefaults() : [],
-    branding: { logo_url: './logo_apii.png', logo_dark_url: '', favicon_url: './logo_apii.png', primary_color: '#155C39', secondary_color: '#0F4A2E', accent_color: '#C7A34A', surface_color: '#FAFAF7', font_family: 'Jost' }
+    branding: { logo_url: './logo_apii.png', logo_dark_url: '', favicon_url: './logo_apii.png', hero_image_url: '', hero_image_alt: '', primary_color: '#155C39', secondary_color: '#0F4A2E', accent_color: '#C7A34A', surface_color: '#FAFAF7', font_family: 'Jost' }
   };
 
   const serverState = {
@@ -1651,6 +1651,15 @@ const PublicApp = (() => {
         try { const parsedDarkLogo = new URL(darkLogoCandidate); if (parsedDarkLogo.protocol === 'https:' && !parsedDarkLogo.username && !parsedDarkLogo.password) safeDarkLogo = parsedDarkLogo.href; } catch (e) {}
       }
     }
+    const heroImageCandidate = String(brandingSrc.hero_image_url || brandingSrc.heroImageUrl || '').trim();
+    let safeHeroImage = '';
+    if (heroImageCandidate && heroImageCandidate.length <= 1000 && !/[\u0000-\u001f\u007f]/.test(heroImageCandidate)) {
+      if (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@%/-]+$/.test(heroImageCandidate) && !/(^|\/)\.\.(?:\/|$)/.test(heroImageCandidate) && !heroImageCandidate.startsWith('//')) safeHeroImage = heroImageCandidate;
+      else {
+        try { const parsedHero = new URL(heroImageCandidate); if (parsedHero.protocol === 'https:' && !parsedHero.username && !parsedHero.password) safeHeroImage = parsedHero.href; } catch (e) {}
+      }
+    }
+    const safeHeroAlt = String(brandingSrc.hero_image_alt || brandingSrc.heroImageAlt || '').replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 200);
     let rawModuleLayout = pickConfigField(src, ['module_layout', 'PUBLIC_MODULE_LAYOUT', 'moduleLayout']);
     if (typeof rawModuleLayout === 'string') { try { rawModuleLayout = JSON.parse(rawModuleLayout); } catch (e) { rawModuleLayout = []; } }
     if (rawModuleLayout && !Array.isArray(rawModuleLayout) && Array.isArray(rawModuleLayout.modules)) rawModuleLayout = rawModuleLayout.modules;
@@ -1717,6 +1726,8 @@ const PublicApp = (() => {
         logo_url: safeLogo || './logo_apii.png',
         logo_dark_url: safeDarkLogo,
         favicon_url: safeFavicon || safeLogo || './logo_apii.png',
+        hero_image_url: safeHeroImage,
+        hero_image_alt: safeHeroAlt,
         primary_color: safeColor(brandingSrc.primary_color || brandingSrc.primaryColor, '#155C39'),
         secondary_color: safeColor(brandingSrc.secondary_color || brandingSrc.secondaryColor, '#0F4A2E'),
         accent_color: safeColor(brandingSrc.accent_color || brandingSrc.accentColor, '#C7A34A'),
@@ -1767,6 +1778,35 @@ const PublicApp = (() => {
     const favicon = document.querySelector('link[rel~="icon"]');
     const faviconCandidate = String(branding.favicon_url || branding.faviconUrl || logo).trim();
     if (favicon && (/^https:\/\//i.test(faviconCandidate) || /^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(faviconCandidate)) && !/(^|\/)\.\.(?:\/|$)/.test(faviconCandidate)) favicon.setAttribute('href', faviconCandidate);
+
+    const heroSlot = document.getElementById('public-hero-photo-slot');
+    if (heroSlot) {
+      const renderHeroPlaceholder = () => {
+        heroSlot.classList.remove('has-photo');
+        heroSlot.innerHTML = '<span class="material-symbols-outlined public-photo-slot-icon" aria-hidden="true">photo_camera</span><figcaption class="public-photo-slot-caption"><strong id="public-photo-slot-title">Foto kegiatan APII</strong><span>Dokumentasi nyata akan ditampilkan di sini</span></figcaption>';
+      };
+      const heroUrl = String(branding.hero_image_url || branding.heroImageUrl || '').trim();
+      const heroAlt = String(branding.hero_image_alt || branding.heroImageAlt || '').trim() || 'Dokumentasi kegiatan APII';
+      const safeHeroUrl = heroUrl && !/(^|\/)\.\.(?:\/|$)/.test(heroUrl) && !heroUrl.startsWith('//') && (/^https:\/\//i.test(heroUrl) || /^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@%/-]+$/.test(heroUrl)) ? heroUrl : '';
+      if (safeHeroUrl) {
+        const existingImg = heroSlot.querySelector('img');
+        if (!existingImg || existingImg.getAttribute('src') !== safeHeroUrl) {
+          heroSlot.classList.add('has-photo');
+          const img = document.createElement('img');
+          img.src = safeHeroUrl;
+          img.alt = heroAlt;
+          img.loading = 'eager';
+          img.decoding = 'async';
+          img.onerror = renderHeroPlaceholder;
+          heroSlot.innerHTML = '';
+          heroSlot.appendChild(img);
+        } else if (existingImg.getAttribute('alt') !== heroAlt) {
+          existingImg.setAttribute('alt', heroAlt);
+        }
+      } else if (heroSlot.classList.contains('has-photo')) {
+        renderHeroPlaceholder();
+      }
+    }
   }
 
   function renderPublicModules(config, sectionOrder) {
@@ -2449,7 +2489,7 @@ const PublicApp = (() => {
       title: item.judul || 'Agenda Kajian APII',
       speaker,
       location,
-      registrationOpen: item.registration_open !== false,
+      registrationOpen: !isPast && item.registration_open !== false,
       registrationSummary: item.registration_summary || null,
       eventState: String(item.event_state || 'SCHEDULED').toUpperCase(),
       eventChangeNote: item.event_change_note || ''
@@ -3793,7 +3833,7 @@ const PublicApp = (() => {
       ? `<span class="min-h-[44px] inline-flex items-center px-4 py-2 bg-[#FCEAEA] text-[#9A2121] font-bold text-xs border-[1.5px] border-[#B3261E]">Agenda Dibatalkan</span>`
       : ag.eventState === 'POSTPONED'
         ? `<span class="min-h-[44px] inline-flex items-center px-4 py-2 bg-[#FCF1DF] text-[#7A4B12] font-bold text-xs border-[1.5px] border-[#A67C52]">Agenda Ditunda</span>`
-      : !ag.registrationOpen
+      : (isPast || !ag.registrationOpen)
       ? `<button type="button" disabled aria-disabled="true" class="min-h-[44px] px-4 py-2 bg-[#F2ECDC] text-[#4A4238] font-bold text-xs cursor-not-allowed border-[1.5px] border-[#DCD5C2] shrink-0">Pendaftaran Ditutup</button>`
       : `<button type="button" data-action="open-agenda-rsvp" data-agenda-id="${escapeHtml(ag.id || '')}" class="min-h-[44px] px-4 py-2 bg-[#9A3412] text-[#FAF6EC] border-[1.5px] border-[#1B1712] font-bold text-xs hover:bg-[#7C2D12] shrink-0 transition-colors">Daftar Hadir</button>`;
 

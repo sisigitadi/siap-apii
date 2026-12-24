@@ -193,7 +193,8 @@ window.AppWorkspaces.muallaf = (() => {
 
     const btnScanPresensi = document.getElementById('btn-scan-presensi');
     if (btnScanPresensi) {
-      btnScanPresensi.classList.toggle('hidden', isRo);
+      const canScanPresensi = user && ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi'].includes(user.role);
+      btnScanPresensi.classList.toggle('hidden', !canScanPresensi || isRo);
     }
 
     const status = getRepoStatus();
@@ -227,7 +228,7 @@ window.AppWorkspaces.muallaf = (() => {
               <p class="tabular-nums text-xs text-[#78350F] font-semibold mt-1">Status Zakat: ${escapeHtml(m.statusZakat || 'PROSES_PENGAJUAN')} (Rp ${(Number(m.nominalSantunan) || 0).toLocaleString('id-ID')})</p>
             </div>
             <div class="flex items-center gap-2">
-              <button type="button" onclick="App.openSyahadatModal('${escapeHtml(m.id)}')" class="min-h-[44px] px-4 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm transition-colors whitespace-nowrap">
+              <button type="button" data-ws-action="open-syahadat-modal" data-id="${escapeHtml(m.id)}" class="min-h-[44px] px-4 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm transition-colors whitespace-nowrap">
                 Lihat Piagam A4 ber-QR
               </button>
             </div>
@@ -373,7 +374,7 @@ window.AppWorkspaces.muallaf = (() => {
                       ${isBusy ? 'Mencatat...' : 'Pinjam Logistik'}
                     </button>
                   `) : ''}
-                  <button type="button" onclick="App.openAssetQrModal('${safeId}')" class="min-h-[44px] px-3.5 py-2 rounded bg-surface-container hover:bg-surface-container-high font-semibold text-on-surface border border-surface-container-highest transition-colors whitespace-nowrap">
+                  <button type="button" data-ws-action="open-asset-qr-modal" data-id="${safeId}" class="min-h-[44px] px-3.5 py-2 rounded bg-surface-container hover:bg-surface-container-high font-semibold text-on-surface border border-surface-container-highest transition-colors whitespace-nowrap">
                     Cetak Stiker QR
                   </button>
                 </div>

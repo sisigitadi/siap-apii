@@ -69,6 +69,8 @@ function handleSaveDivisiProgram_(session, payload) {
   return withScriptLock_(function() {
     var programId = (payload && payload.id) || ('PRG-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().substring(0, 6).toUpperCase());
     var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+    var reqStatus = String((payload && payload.status) || 'AJUKAN').trim().toUpperCase();
+    var safeStatus = (reqStatus === 'DRAFT' || reqStatus === 'AJUKAN') ? reqStatus : 'AJUKAN';
     var existing = dbFindOne('Sheet_Divisi', { id: programId });
     if (existing) {
       var tenantGuard = assertExistingRecordTenantAccess_(session, existing[COL_DIVISI.WILAYAH_ID], 'Program kerja tidak ditemukan.');
@@ -78,6 +80,11 @@ function handleSaveDivisiProgram_(session, payload) {
         return apiErr_('DIVISION_FORBIDDEN', 'Anda tidak berwenang mengubah program kerja divisi lain.');
       }
 
+      var curProgStatus = String(existing[COL_DIVISI.STATUS] || '').toUpperCase();
+      if (session.role !== 'superadmin' && ['DISETUJUI', 'PELAKSANAAN', 'LPJ_SELESAI'].indexOf(curProgStatus) !== -1) {
+        return apiErr_('VALIDATION', 'Program kerja yang sudah disetujui atau berjalan tidak dapat diubah langsung.');
+      }
+
       var updateMap = {};
       updateMap[COL_DIVISI.DIVISI_KODE] = divisiKode;
       if (payload.nama_program !== undefined) updateMap[COL_DIVISI.NAMA_PROGRAM] = payload.nama_program;
@@ -85,7 +92,7 @@ function handleSaveDivisiProgram_(session, payload) {
       if (payload.target_sasaran !== undefined) updateMap[COL_DIVISI.TARGET_SASARAN] = payload.target_sasaran;
       if (payload.rab_nominal !== undefined) updateMap[COL_DIVISI.RAB_NOMINAL] = Number(payload.rab_nominal) || 0;
       if (payload.tgl_pelaksanaan !== undefined) updateMap[COL_DIVISI.TGL_PELAKSANAAN] = payload.tgl_pelaksanaan;
-      updateMap[COL_DIVISI.STATUS] = payload.status || 'AJUKAN';
+      updateMap[COL_DIVISI.STATUS] = safeStatus;
       if (payload.catatan_ketua !== undefined) updateMap[COL_DIVISI.CATATAN_KETUA] = payload.catatan_ketua || '';
       updateMap[COL_DIVISI.UPDATED_AT] = nowStr;
       updateMap[COL_DIVISI.KANTONG_SYARIAH] = kantongSyariah;
@@ -100,7 +107,7 @@ function handleSaveDivisiProgram_(session, payload) {
         (payload && payload.target_sasaran) || '',
         Number(payload && payload.rab_nominal) || 0,
         (payload && payload.tgl_pelaksanaan) || Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy'),
-        (payload && payload.status) || 'AJUKAN',
+        safeStatus,
         '',
         '',
         0,
@@ -204,7 +211,8 @@ function handleRequestProkerDisbursement_(session, payload) {
 
     var kantong = payload.kantong_syariah || row[COL_DIVISI.KANTONG_SYARIAH] || 'INFAQ_DAKWAH';
     var kategori = payload.kategori || ('Pencairan Proker: ' + row[COL_DIVISI.NAMA_PROGRAM]);
-    var keterangan = payload.keterangan || ('Realisasi program kerja ' + row[COL_DIVISI.NAMA_PROGRAM] + ' [' + programId + ']');
+    var rawKet = String((payload && payload.keterangan) || ('Realisasi program kerja ' + row[COL_DIVISI.NAMA_PROGRAM])).trim();
+    var keterangan = rawKet.indexOf('[' + programId + ']') === -1 ? (rawKet + ' [' + programId + ']') : rawKet;
 
     var shariaCheck = validateShariaDisbursement(kantong, kategori, keterangan);
     if (!shariaCheck.valid) {
@@ -225,7 +233,7 @@ function handleRequestProkerDisbursement_(session, payload) {
       nominal,
       Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
       keterangan,
-      payload.bukti_url || '',
+      sanitizeSafeUrl_(payload.bukti_url || ''),
       'VERIFIKASI_BENDAHARA',
       '',
       '',
@@ -284,7 +292,7 @@ function handleSubmitDivisiLPJ_(session, payload) {
     return apiErr_('VALIDATION', 'Nominal realisasi dana wajib berupa angka non-negatif yang valid.');
   }
 
-  var lpjDriveUrl = (payload && (payload.lpj_drive_url || payload.lpj_file_id || payload.file_id)) || '';
+  var lpjDriveUrl = sanitizeSafeUrl_((payload && (payload.lpj_drive_url || payload.lpj_file_id || payload.file_id)) || '');
   var lpjBase64 = payload && (payload.lpj_base64 || payload.file_base64 || payload.base64_data);
   if (lpjBase64) {
     var fileName = (payload && (payload.file_name || payload.fileName)) || ('LPJ-' + programId + '.pdf');
@@ -347,7 +355,8 @@ function handleSubmitDivisiLPJ_(session, payload) {
     var refundRes = null;
     if (sisaAnggaran > 0) {
       var kantongAsal = row[COL_DIVISI.KANTONG_SYARIAH] || 'INFAQ_DAKWAH';
-      var refundStatus = disbursedApproved >= sisaAnggaran ? 'APPROVED' : 'VERIFIKASI_BENDAHARA';
+      // Always route leftover budget return through Bendahara verification so cash balance never mutates without physical confirmation.
+      var refundStatus = 'VERIFIKASI_BENDAHARA';
       refundRes = recordInternalKasMasuk_(
         wilayahId,
         sisaAnggaran,

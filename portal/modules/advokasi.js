@@ -301,8 +301,14 @@ const AdvokasiModule = (() => {
         if (!session || !session.user) {
           return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak valid.' };
         }
-        const roleGuard = validateDemoRoles(session, ['superadmin', 'ketua', 'ketua_divisi'], ['hukum']);
-        if (!roleGuard.ok) return roleGuard;
+        const role = session.user.role;
+        const div = String(session.user.divisi || '').toLowerCase();
+        if (!['superadmin', 'ketua', 'pembina', 'ketua_divisi'].includes(role)) {
+          return { ok: false, code: 'FORBIDDEN_ROLE', error: `Akses Ditolak: Peran "${role}" tidak memiliki otoritas untuk membaca data advokasi.` };
+        }
+        if (role === 'ketua_divisi' && div !== 'hukum') {
+          return { ok: false, code: 'DIVISION_FORBIDDEN', error: 'Daftar perkara advokasi hanya tersedia bagi Ketua Divisi Hukum.' };
+        }
         const db = ctx.getDb() || { advokasi: [] };
         const target = getDemoAuthorizedWilayah(session, payload.wilayah_id);
         const list = (db.advokasi || [])

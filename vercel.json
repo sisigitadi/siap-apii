@@ -87,6 +87,33 @@
           "value": "no-cache, no-store, must-revalidate"
         }
       ]
+    },
+    {
+      "source": "/pengurus/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/pengurus/env.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/(index.html|public/index.html|portal/index.html|portal/|pengurus/)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
     }
   ],
   "redirects": [
@@ -147,6 +174,11 @@
     },
     {
       "source": "/graphify-out/:path*",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/outputs/:path*",
       "destination": "/",
       "permanent": false
     },
@@ -234,6 +266,16 @@
   "rewrites": [
     { "source": "/pengurus/module-catalog.js", "destination": "/public/module-catalog.js" },
     { "source": "/portal/module-catalog.js", "destination": "/public/module-catalog.js" },
+    {
+      "source": "/module-catalog.js",
+      "has": [
+        {
+          "type": "host",
+          "value": "^(www\\.)?siapii\\.sigitadi\\.id$"
+        }
+      ],
+      "destination": "/public/module-catalog.js"
+    },
     {
       "source": "/pengurus/",
       "destination": "/portal/index.html"

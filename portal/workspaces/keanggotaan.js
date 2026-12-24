@@ -189,8 +189,8 @@ window.AppWorkspaces.keanggotaan = (() => {
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 ${rec.status === 'APPROVED'
-                  ? `<button type="button" onclick="App.openKtaModal('${escapeHtml(rec.id)}')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-primary text-white font-bold text-xs hover:bg-primary-container">Lihat KTA Saya</button>`
-                  : `<button type="button" onclick="App.openKtpViewerModal('${escapeHtml(rec.id)}')" class="min-h-[44px] px-3 py-2 rounded-lg border border-surface-container-highest bg-surface-container-lowest hover:bg-surface-container text-on-surface font-semibold text-xs">Berkas KTP Saya</button>`
+                  ? `<button type="button" data-ws-action="open-kta-modal" data-id="${escapeHtml(rec.id)}" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-primary text-white font-bold text-xs hover:bg-primary-container">Lihat KTA Saya</button>`
+                  : `<button type="button" data-ws-action="open-ktp-viewer-modal" data-id="${escapeHtml(rec.id)}" class="min-h-[44px] px-3 py-2 rounded-lg border border-surface-container-highest bg-surface-container-lowest hover:bg-surface-container text-on-surface font-semibold text-xs">Berkas KTP Saya</button>`
                 }
               </div>
             </div>
@@ -382,11 +382,11 @@ window.AppWorkspaces.keanggotaan = (() => {
         actionsHtml = `
           <div class="flex flex-wrap items-center justify-end gap-2">
             ${allowKtpView ? `
-              <button type="button" onclick="App.openKtpViewerModal('${safeId}')" class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-slate-500">
+              <button type="button" data-ws-action="open-ktp-viewer-modal" data-id="${safeId}" class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-slate-500">
                 Berkas KTP
               </button>
             ` : ''}
-            <button type="button" onclick="App.openKtaModal('${safeId}')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2">
+            <button type="button" data-ws-action="open-kta-modal" data-id="${safeId}" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2">
               Lihat KTA CR80 2-Sisi
             </button>
           </div>
@@ -402,11 +402,11 @@ window.AppWorkspaces.keanggotaan = (() => {
                 <option value="3" ${curLevel === 3 ? 'selected' : ''}>Tingkat 3 (Pakar Senior)</option>
               </select>
               ${allowKtpView ? `
-                <button type="button" onclick="App.openKtpViewerModal('${safeId}')" class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-slate-500">
+                <button type="button" data-ws-action="open-ktp-viewer-modal" data-id="${safeId}" class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-slate-500">
                   Cek KTP
                 </button>
               ` : ''}
-              <button type="button" id="btn-approve-kta-${safeId}" data-kta-approve-btn="${safeId}" ${isApproveBusy ? 'disabled' : ''} onclick="App.approveKtaKetua('${safeId}')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-primary text-white font-bold text-xs hover:bg-primary-container disabled:opacity-60 disabled:cursor-not-allowed shadow-sm focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2">
+              <button type="button" id="btn-approve-kta-${safeId}" data-kta-approve-btn="${safeId}" ${isApproveBusy ? 'disabled' : ''} data-ws-action="approve-kta-ketua" data-id="${safeId}" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-primary text-white font-bold text-xs hover:bg-primary-container disabled:opacity-60 disabled:cursor-not-allowed shadow-sm focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2">
                 ${isApproveBusy ? 'Mengesahkan...' : 'Sahkan KTA (Ketua)'}
               </button>
             </div>
@@ -417,7 +417,7 @@ window.AppWorkspaces.keanggotaan = (() => {
           actionsHtml = `
             <div class="flex flex-wrap items-center justify-end gap-2">
               ${allowKtpView ? `
-                <button type="button" onclick="App.openKtpViewerModal('${safeId}')" class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest font-semibold text-xs">
+                <button type="button" data-ws-action="open-ktp-viewer-modal" data-id="${safeId}" class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest font-semibold text-xs">
                   Berkas KTP
                 </button>
               ` : ''}
@@ -429,7 +429,7 @@ window.AppWorkspaces.keanggotaan = (() => {
         actionsHtml = allowKtpView
           ? `
             <div class="flex flex-wrap items-center justify-end gap-2">
-              <button type="button" onclick="App.openKtpViewerModal('${safeId}')" class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-slate-500">
+              <button type="button" data-ws-action="open-ktp-viewer-modal" data-id="${safeId}" class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-slate-500">
                 Berkas KTP
               </button>
             </div>
@@ -438,7 +438,7 @@ window.AppWorkspaces.keanggotaan = (() => {
       } else if (canVerify && tenantMutable) {
         actionsHtml = `
           <div class="flex flex-wrap items-center justify-end gap-2">
-            <button type="button" ${isVerifyBusy ? 'disabled' : ''} onclick="App.openKtpViewerModal('${safeId}')" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-primary text-white font-bold text-xs hover:bg-primary-container disabled:opacity-60 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2">
+            <button type="button" ${isVerifyBusy ? 'disabled' : ''} data-ws-action="open-ktp-viewer-modal" data-id="${safeId}" class="min-h-[44px] px-3.5 py-2 rounded-lg bg-primary text-white font-bold text-xs hover:bg-primary-container disabled:opacity-60 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2">
               ${isVerifyBusy ? 'Memproses...' : 'Tinjau KTP & Verifikasi'}
             </button>
           </div>
@@ -449,7 +449,7 @@ window.AppWorkspaces.keanggotaan = (() => {
         actionsHtml = `
           <div class="flex flex-wrap items-center justify-end gap-2">
             ${allowKtpView ? `
-              <button type="button" onclick="App.openKtpViewerModal('${safeId}')" class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest font-semibold text-xs">
+              <button type="button" data-ws-action="open-ktp-viewer-modal" data-id="${safeId}" class="min-h-[44px] px-3 py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest font-semibold text-xs">
                 Berkas KTP
               </button>
             ` : ''}
@@ -968,7 +968,7 @@ window.AppWorkspaces.keanggotaan = (() => {
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '700 28px "Jost", "Plus Jakarta Sans", sans-serif';
     ctx.fillText('YAYASAN APOLOGET ISLAM INDONESIA', 46, 68);
-    ctx.fillStyle = '#155C39';
+    ctx.fillStyle = '#F3E5B6';
     ctx.font = '600 17px "IBM Plex Mono", monospace';
     ctx.fillText('KARTU TANDA ANGGOTA RESMI (CR80 300 DPI)', 46, 102);
 
@@ -999,7 +999,7 @@ window.AppWorkspaces.keanggotaan = (() => {
     ctx.strokeStyle = '#1F2937';
     ctx.lineWidth = 2;
     ctx.strokeRect(266, 356, 440, 42);
-    ctx.fillStyle = '#1F2937';
+    ctx.fillStyle = '#FFFFFF';
     ctx.font = '700 17px "IBM Plex Mono", monospace';
     ctx.fillText(licMeta.name.toUpperCase(), 280, 383);
 

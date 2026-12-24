@@ -155,7 +155,8 @@ function handleApiBridge(req, res, parsedUrl) {
 
 const BLOCKED_TOP_PATHS = new Set([
   '.git', '.github', '.vscode', '.idea', '.env',
-  'apps-script', 'scripts', 'docs', 'build', 'dist', 'node_modules'
+  'apps-script', 'scripts', 'docs', 'build', 'dist', 'node_modules',
+  'outputs', 'graphify-out'
 ]);
 
 function isBlockedPathname(pathname) {

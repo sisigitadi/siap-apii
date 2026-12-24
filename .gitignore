@@ -49,4 +49,5 @@ portal/*/
 *.log
 scratch/
 artifacts/
+outputs/
 

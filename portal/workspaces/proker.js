@@ -453,7 +453,7 @@ window.AppWorkspaces.proker = (() => {
     if (status === 'DISETUJUI' || status === 'PAGU_DISETUJUI') {
       if (Auth.hasPermission('dana:request') && isMyProker && isMyTenant) {
         actionsHtml = `
-          <button type="button" ${isBusy ? 'disabled' : ''} onclick="App.ajukanPencairanProker('${escapeHtml(p.id)}')" class="min-h-[44px] px-3.5 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed">
+          <button type="button" ${isBusy ? 'disabled' : ''} data-ws-action="ajukan-pencairan-proker" data-id="${escapeHtml(p.id)}" class="min-h-[44px] px-3.5 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed">
             Ajukan Pencairan
           </button>
         `;
@@ -469,11 +469,11 @@ window.AppWorkspaces.proker = (() => {
         actionsHtml = `
           <div class="inline-flex flex-nowrap items-center justify-end gap-2">
             ${Auth.hasPermission('dana:request') ? `
-              <button type="button" ${isBusy ? 'disabled' : ''} onclick="App.ajukanPencairanProker('${escapeHtml(p.id)}')" class="min-h-[44px] px-3.5 py-2 rounded border border-primary bg-surface-container-lowest hover:bg-emerald-50 text-primary font-bold text-xs whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed">
+              <button type="button" ${isBusy ? 'disabled' : ''} data-ws-action="ajukan-pencairan-proker" data-id="${escapeHtml(p.id)}" class="min-h-[44px] px-3.5 py-2 rounded border border-primary bg-surface-container-lowest hover:bg-emerald-50 text-primary font-bold text-xs whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed">
                 Ajukan Pencairan
               </button>
             ` : ''}
-            <button type="button" ${isBusy ? 'disabled' : ''} onclick="App.unggahLpjProker('${escapeHtml(p.id)}')" class="min-h-[44px] px-3.5 py-2 rounded bg-primary-container text-white font-bold text-xs hover:bg-primary shadow-sm whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed">
+            <button type="button" ${isBusy ? 'disabled' : ''} data-ws-action="unggah-lpj-proker" data-id="${escapeHtml(p.id)}" class="min-h-[44px] px-3.5 py-2 rounded bg-primary-container text-white font-bold text-xs hover:bg-primary shadow-sm whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed">
               Unggah LPJ
             </button>
           </div>
@@ -486,7 +486,7 @@ window.AppWorkspaces.proker = (() => {
     } else if (status === 'AJUKAN') {
       if (Auth.hasPermission('proker:approve')) {
         actionsHtml = `
-          <button type="button" ${isBusy ? 'disabled' : ''} onclick="App.setujuiPaguProker('${escapeHtml(p.id)}')" class="min-h-[44px] px-3.5 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed">
+          <button type="button" ${isBusy ? 'disabled' : ''} data-ws-action="setujui-pagu-proker" data-id="${escapeHtml(p.id)}" class="min-h-[44px] px-3.5 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed">
             ${isBusy ? 'Memproses...' : 'Setujui Pagu'}
           </button>
         `;
@@ -1196,7 +1196,7 @@ window.AppWorkspaces.proker = (() => {
     const templates = PROKER_TEMPLATES_BY_DIVISI[divCode] || PROKER_TEMPLATES_BY_DIVISI.dakwah || [];
     container.innerHTML = templates.map((t, idx) => {
       return `
-        <button type="button" onclick="App.applyProkerTemplate('${escapeHtml(divCode)}', ${idx})" class="min-h-[44px] px-3 py-2 rounded-lg bg-primary-fixed hover:bg-surface-container text-on-surface text-[11px] font-semibold text-left transition-all border border-primary/30 flex items-center gap-1.5">
+        <button type="button" data-ws-action="apply-proker-template" data-arg="${escapeHtml(divCode)}" data-arg2="${idx}" class="min-h-[44px] px-3 py-2 rounded-lg bg-primary-fixed hover:bg-surface-container text-on-surface text-[11px] font-semibold text-left transition-all border border-primary/30 flex items-center gap-1.5">
           <span class="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">bookmark_add</span>
           <span>${escapeHtml(t.nama.length > 45 ? t.nama.substring(0, 42) + '...' : t.nama)}</span>
         </button>

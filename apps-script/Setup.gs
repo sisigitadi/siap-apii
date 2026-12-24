@@ -1197,6 +1197,9 @@ function getPublicPortalConfig_(wilayahId) {
     safeBrandLogo_(branding.logo_url || branding.logoUrl) || './logo_apii.png';
   var logoDarkUrl = safeBrandLogo_(branding.logo_dark_url || branding.logoDarkUrl) ||
     (targetWilayah !== 'DPP_PUSAT' ? safeBrandLogo_(globalBranding.logo_dark_url || globalBranding.logoDarkUrl) : '') || '';
+  var heroImageUrl = safeBrandLogo_(branding.hero_image_url || branding.heroImageUrl) ||
+    (targetWilayah !== 'DPP_PUSAT' ? safeBrandLogo_(globalBranding.hero_image_url || globalBranding.heroImageUrl) : '') || '';
+  var heroImageAlt = String(branding.hero_image_alt || branding.heroImageAlt || (targetWilayah !== 'DPP_PUSAT' ? (globalBranding.hero_image_alt || globalBranding.heroImageAlt || '') : '')).replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().substring(0, 200);
   var secondaryColor = safeBrandColor_(branding.secondary_color || branding.secondaryColor, targetWilayah !== 'DPP_PUSAT' ? safeBrandColor_(globalBranding.secondary_color || globalBranding.secondaryColor, '#0F4A2E') : '#0F4A2E');
   var fontFamily = ['Jost', 'Source Serif 4'].indexOf(String(branding.font_family || branding.fontFamily || '')) !== -1
     ? String(branding.font_family || branding.fontFamily) : (targetWilayah !== 'DPP_PUSAT' && ['Jost', 'Source Serif 4'].indexOf(String(globalBranding.font_family || globalBranding.fontFamily || '')) !== -1 ? String(globalBranding.font_family || globalBranding.fontFamily) : 'Jost');
@@ -1239,6 +1242,8 @@ function getPublicPortalConfig_(wilayahId) {
       logo_url: safeBrandLogo_(branding.logo_url || branding.logoUrl) || (targetWilayah !== 'DPP_PUSAT' ? safeBrandLogo_(globalBranding.logo_url || globalBranding.logoUrl) : '') || './logo_apii.png',
       logo_dark_url: logoDarkUrl,
       favicon_url: faviconUrl,
+      hero_image_url: heroImageUrl,
+      hero_image_alt: heroImageAlt,
       primary_color: safeBrandColor_(branding.primary_color || branding.primaryColor, targetWilayah !== 'DPP_PUSAT' ? safeBrandColor_(globalBranding.primary_color || globalBranding.primaryColor, '#155C39') : '#155C39'),
       secondary_color: secondaryColor,
       accent_color: safeBrandColor_(branding.accent_color || branding.accentColor, targetWilayah !== 'DPP_PUSAT' ? safeBrandColor_(globalBranding.accent_color || globalBranding.accentColor, '#C7A34A') : '#C7A34A'),
@@ -1615,7 +1620,7 @@ function addAgendaRegistrationSummary_(dto) {
   dto.participant_notice_pending = config.settings.notice_cycle > 0 && !config.settings.notice_completed_at;
   dto.participant_notice_cycle = config.settings.notice_cycle;
   dto.registration_summary = { confirmed_seats: confirmedSeats, pending_confirmation_seats: rows.filter(function(row) { return String(row[COL_AGENDA_RSVPS.STATUS] || '').toUpperCase() === 'PROMOTED_PENDING'; }).reduce(function(sum, row) { return sum + Math.max(1, Number(row[COL_AGENDA_RSVPS.JUMLAH_PESERTA]) || 1); }, 0), waitlisted_seats: waitlistedSeats, remaining_seats: config.settings.capacity > 0 ? Math.max(0, config.settings.capacity - confirmedSeats) : null };
-  dto.registration_open = !isClosedByTime && !config.settings.registration_integrity_error && config.settings.event_state === 'SCHEDULED' && String(dto.status || 'PUBLISHED').toUpperCase() === 'PUBLISHED';
+  dto.registration_open = !dto.is_past && !isClosedByTime && !config.settings.registration_integrity_error && config.settings.event_state === 'SCHEDULED' && String(dto.status || 'PUBLISHED').toUpperCase() === 'PUBLISHED';
   return dto;
 }
 
@@ -3616,12 +3621,16 @@ function normalizePublicBrandingSetting_(value) {
   var logoUrl = String(brandingValue.logo_url || brandingValue.logoUrl || '').trim();
   var logoDarkUrl = String(brandingValue.logo_dark_url || brandingValue.logoDarkUrl || '').trim();
   var faviconUrl = String(brandingValue.favicon_url || brandingValue.faviconUrl || '').trim();
+  var heroImageUrl = String(brandingValue.hero_image_url || brandingValue.heroImageUrl || '').trim();
+  var heroImageAlt = String(brandingValue.hero_image_alt || brandingValue.heroImageAlt || '').replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().substring(0, 200);
   var safeLogo = !logoUrl || /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]{1,5})?(?:[/?#][^\s]*)?$/i.test(logoUrl) || (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(logoUrl) && !/(^|\/)\.\.(?:\/|$)/.test(logoUrl) && !logoUrl.startsWith('//'));
   if (!safeLogo || logoUrl.length > 1000 || /[\u0000-\u001f\u007f]/.test(logoUrl)) return apiErr_('VALIDATION', 'Logo harus memakai URL HTTPS atau path lokal aman.');
   var safeDarkLogo = !logoDarkUrl || /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]{1,5})?(?:[/?#][^\s]*)?$/i.test(logoDarkUrl) || (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(logoDarkUrl) && !/(^|\/)\.\.(?:\/|$)/.test(logoDarkUrl) && !logoDarkUrl.startsWith('//'));
   if (!safeDarkLogo || logoDarkUrl.length > 1000 || /[\u0000-\u001f\u007f]/.test(logoDarkUrl)) return apiErr_('VALIDATION', 'Logo latar gelap harus memakai URL HTTPS atau path lokal aman.');
   var safeFavicon = !faviconUrl || /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]{1,5})?(?:[/?#][^\s]*)?$/i.test(faviconUrl) || (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(faviconUrl) && !/(^|\/)\.\.(?:\/|$)/.test(faviconUrl) && !faviconUrl.startsWith('//'));
   if (!safeFavicon || faviconUrl.length > 1000 || /[\u0000-\u001f\u007f]/.test(faviconUrl)) return apiErr_('VALIDATION', 'Favicon harus memakai URL HTTPS atau path lokal aman.');
+  var safeHeroImage = !heroImageUrl || /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]{1,5})?(?:[/?#][^\s]*)?$/i.test(heroImageUrl) || (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(heroImageUrl) && !/(^|\/)\.\.(?:\/|$)/.test(heroImageUrl) && !heroImageUrl.startsWith('//'));
+  if (!safeHeroImage || heroImageUrl.length > 1000 || /[\u0000-\u001f\u007f]/.test(heroImageUrl)) return apiErr_('VALIDATION', 'Foto hero beranda harus memakai URL HTTPS atau path lokal aman.');
   var primaryColor = String(brandingValue.primary_color || brandingValue.primaryColor || '').trim();
   var accentColor = String(brandingValue.accent_color || brandingValue.accentColor || '').trim();
   var surfaceColor = String(brandingValue.surface_color || brandingValue.surfaceColor || '').trim();
@@ -3653,6 +3662,8 @@ function normalizePublicBrandingSetting_(value) {
     logo_url: logoUrl,
     logo_dark_url: logoDarkUrl,
     favicon_url: faviconUrl,
+    hero_image_url: heroImageUrl,
+    hero_image_alt: heroImageAlt,
     primary_color: primaryColor.toUpperCase(),
     secondary_color: secondaryColor.toUpperCase(),
     accent_color: accentColor.toUpperCase(),

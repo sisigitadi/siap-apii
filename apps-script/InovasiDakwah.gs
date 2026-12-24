@@ -119,7 +119,7 @@ function handleSubmitAdvokasiIntake_(payload) {
   }
   if (getPublicPortalConfig_(wilayahId).site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Penerimaan laporan publik wilayah ini sedang ditutup.');
 
-  var buktiUrl = payload.bukti_url || '';
+  var buktiUrl = sanitizeSafeUrl_(payload.bukti_url || '');
   if (payload.bukti_base64) {
     var fName = payload.file_name || ('advokasi-' + new Date().getTime() + '.webp');
     var fMime = payload.mime_type || 'image/webp';
@@ -162,7 +162,7 @@ function handleSubmitAdvokasiIntake_(payload) {
 }
 
 function handleGetAdvokasiList_(session, payload) {
-  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'ketua_divisi']);
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'pembina', 'ketua_divisi']);
   if (!roleGuard.ok) return roleGuard;
   if (session.role === 'ketua_divisi' && String(session.divisi || '').toLowerCase() !== 'hukum') {
     return apiErr_('DIVISION_FORBIDDEN', 'Daftar perkara advokasi hanya tersedia bagi Ketua Divisi Hukum.');
@@ -339,7 +339,7 @@ function handleSaveMuallaf_(session, payload) {
       src.nama_hijrah || '-',
       tglSyahadat,
       pembimbing,
-      src.sertifikat_url || '',
+      sanitizeSafeUrl_(src.sertifikat_url || ''),
       src.status_zakat || (nominalZakat > 0 ? 'DIAJUKAN_BKK_ZAKAT' : 'MENUNGGU_PENYALURAN'),
       Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss'),
       muallafStatus,
@@ -405,7 +405,7 @@ function handleUpdateMuallafProgress_(session, payload) {
     var updateMap = {};
     if (payload.status_zakat !== undefined) updateMap[COL_MUALLAF.STATUS_ZAKAT] = payload.status_zakat;
     if (payload.pembimbing !== undefined) updateMap[COL_MUALLAF.PEMBIMBING] = payload.pembimbing;
-    if (payload.sertifikat_url !== undefined) updateMap[COL_MUALLAF.SERTIFIKAT_URL] = payload.sertifikat_url;
+    if (payload.sertifikat_url !== undefined) updateMap[COL_MUALLAF.SERTIFIKAT_URL] = sanitizeSafeUrl_(payload.sertifikat_url);
     if (payload.status !== undefined) updateMap[COL_MUALLAF.STATUS] = payload.status;
     var nextPembimbing = payload.pembimbing !== undefined ? payload.pembimbing : row[COL_MUALLAF.PEMBIMBING];
     updateMap[COL_MUALLAF.HASH_SHA256] = sha256Hex_(row[COL_MUALLAF.REG_NO] + '|' + row[COL_MUALLAF.NAMA_ASLI] + '|' + row[COL_MUALLAF.TGL_SYAHADAT] + '|' + nextPembimbing);

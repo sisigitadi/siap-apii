@@ -307,7 +307,7 @@ window.AppWorkspaces.advokasi = (() => {
                       <span>Salin / Kirim Ulang Info WA</span>
                     </button>
                   ` : `
-                    <button type="button" data-adv-issue-btn="${safeId}" ${isBusy ? 'disabled' : ''} onclick="App.terbitkanSuratTugasLbh('${safeId}')" class="min-h-[44px] px-4 py-2 rounded bg-tertiary text-white font-bold text-xs hover:bg-[#5F210D] disabled:opacity-60 disabled:cursor-not-allowed shadow-sm whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-tertiary focus:ring-offset-2">
+                    <button type="button" data-adv-issue-btn="${safeId}" ${isBusy ? 'disabled' : ''} data-ws-action="terbitkan-surat-tugas-lbh" data-id="${safeId}" class="min-h-[44px] px-4 py-2 rounded bg-tertiary text-white font-bold text-xs hover:bg-[#5F210D] disabled:opacity-60 disabled:cursor-not-allowed shadow-sm whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-tertiary focus:ring-offset-2">
                       ${isBusy ? 'Menerbitkan...' : 'Terbitkan Surat Tugas Advokat 1-Klik'}
                     </button>
                   `) : ''}
@@ -343,7 +343,7 @@ window.AppWorkspaces.advokasi = (() => {
               <p class="text-xs text-on-surface-variant leading-relaxed">${escapeHtml(tby.naskahKlarifikasi)}</p>
               ${canBroadcast ? `
                 <div class="flex flex-col items-end gap-1.5 pt-2 border-t border-surface-container">
-                  <button type="button" onclick="App.siarkanTabayyunWa('${safeId}')" class="min-h-[44px] px-4 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm flex items-center gap-1.5 whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2">
+                  <button type="button" data-ws-action="siarkan-tabayyun-wa" data-id="${safeId}" class="min-h-[44px] px-4 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm flex items-center gap-1.5 whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2">
                     <span class="material-symbols-outlined text-[16px]" aria-hidden="true">share</span>
                     <span>Siarkan ke Grup WhatsApp APII</span>
                   </button>

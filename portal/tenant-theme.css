@@ -4,16 +4,6 @@
   --tenant-surface: #fafaf7;
   --tenant-secondary: #0f4a2e;
   --tenant-font-family: 'Jost', system-ui, sans-serif;
-}
-
-.dev-theme {
-  background-color: var(--tenant-surface, #fafaf7);
-  background-image: none !important;
-  font-family: var(--tenant-font-family, 'Jost', system-ui, sans-serif) !important;
-}
-
-/* Institutional portal theme: clean surfaces and restrained borders. */
-:root {
   --kraft: #155c39;
   --kraft-deep: #0f4a2e;
   --paper: #ffffff;
@@ -38,14 +28,41 @@
   --shadow-float: 0 12px 32px rgba(15, 23, 42, .12);
 }
 
-.dev-theme { background-color: #f4f6f4; color: #1f2937; }
-#portal-topbar { background: #155c39; color: #fff; border: 0; box-shadow: 0 2px 12px rgba(15, 74, 46, .16); }
+.dev-theme {
+  background-color: #f4f6f4;
+  background-image: none !important;
+  color: #1f2937;
+  font-family: var(--tenant-font-family, 'Jost', system-ui, sans-serif) !important;
+}
+
+#portal-topbar { background: var(--tenant-primary, #155c39); color: #fff; border: 0; box-shadow: 0 2px 12px rgba(15, 74, 46, .16); }
 #enterprise-drawer { background: #fff; color: #1f2937; border-right: 1px solid #d9e2dc; }
-#portal-login-screen > div { border: 1px solid #d9e2dc; border-radius: 16px; background: #fff; overflow: hidden; box-shadow: var(--shadow-float); }
-#portal-login-screen > div > div:first-child { background: #f0f5f1; color: #1f2937; border-color: #d9e2dc; }
 .portal-brand-logo { background: #fff; border-radius: 8px; }
 .dev-mode-pill { border-radius: 999px; animation: none; }
 
+/* Ensure WCAG-compliant white text on all Institutional Emerald modal headers & drawer footer */
+.diwan-modal-card > div:first-child.bg-\[\#155C39\],
+.diwan-modal-card > div:first-child.bg-\[\#155C39\] h2,
+.diwan-modal-card > div:first-child.bg-\[\#155C39\] h3,
+.diwan-modal-card > div:first-child.bg-\[\#155C39\] p,
+.diwan-modal-card > div:first-child.bg-\[\#155C39\] span.material-symbols-outlined {
+  color: #ffffff;
+}
+.diwan-modal-card > div:first-child.bg-\[\#155C39\] button[aria-label="Tutup"],
+.diwan-modal-card > div:first-child.bg-\[\#155C39\] button[aria-label^="Tutup"] {
+  color: #ffffff;
+}
+.diwan-modal-card > div:first-child.bg-\[\#155C39\] button[aria-label="Tutup"]:hover,
+.diwan-modal-card > div:first-child.bg-\[\#155C39\] button[aria-label^="Tutup"]:hover {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+.diwan-modal-card > div:first-child.bg-\[\#155C39\] .text-\[\#374151\],
+.diwan-modal-card > div:first-child.bg-\[\#155C39\] .text-\[\#4B5563\] {
+  color: #e2eee6;
+}
+.diwan-modal-card > div:first-child.bg-\[\#155C39\] .text-\[\#9A3412\] {
+  color: #f3e5b6;
+}
 
 .bg-primary,
 .bg-tertiary {
@@ -81,10 +98,6 @@
 
 .border-secondary { border-color: var(--tenant-secondary, #0f4a2e) !important; }
 
-.portal-brand-logo {
-  background-color: var(--tenant-surface, #fafaf7);
-}
-
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
@@ -93,7 +106,7 @@ textarea:focus-visible {
   outline-color: var(--tenant-accent, #c7a34a);
 }
 
-/* Stable branded sign-in layout for the /pengurus alias. */
+/* Branded Institutional Emerald sign-in layout */
 #portal-login-screen { padding: clamp(1rem, 3vw, 2.5rem); background: #f4f6f4; }
 #portal-login-screen > div {
   max-width: 64rem;
@@ -110,7 +123,6 @@ textarea:focus-visible {
 }
 #portal-login-screen > div > div:first-child * { border-color: #d9e2dc; }
 #portal-login-screen .portal-brand-logo { width: 76px; height: 76px; max-width: 100%; object-fit: contain; }
-#portal-login-screen .dev-mode-pill { background: #eaf3ed; color: #155c39; border: 1px solid #c9ddd0; }
 #portal-login-screen input { min-height: 48px; }
 #portal-login-screen button[type="submit"], #portal-login-screen #btn-login-submit { min-height: 48px; border-radius: 9px; }
 @media (max-width: 640px) {
@@ -141,7 +153,6 @@ textarea:focus-visible {
 #dashboard-priority-section > div:first-child { flex-wrap: wrap; gap: .5rem; }
 #workspace-dashboard > div:first-child > div { flex-wrap: wrap; }
 #workspace-dashboard > div:first-child > div > div { max-width: 100%; }
-#portal-topbar .dev-mode-pill, #enterprise-drawer .dev-mode-pill { background: #f1f5f1; color: #155c39; }
 
 #portal-login-screen { padding-top: calc(1rem + var(--demo-banner-h, 0px)); }
 #portal-demo-mode-banner { z-index: 55; background: #fdf3df; color: #624516; }
@@ -151,8 +162,55 @@ textarea:focus-visible {
   #portal-demo-mode-banner > div > span:last-child { display: none; }
   #portal-demo-mode-banner { padding: 4px 8px; gap: 4px; font-size: 11px; }
 }
-@media (min-width: 1024px) and (max-width: 1399px) {
-  #portal-topbar .brand-lockup-compact, #header-user-pill { display: none; }
-}
 #portal-topbar { gap: .5rem; }
 #portal-topbar > div:last-child { margin-left: auto; }
+.siap-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .4em;
+  white-space: nowrap;
+  color: white;
+  font-size: 1.125rem;
+  line-height: 1.2;
+}
+.siap-brand > span {
+  font-size: max(.625em, .6875rem);
+  padding: .24em .55em;
+  border-radius: 999px;
+  background: #eaf3ed;
+  color: #155c39;
+}
+#portal-login-screen .siap-brand { color: var(--tenant-primary); font-size: clamp(1rem, 5vw, 1.5rem); }
+#drawer-brand-meta { font-size: 1rem; }
+@media (min-width: 1024px) {
+  .portal-topbar-logo,
+  #portal-app-shell:not([data-sidebar-collapsed="true"]) #portal-topbar .siap-brand { display: none; }
+}
+@media (min-width: 1024px) and (max-width: 1399px) {
+  #header-user-pill { display: none; }
+}
+@media (max-width: 899px) {
+  #header-user-pill { display: none; }
+  #header-data-source-label { max-width: 6rem; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (min-width: 768px) and (max-width: 959px) {
+  #header-current-tenant { max-width: 7.5rem; }
+}
+@media (max-width: 559px) {
+  .portal-topbar-logo { display: none; }
+  #portal-topbar .siap-brand { font-size: .875rem; }
+  #portal-topbar { padding-inline: .5rem; }
+  #header-current-tenant { max-width: clamp(2.5rem, 100vw - 22rem, 5.5rem); }
+}
+@media (max-width: 399px) {
+  #portal-topbar, #portal-topbar > div { gap: .25rem; }
+  #portal-topbar { padding-inline: .25rem; }
+  #workspaceSwitchBtn { padding-inline: .25rem; gap: .125rem; justify-content: center; min-width: 44px; }
+  #tenant-lock-indicator { display: none; }
+  #header-current-tenant { max-width: clamp(2rem, 100vw - 20rem, 4.5rem); }
+}
+@media (max-width: 359px) {
+  #portal-topbar .siap-brand { font-size: .8125rem; gap: .25em; }
+  #portal-topbar .siap-brand > span { padding-inline: .25em; }
+  #tenant-lock-icon { display: none; }
+}

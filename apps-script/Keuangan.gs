@@ -99,7 +99,7 @@ function validateCashBufferRule_(metode, nominal) {
 }
 
 function handleGetKeuanganList_(session, payload) {
-  var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua', 'bendahara', 'pembina', 'pengawas']);
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'bendahara', 'pembina', 'pengawas']);
   if (!roleGuard.ok) return roleGuard;
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
@@ -119,7 +119,7 @@ function handleGetKeuanganList_(session, payload) {
 }
 
 function handleGetKasBalances_(session, payload) {
-  var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua', 'bendahara', 'pembina', 'pengawas']);
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'bendahara', 'pembina', 'pengawas']);
   if (!roleGuard.ok) return roleGuard;
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);

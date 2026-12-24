@@ -221,13 +221,16 @@ const App = (() => {
 
   function printTarget(target) {
     document.body.setAttribute('data-print-target', target || 'a4');
+    let cleaned = false;
     const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
       document.body.removeAttribute('data-print-target');
       window.removeEventListener('afterprint', cleanup);
     };
-    window.addEventListener('afterprint', cleanup);
+    window.addEventListener('afterprint', cleanup, { once: true });
     window.print();
-    setTimeout(cleanup, 1200);
+    setTimeout(cleanup, 15000);
   }
 
   function renderWatermarkOverlay(elId, isApproved = false) {
@@ -507,7 +510,8 @@ const App = (() => {
   function isScopedRecordVisible(recTenantId, recDivisi = null) {
     const user = Auth.getCurrentUser();
     if (!user) return false;
-    const tenantOk = user.isNationalExecutive || !recTenantId || recTenantId === user.tenantId;
+    const activeAll = user.isNationalExecutive && (!user.tenantId || user.tenantId === 'DPP_PUSAT' || user.tenantId === 'ALL');
+    const tenantOk = activeAll || !recTenantId || recTenantId === user.tenantId;
     if (!tenantOk) return false;
     if ((user.role === 'ketua_divisi' || user.role === 'anggota_divisi') && user.divisi && recDivisi) {
       if (Array.isArray(recDivisi)) return recDivisi.includes(user.divisi);
@@ -520,8 +524,12 @@ const App = (() => {
     const loginScreen = document.getElementById('portal-login-screen');
     const appShell = document.getElementById('portal-app-shell');
     const demoBanner = document.getElementById('portal-demo-banner');
-    if (demoBanner && /^\/(?:siap-demo-live|pengurus)(?:\/|$)/.test(window.location.pathname)) {
-      demoBanner.classList.toggle('hidden', isAuthed || Config.isDemoMode());
+    if (demoBanner) {
+      demoBanner.classList.toggle('hidden', isAuthed || !Config.isDemoMode());
+    }
+    const dashModeBadge = document.getElementById('dash-mode-badge');
+    if (dashModeBadge) {
+      dashModeBadge.classList.toggle('hidden', !Config.isDemoMode());
     }
     if (isAuthed) {
       if (loginScreen) {
@@ -714,8 +722,10 @@ const App = (() => {
 
   async function init() {
     const demoBanner = document.getElementById('portal-demo-banner');
-    if (demoBanner && /^\/(?:siap-demo-live|pengurus)(?:\/|$)/.test(window.location.pathname)) {
-      demoBanner.classList.toggle('hidden', Config.isDemoMode());
+    if (demoBanner) {
+      demoBanner.classList.toggle('hidden', !Config.isDemoMode());
+    }
+    if (/^\/siap-demo-live(?:\/|$)/.test(window.location.pathname)) {
       const home = document.getElementById('portal-home-link');
       if (home && window.location.hostname === 'apologetislamindonesia.web.id') {
         home.href = '/siap-demo-live/public/' + (Config.isDemoMode() ? '?demo=1' : '');
@@ -728,6 +738,7 @@ const App = (() => {
     setupDrawerAccessibility();
     setupNavigation();
     setupTenantSwitcher();
+    setupWorkspaceActionDelegation();
     setupLoginForm();
     setupModalFocusTrap();
     setupSaveStatus();
@@ -817,7 +828,8 @@ const App = (() => {
 
     const currentUser = Auth.getCurrentUser();
     if (!currentUser) {
-      onSessionLoggedOut({ skipToast: true, preserveInput: true });
+      const hasAuthErr = Boolean(typeof Auth.getLastAuthMessage === 'function' && Auth.getLastAuthMessage());
+      onSessionLoggedOut({ skipToast: true, preserveInput: true, preserveError: hasAuthErr });
       return;
     }
 
@@ -1000,8 +1012,8 @@ const App = (() => {
     }
     renderCurrentWorkspace();
     if (shouldResume) restoreWorkspaceResume(workspaceId, user);
-    if (opts && opts.subTab && workspaceId === 'maktabah' && typeof App.switchMaktabahTab === 'function') {
-      App.switchMaktabahTab(opts.subTab);
+    if (opts && opts.subTab && workspaceId === 'maktabah' && typeof App.switchMaktabahSubTab === 'function') {
+      App.switchMaktabahSubTab(opts.subTab);
     }
     const targetRecordId = activeDeepLinkRecord && activeDeepLinkRecord.recordId;
     if (targetRecordId) {
@@ -1251,7 +1263,9 @@ const App = (() => {
       }
     } catch (e) {}
 
-    clearLoginError();
+    if (!opts.preserveError) {
+      clearLoginError();
+    }
     const pwdInput = document.getElementById('login-password');
     const userInput = document.getElementById('login-username');
     if (pwdInput && !opts.preserveInput) pwdInput.value = '';
@@ -1476,6 +1490,86 @@ const App = (() => {
     });
   }
 
+  let wsActionDelegationBound = false;
+
+  function setupWorkspaceActionDelegation() {
+    if (wsActionDelegationBound || typeof document === 'undefined') return;
+    wsActionDelegationBound = true;
+    document.addEventListener('click', (e) => {
+      const btn = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-ws-action]') : null;
+      if (!btn || btn.disabled) return;
+      const action = btn.getAttribute('data-ws-action') || '';
+      const id = btn.getAttribute('data-id') || '';
+      const ws = btn.getAttribute('data-workspace') || '';
+      const subtab = btn.getAttribute('data-subtab') || '';
+      const arg = btn.getAttribute('data-arg') || '';
+      const arg2 = btn.getAttribute('data-arg2') || '';
+      const appApi = (typeof window !== 'undefined' && window.App) ? window.App : null;
+      if (!appApi) return;
+
+      const actions = {
+        'switch-workspace': () => {
+          const opts = {};
+          if (id) opts.recordId = id;
+          if (subtab) opts.subTab = subtab;
+          appApi.switchWorkspace(ws || 'dashboard', Object.keys(opts).length ? opts : undefined);
+        },
+        'switch-workspace-subtab': () => {
+          appApi.switchWorkspace(ws || 'sistem');
+          if (ws === 'sistem' && subtab && typeof appApi.switchSistemSubTab === 'function') {
+            appApi.switchSistemSubTab(subtab);
+          } else if (ws === 'maktabah' && subtab && typeof appApi.switchMaktabahSubTab === 'function') {
+            appApi.switchMaktabahSubTab(subtab);
+          }
+        },
+        'switch-tenant': () => { if (arg) appApi.switchTenant(arg); },
+        'open-mandates-view': () => {
+          if (typeof appApi.switchSistemSubTab === 'function') appApi.switchSistemSubTab('iam');
+          if (typeof appApi.switchIamView === 'function') appApi.switchIamView('mandates');
+        },
+        'toggle-audit-override': () => {
+          if (typeof appApi.toggleAuditOverrideFilter === 'function') appApi.toggleAuditOverrideFilter();
+        },
+        'terbitkan-surat-tugas-lbh': () => appApi.terbitkanSuratTugasLbh && appApi.terbitkanSuratTugasLbh(id),
+        'siarkan-tabayyun-wa': () => appApi.siarkanTabayyunWa && appApi.siarkanTabayyunWa(id),
+        'approve-disposisi-ketua': () => appApi.approveDisposisiKetua && appApi.approveDisposisiKetua(id),
+        'submit-laporan-disposisi': () => appApi.submitLaporanDisposisi && appApi.submitLaporanDisposisi(id),
+        'open-kwitansi-modal': () => appApi.openKwitansiModal && appApi.openKwitansiModal(id),
+        'approve-kas-ketua': () => appApi.approveKasKetua && appApi.approveKasKetua(id),
+        'verify-kas-bendahara': () => appApi.verifyKasBendahara && appApi.verifyKasBendahara(id),
+        'open-kta-modal': () => appApi.openKtaModal && appApi.openKtaModal(id),
+        'open-ktp-viewer-modal': () => appApi.openKtpViewerModal && appApi.openKtpViewerModal(id),
+        'approve-kta-ketua': () => appApi.approveKtaKetua && appApi.approveKtaKetua(id),
+        'copy-maktabah-dalil': () => appApi.copyMaktabahDalil && appApi.copyMaktabahDalil(id),
+        'answer-consultation': () => appApi.answerConsultation && appApi.answerConsultation(id),
+        'dispatch-risalah-action': () => appApi.dispatchRisalahAction && appApi.dispatchRisalahAction(id, Number(arg), arg2),
+        'open-syahadat-modal': () => appApi.openSyahadatModal && appApi.openSyahadatModal(id),
+        'open-asset-qr-modal': () => appApi.openAssetQrModal && appApi.openAssetQrModal(id),
+        'ajukan-pencairan-proker': () => appApi.ajukanPencairanProker && appApi.ajukanPencairanProker(id),
+        'unggah-lpj-proker': () => appApi.unggahLpjProker && appApi.unggahLpjProker(id),
+        'setujui-pagu-proker': () => appApi.setujuiPaguProker && appApi.setujuiPaguProker(id),
+        'apply-proker-template': () => appApi.applyProkerTemplate && appApi.applyProkerTemplate(arg, Number(arg2)),
+        'preview-surat-a4': () => appApi.previewSuratA4 && appApi.previewSuratA4(id),
+        'revisi-surat': () => appApi.revisiSurat && appApi.revisiSurat(id),
+        'approve-surat': () => appApi.approveSurat && appApi.approveSurat(id),
+        'reject-surat': () => appApi.rejectSurat && appApi.rejectSurat(id),
+        'open-user-modal': () => appApi.openUserModal && appApi.openUserModal(id),
+        'open-reset-password-modal': () => appApi.openResetPasswordModal && appApi.openResetPasswordModal(id),
+        'toggle-user-status': () => appApi.toggleUserStatus && appApi.toggleUserStatus(id, arg === 'true'),
+        'decide-mandate': () => appApi.decideMandate && appApi.decideMandate(id, arg, arg2),
+        'revoke-mandate': () => appApi.revokeMandate && appApi.revokeMandate(id),
+        'revoke-session': () => appApi.revokeSession && appApi.revokeSession(id),
+        'open-deadlock-breaker-modal': () => appApi.openDeadlockBreakerModal && appApi.openDeadlockBreakerModal(arg, id),
+        'reset-settings-default': () => appApi.resetSettingsToDefault && appApi.resetSettingsToDefault(arg),
+        'switch-settings-scope': () => appApi.switchSettingsScope && appApi.switchSettingsScope(arg),
+        'broadcast-cms-wa': () => appApi.broadcastCmsWa && appApi.broadcastCmsWa(id)
+      };
+
+      const handler = actions[action];
+      if (typeof handler === 'function') handler();
+    });
+  }
+
   async function switchTenant(tenantCode) {
     const user = Auth.getCurrentUser();
     if (!user) return;
@@ -1507,6 +1601,7 @@ const App = (() => {
       Promise.resolve(Repo.loadWorkspace(activeWorkspace, { tenant: tenantCode })).catch(() => {});
     }
     updateHeaderContext();
+    updateDrawerNavAccess();
     renderCurrentWorkspace();
     document.getElementById('modal-tenant-switcher')?.classList.add('hidden');
     showToast(`Wilayah kerja beralih ke: ${tenantCode}`);

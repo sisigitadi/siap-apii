@@ -206,6 +206,7 @@ a.bg-\[\#9A3412\]:focus-visible {
   /* Always hide portal chrome even on native Ctrl+P without data-print-target */
   #portal-topbar,
   #enterprise-drawer,
+  #portal-demo-banner,
   #portal-demo-mode-banner,
   #readonly-role-banner,
   #drawer-backdrop,

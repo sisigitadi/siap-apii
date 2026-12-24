@@ -669,6 +669,10 @@ body.public-site-theme {
   object-position: center;
 }
 
+.public-photo-slot.has-photo {
+  padding: 0;
+}
+
 /* Re-map legacy hard-coded public accent utilities to the APII green palette. */
 .bg-\[\#9A3412\] {
   background-color: #17633f;
@@ -897,6 +901,19 @@ body.public-site-theme {
 .public-site-footer [class*="bg-[#FAF6EC]"] {
   border-color: rgba(255, 255, 255, 0.3);
   border-radius: 10px;
+}
+
+.public-site-footer #footer-contact-block,
+.public-site-footer #footer-contact-block .text-\[\#1B1712\] {
+  color: #1c2922;
+}
+
+.public-site-footer #footer-contact-block a {
+  color: #155c39;
+}
+
+.public-site-footer #footer-contact-block a:hover {
+  color: #0f4a2e;
 }
 
 #mobile-nav-drawer > div:last-child {

@@ -392,6 +392,13 @@ const MuallafModule = (() => {
         loaders: [
           {
             action: 'getMuallafList',
+            shouldLoad: ({ session }) => {
+              const user = session && session.user;
+              if (!user) return false;
+              if (['superadmin', 'ketua'].includes(user.role)) return true;
+              return ['ketua_divisi', 'anggota_divisi'].includes(user.role) && String(user.divisi || '').toLowerCase() === 'dakwah';
+            },
+            optional: true,
             payload: ({ tenant, session }) => {
               const user = session && session.user;
               if (user && user.isNationalExecutive && (!tenant || tenant === 'DPP_PUSAT')) {
@@ -403,6 +410,13 @@ const MuallafModule = (() => {
           },
           {
             action: 'getAttendanceList',
+            shouldLoad: ({ session }) => {
+              const user = session && session.user;
+              if (!user) return false;
+              if (['superadmin', 'ketua', 'sekretaris'].includes(user.role)) return true;
+              return user.role === 'ketua_divisi' && ['dakwah', 'umum'].includes(String(user.divisi || '').toLowerCase());
+            },
+            optional: true,
             payload: ({ tenant, session }) => {
               const user = session && session.user;
               if (user && user.isNationalExecutive && (!tenant || tenant === 'DPP_PUSAT')) {
@@ -414,6 +428,12 @@ const MuallafModule = (() => {
           },
           {
             action: 'getAssetsList',
+            shouldLoad: ({ session }) => {
+              const user = session && session.user;
+              if (!user) return false;
+              return ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi'].includes(user.role);
+            },
+            optional: true,
             payload: ({ tenant, session }) => {
               const user = session && session.user;
               if (user && user.isNationalExecutive && (!tenant || tenant === 'DPP_PUSAT')) {

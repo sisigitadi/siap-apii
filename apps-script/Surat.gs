@@ -65,7 +65,7 @@ function handleSaveSurat_(session, payload) {
     var hijriFormatted = formatOfficialDateKop(kopMeta.kotaKop, now);
 
     var status = String((payload && payload.status) || 'DRAFT').trim().toUpperCase();
-    if (status === 'APPROVED' || status === 'PUBLISHED' || status === 'SAH') {
+    if (status !== 'DRAFT' && status !== 'AJUKAN') {
       status = 'AJUKAN';
     }
 
@@ -83,7 +83,12 @@ function handleSaveSurat_(session, payload) {
       if (payload.perihal !== undefined) updateMap[COL_SURAT_KELUAR.PERIHAL] = payload.perihal;
       if (payload.tujuan !== undefined) updateMap[COL_SURAT_KELUAR.TUJUAN] = payload.tujuan;
       if (payload.konten_json !== undefined) {
-        var parsedKonten = typeof payload.konten_json === 'string' ? JSON.parse(payload.konten_json || '{}') : (payload.konten_json || {});
+        var parsedKonten;
+        try {
+          parsedKonten = typeof payload.konten_json === 'string' ? JSON.parse(payload.konten_json || '{}') : (payload.konten_json || {});
+        } catch (_parseErr) {
+          return apiErr_('VALIDATION', 'Format konten_json surat tidak valid.');
+        }
         updateMap[COL_SURAT_KELUAR.KONTEN_JSON] = JSON.stringify(parsedKonten);
       }
       updateMap[COL_SURAT_KELUAR.STATUS] = status;
@@ -94,7 +99,12 @@ function handleSaveSurat_(session, payload) {
     } else {
       var kontenStr = '{}';
       if (payload && payload.konten_json !== undefined) {
-        var parsedNewKonten = typeof payload.konten_json === 'string' ? JSON.parse(payload.konten_json || '{}') : (payload.konten_json || {});
+        var parsedNewKonten;
+        try {
+          parsedNewKonten = typeof payload.konten_json === 'string' ? JSON.parse(payload.konten_json || '{}') : (payload.konten_json || {});
+        } catch (_parseErrNew) {
+          return apiErr_('VALIDATION', 'Format konten_json surat tidak valid.');
+        }
         kontenStr = JSON.stringify(parsedNewKonten);
       }
 

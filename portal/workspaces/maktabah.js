@@ -226,7 +226,7 @@ window.AppWorkspaces.maktabah = (() => {
               </div>
               <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-surface-container text-xs">
                 <span class="text-[11px] text-on-surface-variant">Kata Kunci: ${escapeHtml(kb.kataKunci)}</span>
-                <button type="button" onclick="App.copyMaktabahDalil('${escapeHtml(kb.id)}')" class="min-h-[44px] px-3 py-1.5 rounded text-xs font-bold text-primary hover:bg-emerald-50">
+                <button type="button" data-ws-action="copy-maktabah-dalil" data-id="${escapeHtml(kb.id)}" class="min-h-[44px] px-3 py-1.5 rounded text-xs font-bold text-primary hover:bg-emerald-50">
                   Salin Dalil
                 </button>
               </div>
@@ -309,7 +309,7 @@ window.AppWorkspaces.maktabah = (() => {
                   <label for="consult-reply-${escapeHtml(t.id)}" class="text-xs font-bold text-on-surface">${isAnswered ? 'Perbarui Jawaban Ilmiah:' : 'Tulis Jawaban Resmi &amp; Ilmiah:'}</label>
                   <textarea id="consult-reply-${escapeHtml(t.id)}" rows="2" placeholder="Tuliskan jawaban apologetika berbasis dalil Al-Qur'an, Hadits, dan manuskrip..." class="w-full px-3 py-2 rounded border border-surface-container-highest text-xs text-on-surface">${escapeHtml(t.jawaban || '')}</textarea>
                   <div class="flex justify-end">
-                    <button type="button" id="btn-answer-consult-${escapeHtml(t.id)}" onclick="App.answerConsultation('${escapeHtml(t.id)}')" class="min-h-[44px] px-4 py-2 rounded bg-primary hover:bg-primary-container text-white font-bold text-xs disabled:opacity-60 disabled:cursor-not-allowed">
+                    <button type="button" id="btn-answer-consult-${escapeHtml(t.id)}" data-ws-action="answer-consultation" data-id="${escapeHtml(t.id)}" class="min-h-[44px] px-4 py-2 rounded bg-primary hover:bg-primary-container text-white font-bold text-xs disabled:opacity-60 disabled:cursor-not-allowed">
                       ${isAnswered ? 'Perbarui Jawaban Tiket' : 'Kirim Jawaban Tiket'}
                     </button>
                   </div>
@@ -414,7 +414,7 @@ window.AppWorkspaces.maktabah = (() => {
                       }
                     } else if (canCreateDisposisi) {
                       disposisiBtnHtml = `
-                        <button type="button" id="btn-dispatch-${escapeHtml(m.id)}-${idx}-disposisi" onclick="App.dispatchRisalahAction('${escapeHtml(m.id)}', ${idx}, 'disposisi')" class="min-h-[44px] px-3 py-1.5 rounded bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed">
+                        <button type="button" id="btn-dispatch-${escapeHtml(m.id)}-${idx}-disposisi" data-ws-action="dispatch-risalah-action" data-id="${escapeHtml(m.id)}" data-arg="${idx}" data-arg2="disposisi" class="min-h-[44px] px-3 py-1.5 rounded bg-surface-container hover:bg-surface-container-high text-on-surface border border-surface-container-highest text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed">
                           <span class="material-symbols-outlined text-[16px]" aria-hidden="true">add_task</span>
                           <span>Buat Disposisi Baru</span>
                         </button>
@@ -423,7 +423,7 @@ window.AppWorkspaces.maktabah = (() => {
 
                     const prokerBtnHtml = (!a.dispatchedTo && canCreateRisalah)
                       ? `
-                        <button type="button" id="btn-dispatch-${escapeHtml(m.id)}-${idx}-proker" onclick="App.dispatchRisalahAction('${escapeHtml(m.id)}', ${idx}, 'proker')" class="min-h-[44px] px-3 py-1.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-300 text-xs font-semibold whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed">
+                        <button type="button" id="btn-dispatch-${escapeHtml(m.id)}-${idx}-proker" data-ws-action="dispatch-risalah-action" data-id="${escapeHtml(m.id)}" data-arg="${idx}" data-arg2="proker" class="min-h-[44px] px-3 py-1.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-300 text-xs font-semibold whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed">
                           Kirim ke Proker
                         </button>
                       `
@@ -686,8 +686,9 @@ window.AppWorkspaces.maktabah = (() => {
     } else {
       const prkId = (res.data && res.data.program && res.data.program.id) || '';
       dispatchedLabel = `Proker ${prkId || 'Baru'}`;
-      if (typeof window !== 'undefined' && window.AppModules?.proker?.upsertFromServerResponse) {
-        window.AppModules.proker.upsertFromServerResponse(res.data);
+      const prokerUpsert = (typeof window !== 'undefined' && (window.ProkerModule?.upsertProgramInCache || window.AppModules?.proker?.upsertProgramInCache || window.AppModules?.proker?.upsertFromServerResponse)) || null;
+      if (typeof prokerUpsert === 'function') {
+        prokerUpsert(res.data && res.data.program ? res.data.program : res.data);
       }
     }
 

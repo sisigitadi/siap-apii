@@ -4,8 +4,8 @@
   "description": "Sistem Informasi Administrasi Pengurus Apologet Islam Indonesia",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#FAF6EC",
-  "theme_color": "#C49A6C",
+  "background_color": "#F4F6F4",
+  "theme_color": "#155C39",
   "icons": [
     {
       "src": "./logo_apii.png",

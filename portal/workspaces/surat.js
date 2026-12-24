@@ -145,7 +145,11 @@ window.AppWorkspaces.surat = (() => {
     const jenis = document.getElementById('composer-jenis')?.value || 'SM';
     const lampiran = document.getElementById('composer-lampiran')?.value?.trim() || '-';
     const selectKop = document.getElementById('composer-kop');
-    const targetTenant = (selectKop?.value === 'DPP') ? 'DPP_PUSAT' : (user.tenantId || 'DPW_JABO');
+    const selectedTenantEl = document.getElementById('composer-wilayah') || document.getElementById('composer-dpw');
+    const kopTenantId = (selectKop?.value === 'DPP')
+      ? 'DPP_PUSAT'
+      : ((selectedTenantEl && selectedTenantEl.value) || (user.tenantId && user.tenantId !== 'DPP_PUSAT' ? user.tenantId : 'DPW_JABO'));
+    const targetTenant = user.role === 'superadmin' ? kopTenantId : (selectKop?.value === 'DPP' ? 'DPP_PUSAT' : (user.tenantId || 'DPW_JABO'));
 
     if (!perihal || !tujuan || !isi) {
       const errMsg = 'Harap lengkapi perihal, tujuan, dan isi naskah surat.';
@@ -402,10 +406,10 @@ window.AppWorkspaces.surat = (() => {
         if ((s.status === 'REJECTED' || s.status === 'DRAFT_REVISI') && canCompose) {
           actionsHtml = `
             <div class="flex flex-wrap items-center justify-end gap-1.5">
-              <button type="button" onclick="App.previewSuratA4('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface">
+              <button type="button" data-ws-action="preview-surat-a4" data-id="${safeId}" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface">
                 Lihat A4
               </button>
-              <button type="button" ${disabledAttr} onclick="App.revisiSurat('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-amber-700 text-white text-xs font-semibold hover:bg-amber-800${busyCls}">
+              <button type="button" ${disabledAttr} data-ws-action="revisi-surat" data-id="${safeId}" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-amber-700 text-white text-xs font-semibold hover:bg-amber-800${busyCls}">
                 Muat ke Composer
               </button>
             </div>
@@ -413,13 +417,13 @@ window.AppWorkspaces.surat = (() => {
         } else if ((s.status === 'AJUKAN' || s.status === 'PENDING_KETUA') && Auth.hasPermission('surat:approve')) {
           actionsHtml = `
             <div class="flex flex-wrap items-center justify-end gap-1.5">
-              <button type="button" onclick="App.previewSuratA4('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface">
+              <button type="button" data-ws-action="preview-surat-a4" data-id="${safeId}" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface">
                 Lihat A4
               </button>
-              <button type="button" ${disabledAttr} onclick="App.approveSurat('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-primary text-white text-xs font-bold hover:bg-primary-container${busyCls}">
+              <button type="button" ${disabledAttr} data-ws-action="approve-surat" data-id="${safeId}" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-primary text-white text-xs font-bold hover:bg-primary-container${busyCls}">
                 ${isRowBusy ? 'Mengesahkan...' : 'Sahkan (TTD)'}
               </button>
-              <button type="button" ${disabledAttr} onclick="App.rejectSurat('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-tertiary text-white text-xs font-semibold hover:bg-tertiary${busyCls}">
+              <button type="button" ${disabledAttr} data-ws-action="reject-surat" data-id="${safeId}" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-tertiary text-white text-xs font-semibold hover:bg-tertiary${busyCls}">
                 Tolak / Revisi
               </button>
             </div>
@@ -428,14 +432,14 @@ window.AppWorkspaces.surat = (() => {
           actionsHtml = `
             <div class="flex flex-wrap items-center justify-end gap-1.5">
               <span class="whitespace-nowrap px-2.5 py-1 rounded bg-amber-50 text-amber-900 border border-amber-200 text-[11px] font-semibold">Menunggu TTD Ketua</span>
-              <button type="button" onclick="App.previewSuratA4('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface">
+              <button type="button" data-ws-action="preview-surat-a4" data-id="${safeId}" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface">
                 Lihat A4
               </button>
             </div>
           `;
         } else {
           actionsHtml = `
-            <button type="button" onclick="App.previewSuratA4('${safeId}')" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface">
+            <button type="button" data-ws-action="preview-surat-a4" data-id="${safeId}" class="min-h-[44px] whitespace-nowrap px-3 py-2 rounded bg-surface-container-high hover:bg-surface-container-highest text-xs font-semibold text-on-surface">
               Lihat Naskah A4
             </button>
           `;
@@ -600,7 +604,7 @@ window.AppWorkspaces.surat = (() => {
     }
 
     const idEl = document.getElementById('reject-surat-id');
-    const titleEl = document.getElementById('reject-surat-title');
+    const titleEl = document.getElementById('reject-surat-subject') || document.getElementById('reject-surat-title');
     const catEl = document.getElementById('reject-surat-catatan');
     if (idEl) idEl.value = surat.id;
     if (titleEl) titleEl.textContent = `${surat.nomorSurat} - ${surat.perihal}`;

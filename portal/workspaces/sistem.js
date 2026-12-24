@@ -335,7 +335,7 @@ window.AppWorkspaces.sistem = (() => {
         }
         return;
       }
-      if (target.matches && target.matches('#pub-brand-logo-file, #pub-brand-logo-dark-file')) {
+      if (target.matches && target.matches('#pub-brand-logo-file, #pub-brand-logo-dark-file, #pub-brand-hero-file')) {
         uploadPublicBrandLogo(target);
         return;
       }
@@ -383,13 +383,16 @@ window.AppWorkspaces.sistem = (() => {
     if (!isHumasEditor) renderSistemRepoBanner();
     const settingsTab = document.getElementById('tab-btn-settings');
     const iamTab = document.getElementById('tab-btn-iam');
-    document.querySelectorAll('[id^="tab-btn-"]').forEach((button) => {
-      if ((isHumasEditor && button !== settingsTab) || (isDppMandateManager && button !== iamTab && button.id !== "tab-btn-wilayah")) button.classList.add('hidden');
-      else button.classList.remove('hidden');
-    });
-    document.querySelectorAll('[id^="subtab-"][id$="-content"]').forEach((pane) => {
-      if ((isHumasEditor && pane.id !== 'subtab-settings-content') || (isDppMandateManager && pane.id !== 'subtab-iam-content')) pane.classList.add('hidden');
-    });
+    const wsRoot = document.getElementById('workspace-sistem');
+    if (wsRoot) {
+      wsRoot.querySelectorAll('[id^="tab-btn-"]').forEach((button) => {
+        if ((isHumasEditor && button !== settingsTab) || (isDppMandateManager && button !== iamTab && button.id !== 'tab-btn-wilayah')) button.classList.add('hidden');
+        else button.classList.remove('hidden');
+      });
+      wsRoot.querySelectorAll('[id^="subtab-"][id$="-content"]').forEach((pane) => {
+        if ((isHumasEditor && pane.id !== 'subtab-settings-content') || (isDppMandateManager && pane.id !== 'subtab-iam-content')) pane.classList.add('hidden');
+      });
+    }
     if (isHumasEditor) currentActiveSistemTab = 'settings';
     if (isDppMandateManager) {
       currentActiveSistemTab = 'iam';
@@ -438,7 +441,7 @@ window.AppWorkspaces.sistem = (() => {
     if (tab === 'sessions') renderSessionsSubTab();
     if (tab === 'deadlock') renderDeadlockBreakerSubTab();
     if (tab === 'settings') renderSettingsSubTab();
-    if (tab === 'wilayah') loadWilayahRegistry();
+    if (tab === 'wilayah') return loadWilayahRegistry();
     if (tab === 'minicms') renderCmsSubTab();
     if (tab === 'drive') renderDriveSubTab();
     if (tab === 'audit') renderAuditSubTab();
@@ -563,9 +566,9 @@ window.AppWorkspaces.sistem = (() => {
             <p class="text-xs text-on-surface-variant">Pembuatan akun dan reset kata sandi menerbitkan sandi sementara satu kali yang wajib diganti saat login pertama.</p>
           </div>
           ${isSuperadmin ? `
-            <button type="button" onclick="App.openUserModal()" class="min-h-[44px] px-3.5 py-2 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow flex items-center gap-1.5 shrink-0 transition-all">
-              <span class="material-symbols-outlined text-[16px]">person_add</span>
-              <span>+ Tambah Pengurus Baru</span>
+            <button type="button" data-ws-action="open-mandates-view" class="min-h-[44px] px-3.5 py-2 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow flex items-center gap-1.5 shrink-0 transition-all">
+              <span class="material-symbols-outlined text-[16px]">verified_user</span>
+              <span>Ajukan Mandat Pengurus</span>
             </button>
           ` : ''}
         </div>
@@ -634,15 +637,15 @@ window.AppWorkspaces.sistem = (() => {
                       </td>
                       <td class="px-4 py-3 text-right">
                         <div class="flex items-center justify-end gap-1.5">
-                          <button type="button" onclick="App.openUserModal('${esc(u.id)}')" title="Edit Akun" aria-label="Edit Akun ${esc(u.username)}" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg bg-surface-container hover:bg-surface-container-high text-primary transition-all">
+                          <button type="button" data-ws-action="open-user-modal" data-id="${esc(u.id)}" title="Edit Akun" aria-label="Edit Akun ${esc(u.username)}" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg bg-surface-container hover:bg-surface-container-high text-primary transition-all">
                             <span class="material-symbols-outlined text-[16px]">edit</span>
                           </button>
-                          <button type="button" onclick="App.openResetPasswordModal('${esc(u.id)}')" title="Reset Kata Sandi" aria-label="Reset Kata Sandi ${esc(u.username)}" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition-all">
+                          <button type="button" data-ws-action="open-reset-password-modal" data-id="${esc(u.id)}" title="Reset Kata Sandi" aria-label="Reset Kata Sandi ${esc(u.username)}" class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition-all">
                             <span class="material-symbols-outlined text-[16px]">lock_reset</span>
                           </button>
                           ${!isNonPengurus ? (isActive
-                            ? `<button type="button" ${busyUserIds.has(u.id) ? 'disabled' : ''} onclick="App.toggleUserStatus('${esc(u.id)}', false)" title="Tandai Demisioner & Cabut Sesi" class="min-h-[44px] px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed">${busyUserIds.has(u.id) ? 'Memproses...' : 'Nonaktifkan'}</button>`
-                            : `<button type="button" ${busyUserIds.has(u.id) ? 'disabled' : ''} onclick="App.toggleUserStatus('${esc(u.id)}', true)" title="Aktifkan Kembali Pengurus" class="min-h-[44px] px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed">${busyUserIds.has(u.id) ? 'Memproses...' : 'Aktifkan'}</button>`
+                            ? `<button type="button" ${busyUserIds.has(u.id) ? 'disabled' : ''} data-ws-action="toggle-user-status" data-id="${esc(u.id)}" data-arg="false" title="Tandai Demisioner & Cabut Sesi" class="min-h-[44px] px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed">${busyUserIds.has(u.id) ? 'Memproses...' : 'Nonaktifkan'}</button>`
+                            : `<button type="button" ${busyUserIds.has(u.id) ? 'disabled' : ''} data-ws-action="toggle-user-status" data-id="${esc(u.id)}" data-arg="true" title="Aktifkan Kembali Pengurus" class="min-h-[44px] px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed">${busyUserIds.has(u.id) ? 'Memproses...' : 'Aktifkan'}</button>`
                           ) : '<span class="text-[10px] text-on-surface-variant italic">Non-Pengurus</span>'}
                         </div>
                       </td>
@@ -738,8 +741,8 @@ window.AppWorkspaces.sistem = (() => {
       const canDecide = isApprover && status === 'PENDING_APPROVAL' && mandate.proposed_by !== currentId && mandate.user_id !== currentId;
       const canRevoke = (isSuperadmin || isApprover) && status === 'ACTIVE' && mandate.user_id !== currentId;
       const actionButtons = [
-        canDecide ? `<button type="button" onclick="App.decideMandate('${esc(mandate.mandate_id)}','${esc(mandate.decision_id)}','APPROVE')" class="min-h-[40px] px-3 rounded-lg bg-emerald-700 text-white text-xs font-bold">Sahkan</button><button type="button" onclick="App.decideMandate('${esc(mandate.mandate_id)}','${esc(mandate.decision_id)}','REJECT')" class="min-h-[40px] px-3 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold">Tolak</button>` : '',
-        canRevoke ? `<button type="button" onclick="App.revokeMandate('${esc(mandate.mandate_id)}')" class="min-h-[40px] px-3 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold">Cabut mandat</button>` : ''
+        canDecide ? `<button type="button" data-ws-action="decide-mandate" data-id="${esc(mandate.mandate_id)}" data-arg="${esc(mandate.decision_id)}" data-arg2="APPROVE" class="min-h-[40px] px-3 rounded-lg bg-emerald-700 text-white text-xs font-bold">Sahkan</button><button type="button" data-ws-action="decide-mandate" data-id="${esc(mandate.mandate_id)}" data-arg="${esc(mandate.decision_id)}" data-arg2="REJECT" class="min-h-[40px] px-3 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold">Tolak</button>` : '',
+        canRevoke ? `<button type="button" data-ws-action="revoke-mandate" data-id="${esc(mandate.mandate_id)}" class="min-h-[40px] px-3 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold">Cabut mandat</button>` : ''
       ].filter(Boolean).join(' ');
       const badge = status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-900 border-emerald-300' : status === 'PENDING_APPROVAL' ? 'bg-amber-100 text-amber-950 border-amber-300' : 'bg-surface-container text-on-surface-variant border-surface-container-high';
       return `<tr class="border-t border-surface-container"><td class="px-3 py-3"><strong class="block">${esc(mandate.fullname || mandate.user_id)}</strong><span class="text-[11px] text-on-surface-variant">${esc(mandate.username || '')}</span></td><td class="px-3 py-3">${esc(String(mandate.role || '').replace(/_/g, ' '))}${mandate.divisi ? `<span class="block text-[11px] text-on-surface-variant">${esc(mandate.divisi)}</span>` : ''}</td><td class="px-3 py-3">${esc(mandate.wilayah_id || '')}</td><td class="px-3 py-3"><span class="px-2 py-1 border rounded-full text-[10px] font-bold ${badge}">${esc(status)}</span><span class="block text-[10px] text-on-surface-variant mt-1">${esc(mandate.valid_from || '')}${mandate.valid_until ? ' - ' + esc(mandate.valid_until) : ' - tanpa tanggal akhir'}</span></td><td class="px-3 py-3 text-right">${actionButtons || '<span class="text-[11px] text-on-surface-variant">-</span>'}</td></tr>`;
@@ -995,7 +998,7 @@ window.AppWorkspaces.sistem = (() => {
                     </td>
                     <td class="px-4 py-3 text-right">
                       ${canRevoke ? `
-                        <button type="button" ${isRowBusy ? 'disabled' : ''} onclick="App.revokeSession('${esc(sessionKey)}')" class="min-h-[44px] px-3 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                        <button type="button" ${isRowBusy ? 'disabled' : ''} data-ws-action="revoke-session" data-id="${esc(sessionKey)}" class="min-h-[44px] px-3 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed">
                           ${isRowBusy ? 'Mencabut...' : 'Cabut Sesi'}
                         </button>
                       ` : '<span class="text-[11px] text-on-surface-variant">Hanya Superadmin</span>'}
@@ -1102,7 +1105,7 @@ window.AppWorkspaces.sistem = (() => {
                   </div>
                 </div>
                 <div class="pt-2 border-t border-surface-container flex items-center justify-end">
-                  <button type="button" onclick="App.openDeadlockBreakerModal('${esc(item.type)}', '${esc(item.id)}')" class="min-h-[44px] w-full sm:w-auto px-4 py-2 rounded-xl bg-amber-900 hover:bg-amber-950 text-white font-bold text-xs shadow flex items-center justify-center gap-1.5 transition-all">
+                  <button type="button" data-ws-action="open-deadlock-breaker-modal" data-arg="${esc(item.type)}" data-id="${esc(item.id)}" class="min-h-[44px] w-full sm:w-auto px-4 py-2 rounded-xl bg-amber-900 hover:bg-amber-950 text-white font-bold text-xs shadow flex items-center justify-center gap-1.5 transition-all">
                     <span class="material-symbols-outlined text-[16px]">gavel</span>
                     <span>Ambil Alih &amp; Sahkan (Deadlock Breaker)</span>
                   </button>
@@ -1520,6 +1523,8 @@ window.AppWorkspaces.sistem = (() => {
         logo_url: readText('pub-brand-logo-url'),
         logo_dark_url: readText('pub-brand-logo-dark-url'),
         favicon_url: readText('pub-brand-favicon-url'),
+        hero_image_url: readText('pub-brand-hero-url'),
+        hero_image_alt: readText('pub-brand-hero-alt').slice(0, 200),
         primary_color: readColor('pub-brand-primary', '#155C39'),
         secondary_color: readColor('pub-brand-secondary', '#0F4A2E'),
         accent_color: readColor('pub-brand-accent', '#C7A34A'),
@@ -1550,22 +1555,24 @@ window.AppWorkspaces.sistem = (() => {
   }
 
   async function uploadPublicBrandLogo(input) {
+    const isHeroFile = Boolean(input && input.id === 'pub-brand-hero-file');
+    const isDarkLogoFile = Boolean(input && input.id === 'pub-brand-logo-dark-file');
     const uploader = Auth.getCurrentUser();
     const isHumas = uploader && uploader.role === 'ketua_divisi' && String(uploader.divisi || '').toLowerCase() === 'humas';
     if (!uploader || (uploader.role !== 'superadmin' && !isHumas)) {
-      App.showToast('Hanya Superadmin atau Ketua Divisi Humas yang dapat mengunggah logo.', 'error');
+      App.showToast('Hanya Superadmin atau Ketua Divisi Humas yang dapat mengunggah aset visual publik.', 'error');
       return;
     }
     const file = input && input.files && input.files[0];
     if (!file) return;
     const type = String(file.type || '').toLowerCase();
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(type)) {
-      App.showToast('Logo harus berformat PNG, JPEG, atau WebP.', 'error');
+      App.showToast('Berkas gambar harus berformat PNG, JPEG, atau WebP.', 'error');
       input.value = '';
       return;
     }
     if (file.size > 4 * 1024 * 1024) {
-      App.showToast('Ukuran awal logo maksimal 4 MB.', 'error');
+      App.showToast('Ukuran awal gambar maksimal 4 MB.', 'error');
       input.value = '';
       return;
     }
@@ -1573,7 +1580,7 @@ window.AppWorkspaces.sistem = (() => {
       const dataUrl = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = (event) => resolve(String(event.target && event.target.result || ''));
-        reader.onerror = () => reject(new Error('Berkas logo tidak dapat dibaca.'));
+        reader.onerror = () => reject(new Error('Berkas gambar tidak dapat dibaca.'));
         reader.readAsDataURL(file);
       });
       const image = await new Promise((resolve, reject) => {
@@ -1585,42 +1592,54 @@ window.AppWorkspaces.sistem = (() => {
       let width = image.naturalWidth || image.width;
       let height = image.naturalHeight || image.height;
       const longest = Math.max(width, height);
-      if (!width || !height || longest > 4096) throw new Error('Dimensi logo tidak valid atau terlalu besar.');
-      const scale = Math.min(1, 700 / longest);
+      if (!width || !height || longest > 4096) throw new Error('Dimensi gambar tidak valid atau terlalu besar.');
+      const maxEdge = isHeroFile ? 1600 : 700;
+      const scale = Math.min(1, maxEdge / longest);
       width = Math.max(1, Math.round(width * scale));
       height = Math.max(1, Math.round(height * scale));
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;
       const context = canvas.getContext('2d');
-      if (!context) throw new Error('Browser tidak dapat memproses logo.');
+      if (!context) throw new Error('Browser tidak dapat memproses gambar.');
       context.drawImage(image, 0, 0, width, height);
-      let optimized = canvas.toDataURL('image/webp', 0.86);
+      let optimized = canvas.toDataURL('image/webp', isHeroFile ? 0.84 : 0.86);
       if (!optimized.startsWith('data:image/webp;')) optimized = canvas.toDataURL('image/png');
       const base64 = optimized.split(',')[1] || '';
       const size = Math.ceil(base64.length * 3 / 4);
-      if (!base64 || size > 500 * 1024) throw new Error('Logo setelah optimasi masih melebihi 500 KB. Gunakan logo yang lebih sederhana.');
+      if (!base64 || size > 500 * 1024) throw new Error('Gambar setelah optimasi masih melebihi 500 KB. Gunakan gambar yang lebih sederhana.');
 
       const label = input.closest('label');
       if (label) label.dataset.uploading = 'true';
+      const scopeSlug = String(currentSettingsScope || 'DPP_PUSAT').toLowerCase();
+      const ext = optimized.startsWith('data:image/webp;') ? 'webp' : 'png';
       const result = await Repo.call('uploadDriveFile', {
         wilayah_id: currentSettingsScope || 'DPP_PUSAT',
         category: '06_ASSET_CMS',
-        file_name: `logo-publik-${String(currentSettingsScope || 'DPP_PUSAT').toLowerCase()}.${optimized.startsWith('data:image/webp;') ? 'webp' : 'png'}`,
+        file_name: `${isHeroFile ? 'foto-hero' : 'logo-publik'}-${scopeSlug}.${ext}`,
         mime_type: optimized.startsWith('data:image/webp;') ? 'image/webp' : 'image/png',
         base64_data: base64,
         is_private: false
       });
-      if (!result || !result.ok) throw new Error((result && result.error) || 'Logo gagal diunggah.');
+      if (!result || !result.ok) throw new Error((result && result.error) || 'Gambar gagal diunggah.');
       const uploaded = result.data && result.data.file;
       const fileId = uploaded && (uploaded.file_id || uploaded.id);
-      if (!fileId) throw new Error('Server tidak mengembalikan identitas berkas logo.');
-      const targetUrlId = input && input.id === 'pub-brand-logo-dark-file' ? 'pub-brand-logo-dark-url' : 'pub-brand-logo-url';
-      const logoInput = document.getElementById(targetUrlId);
-      if (logoInput) logoInput.value = `https://drive.google.com/uc?export=view&id=${encodeURIComponent(fileId)}`;
-      const preview = document.getElementById('pub-brand-preview');
-      if (preview && targetUrlId === 'pub-brand-logo-dark-url') preview.src = logoInput ? logoInput.value : './logo_apii.png';
-      App.showToast(targetUrlId === 'pub-brand-logo-dark-url' ? 'Logo latar gelap terunggah. Simpan perubahan untuk menerapkannya.' : 'Logo terunggah sebagai berkas publik wilayah. Simpan perubahan untuk menerapkannya.');
+      if (!fileId) throw new Error('Server tidak mengembalikan identitas berkas.');
+      const targetUrlId = isHeroFile ? 'pub-brand-hero-url' : (isDarkLogoFile ? 'pub-brand-logo-dark-url' : 'pub-brand-logo-url');
+      const urlInput = document.getElementById(targetUrlId);
+      if (urlInput) urlInput.value = `https://drive.google.com/uc?export=view&id=${encodeURIComponent(fileId)}`;
+      if (isHeroFile) {
+        const heroPreview = document.getElementById('pub-brand-hero-preview');
+        if (heroPreview && urlInput && urlInput.value) {
+          heroPreview.src = urlInput.value;
+          heroPreview.classList.remove('hidden');
+        }
+        App.showToast('Foto hero beranda terunggah. Simpan perubahan untuk menerapkannya.');
+      } else {
+        const preview = document.getElementById('pub-brand-preview');
+        if (preview && isDarkLogoFile) preview.src = urlInput ? urlInput.value : './logo_apii.png';
+        App.showToast(isDarkLogoFile ? 'Logo latar gelap terunggah. Simpan perubahan untuk menerapkannya.' : 'Logo terunggah sebagai berkas publik wilayah. Simpan perubahan untuk menerapkannya.');
+      }
     } catch (error) {
       App.showToast(error && error.message ? error.message : 'Logo gagal diunggah.', 'error');
     } finally {
@@ -1662,8 +1681,9 @@ window.AppWorkspaces.sistem = (() => {
       const accentChip = preview.querySelector('span');
       if (accentChip) accentChip.style.backgroundColor = accent;
       const darkLogoUrl = document.getElementById('pub-brand-logo-dark-url')?.value || document.getElementById('pub-brand-logo-url')?.value || './logo_apii.png';
+      const safeDarkLogo = /^(https:\/\/|\.\/|\/(?!\/))/i.test(String(darkLogoUrl).trim()) ? String(darkLogoUrl).trim() : './logo_apii.png';
       const darkLogo = preview.querySelector('img');
-      if (darkLogo) darkLogo.src = darkLogoUrl;
+      if (darkLogo) darkLogo.src = safeDarkLogo;
     }
     const portalPreview = document.getElementById('pub-brand-portal-preview');
     if (portalPreview) {
@@ -2495,9 +2515,23 @@ window.AppWorkspaces.sistem = (() => {
                 </label>
                 <span class="text-[10px] text-on-surface-variant">PNG, JPEG, WebP; dioptimasi hingga maksimal 500 KB dan disimpan sebagai aset publik wilayah.</span>
               </div>
+              <div class="mt-3 p-3 rounded-xl border border-surface-container bg-surface-container-lowest">
+                <label for="pub-brand-hero-url" class="block text-[11px] font-bold text-on-surface mb-1">URL foto hero beranda (opsional)</label>
+                <input type="text" inputmode="url" id="pub-brand-hero-url" value="${esc(branding.hero_image_url || '')}" ${isSuperadmin || canSubmitBrandDraft ? '' : 'disabled'} placeholder="Kosongkan untuk placeholder bawaan, atau unggah foto kegiatan" maxlength="1000" class="w-full min-h-[44px] px-3 py-2 rounded-xl bg-surface-container-lowest border border-surface-container-high text-xs" />
+                <label for="pub-brand-hero-alt" class="block text-[11px] font-bold text-on-surface mb-1 mt-2">Keterangan foto hero (alt)</label>
+                <input type="text" id="pub-brand-hero-alt" value="${esc(branding.hero_image_alt || '')}" ${isSuperadmin || canSubmitBrandDraft ? '' : 'disabled'} placeholder="Contoh: Kajian dan diskusi ilmiah APII" maxlength="200" class="w-full min-h-[44px] px-3 py-2 rounded-xl bg-surface-container-lowest border border-surface-container-high text-xs" />
+                <div class="mt-2 flex flex-wrap items-center gap-2">
+                  <label for="pub-brand-hero-file" class="min-h-[44px] px-3 py-2 rounded-xl bg-primary text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${isSuperadmin || canSubmitBrandDraft ? '' : 'opacity-50 pointer-events-none'}">
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">photo_camera</span><span>Unggah foto hero beranda</span>
+                    <input type="file" id="pub-brand-hero-file" accept="image/png,image/jpeg,image/webp" ${isSuperadmin || canSubmitBrandDraft ? '' : 'disabled'} class="sr-only" />
+                  </label>
+                  <span class="text-[10px] text-on-surface-variant">PNG, JPEG, WebP; rasio ideal 3:2, maks. 500 KB setelah optimasi. Tampil di slot hero beranda.</span>
+                </div>
+                <img id="pub-brand-hero-preview" src="${esc(/^(https:\/\/|\.\/|\/(?!\/))/i.test(String(branding.hero_image_url || '').trim()) ? branding.hero_image_url : '')}" alt="${esc(branding.hero_image_alt || 'Pratinjau foto hero beranda')}" class="mt-2 w-full max-w-sm aspect-[3/2] rounded-lg border border-surface-container object-cover ${/^(https:\/\/|\.\/|\/(?!\/))/i.test(String(branding.hero_image_url || '').trim()) ? '' : 'hidden'}" />
+              </div>
               <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div class="rounded-xl border border-surface-container bg-surface-container-lowest p-3"><span class="block text-[10px] font-bold text-on-surface-variant mb-2">Pratinjau situs publik</span><div id="pub-brand-preview-shell" class="min-h-[64px] rounded-lg px-3 py-2 flex items-center gap-2" style="background:${esc(branding.primary_color || '#155C39')};color:#ffffff"><img id="pub-brand-preview" src="${esc(branding.logo_url || './logo_apii.png')}" alt="Pratinjau logo tenant" class="h-10 w-12 rounded bg-white object-contain p-1" /><strong class="text-xs">${esc(scope || 'Tenant')}</strong><span class="ml-auto rounded-full px-2 py-1 text-[10px] font-bold" style="background:${esc(branding.accent_color || '#C7A34A')};color:#1F2937">Beranda</span></div></div>
-                <div class="rounded-xl border border-surface-container bg-surface-container-lowest p-3"><span class="block text-[10px] font-bold text-on-surface-variant mb-2">Pratinjau Portal Pengurus</span><div id="pub-brand-portal-preview" class="min-h-[64px] rounded-lg border px-3 py-2 flex items-center gap-2" style="background:${esc(branding.surface_color || '#FAFAF7')};border-color:${esc(branding.accent_color || '#C7A34A')};color:${esc(branding.primary_color || '#155C39')}"><img src="${esc(branding.logo_url || './logo_apii.png')}" alt="Pratinjau logo portal" class="h-10 w-12 rounded bg-white object-contain p-1" /><strong class="text-xs">Portal ${esc(scope || 'Tenant')}</strong><span class="ml-auto rounded px-2 py-1 text-[10px] font-bold" style="background:${esc(branding.primary_color || '#155C39')};color:#fff">Menu</span></div></div>
+                <div class="rounded-xl border border-surface-container bg-surface-container-lowest p-3"><span class="block text-[10px] font-bold text-on-surface-variant mb-2">Pratinjau situs publik</span><div id="pub-brand-preview-shell" class="min-h-[64px] rounded-lg px-3 py-2 flex items-center gap-2" style="background:${esc(/^#[0-9a-f]{6}$/i.test(branding.primary_color || '') ? branding.primary_color : '#155C39')};color:#ffffff"><img id="pub-brand-preview" src="${esc(/^(https:\/\/|\.\/|\/(?!\/))/i.test(String(branding.logo_url || '').trim()) ? branding.logo_url : './logo_apii.png')}" alt="Pratinjau logo tenant" class="h-10 w-12 rounded bg-white object-contain p-1" /><strong class="text-xs">${esc(scope || 'Tenant')}</strong><span class="ml-auto rounded-full px-2 py-1 text-[10px] font-bold" style="background:${esc(/^#[0-9a-f]{6}$/i.test(branding.accent_color || '') ? branding.accent_color : '#C7A34A')};color:#1F2937">Beranda</span></div></div>
+                <div class="rounded-xl border border-surface-container bg-surface-container-lowest p-3"><span class="block text-[10px] font-bold text-on-surface-variant mb-2">Pratinjau Portal Pengurus</span><div id="pub-brand-portal-preview" class="min-h-[64px] rounded-lg border px-3 py-2 flex items-center gap-2" style="background:${esc(/^#[0-9a-f]{6}$/i.test(branding.surface_color || '') ? branding.surface_color : '#FAFAF7')};border-color:${esc(/^#[0-9a-f]{6}$/i.test(branding.accent_color || '') ? branding.accent_color : '#C7A34A')};color:${esc(/^#[0-9a-f]{6}$/i.test(branding.primary_color || '') ? branding.primary_color : '#155C39')}"><img src="${esc(/^(https:\/\/|\.\/|\/(?!\/))/i.test(String(branding.logo_url || '').trim()) ? branding.logo_url : './logo_apii.png')}" alt="Pratinjau logo portal" class="h-10 w-12 rounded bg-white object-contain p-1" /><strong class="text-xs">Portal ${esc(scope || 'Tenant')}</strong><span class="ml-auto rounded px-2 py-1 text-[10px] font-bold" style="background:${esc(/^#[0-9a-f]{6}$/i.test(branding.primary_color || '') ? branding.primary_color : '#155C39')};color:#fff">Menu</span></div></div>
               </div>
             </div>
             ${[
@@ -2656,7 +2690,7 @@ window.AppWorkspaces.sistem = (() => {
           </div>
           ${isSuperadmin ? `
             <div class="flex flex-wrap items-center gap-2">
-              <button type="button" onclick="App.resetSettingsToDefault('${esc(activeScope)}')" class="min-h-[44px] px-3 py-1.5 rounded-xl border border-surface-container-high text-xs font-semibold hover:bg-surface-container text-on-surface-variant flex items-center gap-1 transition-all">
+              <button type="button" data-ws-action="reset-settings-default" data-arg="${esc(activeScope)}" class="min-h-[44px] px-3 py-1.5 rounded-xl border border-surface-container-high text-xs font-semibold hover:bg-surface-container text-on-surface-variant flex items-center gap-1 transition-all">
                 <span class="material-symbols-outlined text-[15px]">restart_alt</span>
                 <span>Reset Standar</span>
               </button>
@@ -2672,7 +2706,7 @@ window.AppWorkspaces.sistem = (() => {
           ${scopes.map(sc => {
             const isActive = sc.code === activeScope;
             return `
-              <button type="button" onclick="App.switchSettingsScope('${esc(sc.code)}')" class="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 ${isActive ? 'bg-primary text-white shadow-sm ring-2 ring-primary/30' : 'bg-surface-container-lowest border border-surface-container hover:bg-surface-container text-on-surface'}">
+              <button type="button" data-ws-action="switch-settings-scope" data-arg="${esc(sc.code)}" class="min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 ${isActive ? 'bg-primary text-white shadow-sm ring-2 ring-primary/30' : 'bg-surface-container-lowest border border-surface-container hover:bg-surface-container text-on-surface'}">
                 <span class="material-symbols-outlined text-[16px]">${sc.level === 'DPP' ? 'account_balance' : 'domain'}</span>
                 <span>${esc(sc.label)}</span>
                 <span class="text-[10px] font-mono px-1.5 rounded ${isActive ? 'bg-white/20 text-white' : 'bg-surface-container-high text-on-surface-variant'}">${esc(sc.code)}</span>
@@ -3341,7 +3375,7 @@ window.AppWorkspaces.sistem = (() => {
                         <span>Hapus</span>
                       </button>
                     ` : ''}
-                    <button type="button" onclick="App.broadcastCmsWa('${esc(p.id)}')" class="min-h-[44px] px-3 py-1.5 rounded bg-primary hover:bg-primary-container text-white font-bold text-xs flex items-center gap-1 transition-colors">
+                    <button type="button" data-ws-action="broadcast-cms-wa" data-id="${esc(p.id)}" class="min-h-[44px] px-3 py-1.5 rounded bg-primary hover:bg-primary-container text-white font-bold text-xs flex items-center gap-1 transition-colors">
                       <span class="material-symbols-outlined text-[15px]">campaign</span>
                       <span>Broadcast WA</span>
                     </button>
@@ -3729,7 +3763,7 @@ window.AppWorkspaces.sistem = (() => {
             <div class="flex flex-wrap items-center gap-2">
               <label for="sistem-audit-search-input" class="sr-only">Cari log audit WORM</label>
               <input type="text" id="sistem-audit-search-input" value="${esc(auditSearchQuery)}" placeholder="Cari aksi, user, atau entitas..." class="min-h-[44px] px-3 py-1.5 rounded bg-surface-container-lowest border border-surface-container-highest text-xs font-mono focus:ring-2 focus:ring-primary focus:outline-none w-64">
-              <button type="button" onclick="App.filterAuditLogs('${currentAuditFilter === 'SUPERADMIN_OVERRIDE' ? 'ALL' : 'SUPERADMIN_OVERRIDE'}')" class="min-h-[44px] px-3 py-1.5 rounded bg-[#FCF1DF] hover:bg-[#F5E2C3] text-[#7A4B12] border border-[#D9E2DC] font-bold text-xs shrink-0 transition-colors">
+              <button type="button" id="btn-audit-filter-override" data-ws-action="toggle-audit-override" class="min-h-[44px] px-3 py-1.5 rounded bg-[#FCF1DF] hover:bg-[#F5E2C3] text-[#7A4B12] border border-[#D9E2DC] font-bold text-xs shrink-0 transition-colors">
                 Filter Override
               </button>
             </div>
@@ -3780,6 +3814,16 @@ window.AppWorkspaces.sistem = (() => {
     if (!document.getElementById('sistem-audit-shell')) {
       renderAuditSubTab();
       return;
+    }
+    updateAuditFilterUi();
+    renderAuditTableBody();
+  }
+
+  function toggleAuditOverrideFilter() {
+    currentAuditFilter = currentAuditFilter === 'SUPERADMIN_OVERRIDE' ? 'ALL' : 'SUPERADMIN_OVERRIDE';
+    const btn = document.getElementById('btn-audit-filter-override');
+    if (btn) {
+      btn.textContent = currentAuditFilter === 'SUPERADMIN_OVERRIDE' ? 'Tampilkan Semua Log' : 'Filter Override';
     }
     updateAuditFilterUi();
     renderAuditTableBody();
@@ -4600,6 +4644,7 @@ window.AppWorkspaces.sistem = (() => {
     broadcastCmsWa,
     selectDriveFolder,
     filterAuditLogs,
-    setAuditFilter
+    setAuditFilter,
+    toggleAuditOverrideFilter
   };
 })();

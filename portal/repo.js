@@ -408,10 +408,14 @@ const Repo = (() => {
     return envelope;
   }
 
+  const workspaceLoadSeq = {};
+
   async function loadWorkspace(ws, opts = {}) {
     const workspace = String(ws || 'dashboard');
     const session = getActiveSession();
     const tenant = opts.tenant || (session && session.user && session.user.tenantId) || (typeof CONFIG !== 'undefined' ? CONFIG.DEFAULT_TENANT : 'DPP_PUSAT');
+    const seq = (workspaceLoadSeq[workspace] || 0) + 1;
+    workspaceLoadSeq[workspace] = seq;
 
     setStatus(workspace, { state: 'loading', error: null, tenant });
 
@@ -428,15 +432,22 @@ const Repo = (() => {
             return loader({
               workspace,
               tenant,
+              session,
               call,
               state: typeof State !== 'undefined' ? State : null,
               adapters: typeof Adapters !== 'undefined' ? Adapters : null
             });
           }
+          if (typeof loader.shouldLoad === 'function' && !loader.shouldLoad({ tenant, session, workspace })) {
+            return { ok: true, skipped: true };
+          }
           const payload = typeof loader.payload === 'function'
             ? loader.payload({ tenant, session })
             : Object.assign({ wilayah_id: tenant }, loader.payload || {});
           const res = await call(loader.action, payload, loader.options || {});
+          if (seq !== workspaceLoadSeq[workspace]) {
+            return { ok: true, stale: true };
+          }
           if (res.ok && typeof State !== 'undefined') {
             if (typeof loader.apply === 'function') {
               loader.apply(res.data, State.getDb(), {
@@ -452,9 +463,16 @@ const Repo = (() => {
               State.patchDb({ [loader.targetKey]: converted });
             }
           }
+          if (!res.ok && loader.optional && (res.code === 'FORBIDDEN_ROLE' || res.code === 'DIVISION_FORBIDDEN')) {
+            return { ok: true, skipped: true };
+          }
           return res;
         })
       );
+
+      if (seq !== workspaceLoadSeq[workspace]) {
+        return { ok: true, stale: true };
+      }
 
       const failed = results.find(r => !r || !r.ok);
       if (failed) {
@@ -474,6 +492,9 @@ const Repo = (() => {
       setStatus(workspace, { state: 'ready', error: null, tenant });
       return { ok: true, data: results.map(r => r.data) };
     } catch (err) {
+      if (seq !== workspaceLoadSeq[workspace]) {
+        return { ok: true, stale: true };
+      }
       const message = (err && err.message) ? err.message : 'Gagal memuat data ruang kerja.';
       setStatus(workspace, { state: 'error', error: message, code: 'NETWORK', tenant });
       return { ok: false, code: 'NETWORK', error: message };

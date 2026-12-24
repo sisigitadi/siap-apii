@@ -3,48 +3,45 @@
  * Network-First caching for same-origin assets with offline navigation fallback
  */
 
-const CACHE_NAME = 'siap-apii-portal-20261224r4';
+const CACHE_NAME = 'siap-apii-portal-20261224r6';
 const STATIC_ASSETS = [
   './index.html',
-  './styles.css?v=20261224-layout-fix',
-  './tenant-theme.css?v=20261224r4',
+  './styles.css?v=20261224r6',
+  './tenant-theme.css?v=20261224r6',
   './responsive.css?v=20261223-mobile-menu-fix',
   './lib/wilayah.js?v=20261224r4',
   './lib/payment-destinations.js?v=20261224r4',
-  './env.js?v=20261224r4',
   './config.js?v=20261224r4',
   './module-catalog.js?v=20261224r4',
   './state.js?v=20261224r4',
-  './repo.js?v=20261224r4',
-  './adapters.js?v=20261224r4',
-  './demo/core.js?v=20261224r4',
-  './demo/accounts.js?v=20261224r4',
-  './modules/dashboard.js?v=20261224r4',
-  './modules/surat.js?v=20261224r4',
-  './modules/disposisi.js?v=20261224r4',
-  './modules/kas.js?v=20261224r4',
-  './modules/proker.js?v=20261224r4',
-  './modules/keanggotaan.js?v=20261224r4',
-  './modules/advokasi.js?v=20261224r4',
-  './modules/muallaf.js?v=20261224r4',
-  './modules/maktabah.js?v=20261224r4',
-  './modules/sistem.js?v=20261224r4',
-  './lib/qr.js?v=20261224r4',
-  './lib/a4.js?v=20261224r4',
-  './auth.js?v=20261224r4',
-  './workspaces/dashboard.js?v=20261224r4',
-  './workspaces/surat.js?v=20261224r4',
-  './workspaces/disposisi.js?v=20261224r4',
-  './workspaces/kas.js?v=20261224r4',
-  './workspaces/proker.js?v=20261224r4',
-  './workspaces/keanggotaan.js?v=20261224r4',
-  './workspaces/advokasi.js?v=20261224r4',
-  './workspaces/muallaf.js?v=20261224r4',
-  './workspaces/maktabah.js?v=20261224r4',
-  './workspaces/publikasi.js?v=20261224r4',
-  './workspaces/audit.js?v=20261224r4',
-  './workspaces/sistem.js?v=20261224r4',
-  './app.js?v=20261224r4',
+  './repo.js?v=20261224r6',
+  './adapters.js?v=20261224r6',
+  './modules/dashboard.js?v=20261224r6',
+  './modules/surat.js?v=20261224r6',
+  './modules/disposisi.js?v=20261224r6',
+  './modules/kas.js?v=20261224r6',
+  './modules/proker.js?v=20261224r6',
+  './modules/keanggotaan.js?v=20261224r6',
+  './modules/advokasi.js?v=20261224r6',
+  './modules/muallaf.js?v=20261224r6',
+  './modules/maktabah.js?v=20261224r6',
+  './modules/sistem.js?v=20261224r6',
+  './lib/qr.js?v=20261224r6',
+  './lib/a4.js?v=20261224r6',
+  './auth.js?v=20261224r6',
+  './workspaces/dashboard.js?v=20261224r6',
+  './workspaces/surat.js?v=20261224r6',
+  './workspaces/disposisi.js?v=20261224r6',
+  './workspaces/kas.js?v=20261224r6',
+  './workspaces/proker.js?v=20261224r6',
+  './workspaces/keanggotaan.js?v=20261224r6',
+  './workspaces/advokasi.js?v=20261224r6',
+  './workspaces/muallaf.js?v=20261224r6',
+  './workspaces/maktabah.js?v=20261224r6',
+  './workspaces/publikasi.js?v=20261224r6',
+  './workspaces/audit.js?v=20261224r6',
+  './workspaces/sistem.js?v=20261224r6',
+  './app.js?v=20261224r6',
   './manifest.json',
   './logo_apii.png?v=20261224r1'
 ];
@@ -89,6 +86,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.pathname === '/api' || url.pathname.startsWith('/api/') || url.searchParams.has('action')) {
+    return;
+  }
+  if (/\/env\.js$/i.test(url.pathname) || /\/demo\//i.test(url.pathname)) {
     return;
   }
 

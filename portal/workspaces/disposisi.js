@@ -303,12 +303,12 @@ window.AppWorkspaces.disposisi = (() => {
     modal.className = 'fixed inset-0 z-50 bg-[#1F2937]/65 hidden flex items-center justify-center p-4';
     modal.innerHTML = `
       <div class="diwan-modal-card bg-[#FFFFFF] max-w-3xl w-full shadow-float border-2 border-[#1F2937] overflow-hidden flex flex-col max-h-[90vh]">
-        <div class="p-4 bg-[#155C39] text-[#1F2937] border-b border-[#1F2937] flex items-center justify-between gap-2">
+        <div class="p-4 bg-[#155C39] text-white border-b border-[#1F2937] flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
-            <span class="material-symbols-outlined text-[20px] text-[#9A3412]" aria-hidden="true">attachment</span>
+            <span class="material-symbols-outlined text-[20px] text-[#F3E5B6]" aria-hidden="true">attachment</span>
             <h3 id="disposisi-attachment-title" class="font-display font-bold text-sm truncate">Pratinjau Lampiran Surat Masuk</h3>
           </div>
-          <button type="button" onclick="App.closeModal('modal-disposisi-attachment')" class="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[#1F2937]/10 text-[#1F2937]" aria-label="Tutup pratinjau lampiran">
+          <button type="button" onclick="App.closeModal('modal-disposisi-attachment')" class="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-white/15 text-white" aria-label="Tutup pratinjau lampiran">
             <span class="material-symbols-outlined text-[20px]">close</span>
           </button>
         </div>
@@ -707,7 +707,7 @@ window.AppWorkspaces.disposisi = (() => {
                   </div>
                   <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
                     <input type="text" id="disp-catatan-${escapeHtml(sm.id)}" placeholder="Catatan tambahan pimpinan..." aria-label="Catatan tambahan pimpinan" class="min-h-[44px] flex-1 px-3 py-2 rounded border border-surface-container-highest bg-surface-container-lowest text-xs text-on-surface"/>
-                    <button type="button" id="btn-approve-disp-${escapeHtml(sm.id)}" onclick="App.approveDisposisiKetua('${escapeHtml(sm.id)}')" class="min-h-[44px] px-4 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm disabled:opacity-60 disabled:cursor-not-allowed">
+                    <button type="button" id="btn-approve-disp-${escapeHtml(sm.id)}" data-ws-action="approve-disposisi-ketua" data-id="${escapeHtml(sm.id)}" class="min-h-[44px] px-4 py-2 rounded bg-primary text-white font-bold text-xs hover:bg-primary-container shadow-sm disabled:opacity-60 disabled:cursor-not-allowed">
                       Paraf &amp; Terbitkan Disposisi
                     </button>
                   </div>
@@ -735,7 +735,7 @@ window.AppWorkspaces.disposisi = (() => {
               ${userCanReportHere ? `
                 <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
                   <input type="text" id="laporan-disp-${escapeHtml(sm.id)}" placeholder="Tuliskan tindak lanjut Divisi ${escapeHtml((userDivCode || '').toUpperCase())}..." aria-label="Laporan tindak lanjut divisi" class="min-h-[44px] flex-1 px-3 py-2 rounded border border-surface-container-highest bg-surface-container-lowest text-xs text-on-surface"/>
-                  <button type="button" id="btn-report-disp-${escapeHtml(sm.id)}" onclick="App.submitLaporanDisposisi('${escapeHtml(sm.id)}')" class="min-h-[44px] px-4 py-2 rounded bg-primary-container text-white font-bold text-xs hover:bg-primary shadow-sm disabled:opacity-60 disabled:cursor-not-allowed">
+                  <button type="button" id="btn-report-disp-${escapeHtml(sm.id)}" data-ws-action="submit-laporan-disposisi" data-id="${escapeHtml(sm.id)}" class="min-h-[44px] px-4 py-2 rounded bg-primary-container text-white font-bold text-xs hover:bg-primary shadow-sm disabled:opacity-60 disabled:cursor-not-allowed">
                     Kirim Laporan Divisi
                   </button>
                 </div>

@@ -3,13 +3,12 @@
  * Network-First caching for same-origin assets with offline navigation fallback
  */
 
-const CACHE_NAME = 'siap-apii-public-20261224r3';
+const CACHE_NAME = 'siap-apii-public-20261224r6';
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './styles.css',
-  './tenant-theme.css',
-  './env.js',
+  './styles.css?v=20261224r6',
+  './tenant-theme.css?v=20261224r6',
   './config.js?v=20261224r3',
   './module-catalog.js',
   './lib/qr.js',
@@ -61,6 +60,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.searchParams.has('action')) {
+    return;
+  }
+  if (/\/env\.js$/i.test(url.pathname)) {
     return;
   }
 

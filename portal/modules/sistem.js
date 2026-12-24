@@ -559,12 +559,6 @@ const SistemModule = (() => {
               }
               return res;
             }),
-            call('getPublicContentList', { wilayah_id: tenant }).then((res) => {
-              if (res.ok && res.data && Array.isArray(res.data.list)) {
-                db.cms = res.data.list.map(fromServerCms);
-              }
-              return res;
-            }),
             call('getDriveVaultSummary', { wilayah_id: tenant }).then((res) => {
               if (res.ok && res.data) {
                 db.drive = Array.isArray(res.data.files) ? res.data.files.map(fromServerDriveFile) : [];
@@ -587,7 +581,18 @@ const SistemModule = (() => {
             })
           ];
 
-          if (['superadmin', 'pengawas', 'pembina', 'ketua'].includes(role)) {
+          const canReadPublicContent = role === 'superadmin' || role === 'sekretaris'
+            || (role === 'ketua_divisi' && String((user && user.divisi) || '').toLowerCase() === 'humas');
+          if (canReadPublicContent) {
+            tasks.push(call('getPublicContentList', { wilayah_id: tenant }).then((res) => {
+              if (res.ok && res.data && Array.isArray(res.data.list)) {
+                db.cms = res.data.list.map(fromServerCms);
+              }
+              return res;
+            }));
+          }
+
+          if (['superadmin', 'pengawas', 'pembina'].includes(role)) {
             tasks.push(call('getSettingsAudit', {}).then((res) => {
               if (res.ok && res.data && Array.isArray(res.data.list)) {
                 db.settingsAudit = res.data.list.map(fromServerSettingsAudit);

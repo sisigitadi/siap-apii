@@ -213,7 +213,7 @@ window.AppWorkspaces.publikasi = (() => {
           </div>
           <p class="mt-2 text-xs text-[#6B6257]">Kosongkan waktu mulai untuk terbit langsung. Setelah waktu akhir, konten otomatis hilang dari daftar publik dan RSVP agenda ditutup.</p>
         </fieldset>
-        ${canManageAgendaRegistration() ? `<fieldset class="mt-4 rounded-lg border border-sky-200 bg-sky-50 p-3">
+        ${canManageAgendaRegistration() && knownCategory === 'AGENDA' ? `<fieldset class="mt-4 rounded-lg border border-sky-200 bg-sky-50 p-3">
           <legend class="px-1 text-sm font-semibold text-sky-950">Pendaftaran agenda</legend>
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="block text-sm font-semibold text-sky-950">Kuota peserta <span class="font-normal">(0 = tanpa batas)</span>
@@ -484,9 +484,22 @@ window.AppWorkspaces.publikasi = (() => {
       else App.showToast(payload.status === 'PUBLISHED' ? 'Konten wilayah sudah terbit.' : 'Konten wilayah tersimpan.');
     } catch (err) {
       formError = err && err.message ? err.message : 'Konten gagal disimpan.';
-    } finally {
+      const errNode = form.querySelector('[data-pub-form-error]') || document.querySelector('[data-pub-form-error]');
+      if (errNode) {
+        errNode.textContent = formError;
+        errNode.classList.remove('hidden');
+      } else {
+        App.showToast(formError, 'error');
+      }
+      const submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = false;
       busy = false;
-      renderForm();
+      return;
+    } finally {
+      if (busy) {
+        busy = false;
+        renderForm();
+      }
     }
   }
 

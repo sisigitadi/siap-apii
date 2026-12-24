@@ -1556,19 +1556,22 @@ const State = (() => {
       logo_url: String(rawBranding.logo_url || rawBranding.logoUrl || '').trim(),
       logo_dark_url: String(rawBranding.logo_dark_url || rawBranding.logoDarkUrl || '').trim(),
       favicon_url: String(rawBranding.favicon_url || rawBranding.faviconUrl || '').trim(),
+      hero_image_url: String(rawBranding.hero_image_url || rawBranding.heroImageUrl || '').trim(),
+      hero_image_alt: String(rawBranding.hero_image_alt || rawBranding.heroImageAlt || '').trim().slice(0, 200),
       secondary_color: /^#[0-9a-fA-F]{6}$/.test(String(rawBranding.secondary_color || rawBranding.secondaryColor || '')) ? String(rawBranding.secondary_color || rawBranding.secondaryColor).toUpperCase() : '',
       font_family: ['Jost', 'Source Serif 4'].includes(String(rawBranding.font_family || rawBranding.fontFamily || '')) ? String(rawBranding.font_family || rawBranding.fontFamily) : 'Jost',
       primary_color: /^#[0-9a-fA-F]{6}$/.test(String(rawBranding.primary_color || rawBranding.primaryColor || '')) ? String(rawBranding.primary_color || rawBranding.primaryColor).toUpperCase() : '',
       accent_color: /^#[0-9a-fA-F]{6}$/.test(String(rawBranding.accent_color || rawBranding.accentColor || '')) ? String(rawBranding.accent_color || rawBranding.accentColor).toUpperCase() : '',
       surface_color: /^#[0-9a-fA-F]{6}$/.test(String(rawBranding.surface_color || rawBranding.surfaceColor || '')) ? String(rawBranding.surface_color || rawBranding.surfaceColor).toUpperCase() : ''
     };
-    const allowedHomeSections = ['beranda', 'profil', 'peta', 'warta', 'agenda', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak'];
+    const allowedSectionOrder = ['beranda', 'warta', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak'];
+    const allowedModuleAnchors = ['beranda', 'profil', 'peta', 'warta', 'agenda', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak'];
     let rawHomeOrder = src.section_order !== undefined ? src.section_order : src.PUBLIC_SECTION_ORDER;
     if (typeof rawHomeOrder === 'string') {
       try { rawHomeOrder = JSON.parse(rawHomeOrder); } catch (_e) { rawHomeOrder = rawHomeOrder.split(','); }
     }
-    const sectionOrder = Array.isArray(rawHomeOrder) ? rawHomeOrder.map(value => String(value || '').trim().toLowerCase()).filter((value, index, list) => allowedHomeSections.includes(value) && list.indexOf(value) === index) : [];
-    allowedHomeSections.forEach(value => { if (!sectionOrder.includes(value)) sectionOrder.push(value); });
+    const sectionOrder = Array.isArray(rawHomeOrder) ? rawHomeOrder.map(value => String(value || '').trim().toLowerCase()).filter((value, index, list) => allowedSectionOrder.includes(value) && list.indexOf(value) === index) : [];
+    allowedSectionOrder.forEach(value => { if (!sectionOrder.includes(value)) sectionOrder.push(value); });
     const moduleDefaults = typeof window.PublicModuleLayoutDefaults === 'function' ? window.PublicModuleLayoutDefaults() : [];
     const moduleIds = moduleDefaults.map(item => item.id);
     const normalizeModuleLayout = (rawValue, emptyIfMissing = false) => {
@@ -1583,7 +1586,7 @@ const State = (() => {
         const raw = moduleById.get(item.id) || {};
         const source = ['tenant', 'follow_dpp', 'combined', 'locked'].includes(String(raw.source || item.source)) ? String(raw.source || item.source) : item.source;
         const layout = ['standard', 'feature', 'cards', 'list'].includes(String(raw.layout || item.layout)) ? String(raw.layout || item.layout) : item.layout;
-        const after = allowedHomeSections.includes(String(raw.after || item.after)) ? String(raw.after || item.after) : item.after;
+        const after = allowedModuleAnchors.includes(String(raw.after || item.after)) ? String(raw.after || item.after) : item.after;
         return {
           id: item.id,
           order: Number.isInteger(Number(raw.order)) ? Math.max(0, Math.min(33, Number(raw.order))) : moduleIndex,

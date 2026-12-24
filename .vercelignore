@@ -5,6 +5,7 @@ build/
 dist/
 assets/
 graphify-out/
+outputs/
 node_modules/
 .github/
 .gas-sync/

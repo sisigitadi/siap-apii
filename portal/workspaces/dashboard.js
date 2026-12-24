@@ -236,7 +236,7 @@ window.AppWorkspaces.dashboard = (() => {
     if (role === 'bendahara') {
       kasTrxList.forEach((t) => {
         const st = String(t.statusApproval || '').toUpperCase();
-        if (isInUserTenant(t.tenantId, user) && (st === 'PENDING_BENDAHARA' || st === 'VERIFIKASI_BENDAHARA')) {
+        if (isInUserTenant(t.tenantId, user) && (st === 'PENDING_BENDAHARA' || st === 'VERIFIKASI_BENDAHARA' || (st === 'DRAFT' && String(t.tipe || '').toUpperCase() === 'KELUAR'))) {
           countsBySource.kas++;
           const isPublicMasuk = String(t.tipe || '').toUpperCase() === 'MASUK';
           items.push({
@@ -565,7 +565,7 @@ window.AppWorkspaces.dashboard = (() => {
       content.innerHTML = '';
       return;
     }
-    content.innerHTML = `<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p class="text-[10px] font-bold uppercase tracking-wide text-emerald-900">${esc(tenantName)}</p><h2 class="mt-1 text-base font-bold text-[#1F2937]">${esc(item.title)}</h2><p class="mt-1 text-sm text-[#4B5563]">${esc(item.text)}</p></div><button type="button" onclick="App.switchWorkspace('${esc(item.workspace)}')" class="min-h-[44px] shrink-0 rounded-lg bg-emerald-800 px-4 py-2 text-sm font-bold text-white">${esc(item.label)}</button></div>`;
+    content.innerHTML = `<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p class="text-[10px] font-bold uppercase tracking-wide text-emerald-900">${esc(tenantName)}</p><h2 class="mt-1 text-base font-bold text-[#1F2937]">${esc(item.title)}</h2><p class="mt-1 text-sm text-[#4B5563]">${esc(item.text)}</p></div><button type="button" data-ws-action="switch-workspace" data-workspace="${esc(item.workspace)}" class="min-h-[44px] shrink-0 rounded-lg bg-emerald-800 px-4 py-2 text-sm font-bold text-white">${esc(item.label)}</button></div>`;
   }
 
   function renderNationalOverviewPanel(user, db, wilayahList) {
@@ -645,7 +645,7 @@ window.AppWorkspaces.dashboard = (() => {
                 <td class="px-4 py-3 text-center font-semibold text-on-surface tabular-nums">${Number(w.active_anggota || 0)}</td>
                 <td class="px-4 py-3 text-center font-semibold text-on-surface tabular-nums">${Number(w.upcoming_rsvp_count || 0)}</td>
                 <td class="px-4 py-3 text-right">
-                  <button type="button" onclick="App.switchTenant('${esc(wCode)}')" class="min-h-[44px] px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white font-bold text-xs whitespace-nowrap transition-colors">Buka Wilayah</button>
+                  <button type="button" data-ws-action="switch-tenant" data-arg="${esc(wCode)}" class="min-h-[44px] px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white font-bold text-xs whitespace-nowrap transition-colors">Buka Wilayah</button>
                 </td>
               </tr>
             `;
@@ -784,9 +784,9 @@ window.AppWorkspaces.dashboard = (() => {
               <div>
                 <span class="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-[3px] bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]">RINGKASAN KADER DIVISI</span>
                 <h3 class="font-bold text-sm text-on-surface mt-2">Tidak Ada Antrean Persetujuan Struktural</h3>
-                <p class="text-xs text-on-surface-variant mt-1">Peran Anggota Divisi berfokus pada pelaksanaan kegiatan divisi (${myProkerCount} program kerja aktif) dan pembelajaran di Maktabah.</p>
+                <p class="text-xs text-on-surface-variant mt-1">Peran Anggota Divisi berfokus pada kartu keanggotaan (${myProkerCount} program kerja divisi tercatat) dan pembelajaran di Maktabah.</p>
               </div>
-              <button type="button" onclick="App.switchWorkspace('proker')" class="min-h-[44px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-white text-xs font-bold shrink-0">Buka Program Kerja</button>
+              <button type="button" data-ws-action="switch-workspace" data-workspace="keanggotaan" class="min-h-[44px] px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-white text-xs font-bold shrink-0">Buka Keanggotaan</button>
             </div>
           `;
         } else {
@@ -814,7 +814,7 @@ window.AppWorkspaces.dashboard = (() => {
             </div>
             <div class="mt-4 pt-3 border-t border-[#D9E2DC] flex items-center justify-between gap-2">
               <span class="tabular-nums text-xs font-semibold text-[#4B5563] truncate">${esc(item.footerLeft)}</span>
-              <button type="button" onclick="App.switchWorkspace('${esc(item.workspace)}', { recordId: '${esc(item.id)}', subTab: '${esc(item.subTab || '')}' })" class="min-h-[44px] px-2.5 text-xs font-bold text-[#9A3412] hover:underline whitespace-nowrap shrink-0">${esc(item.btnLabel)} &rarr;</button>
+              <button type="button" data-ws-action="switch-workspace" data-workspace="${esc(item.workspace)}" data-id="${esc(item.id)}" data-subtab="${esc(item.subTab || '')}" class="min-h-[44px] px-2.5 text-xs font-bold text-[#9A3412] hover:underline whitespace-nowrap shrink-0">${esc(item.btnLabel)} &rarr;</button>
             </div>
           </div>
         `).join('');
@@ -843,7 +843,8 @@ window.AppWorkspaces.dashboard = (() => {
     }
 
     const balMap = (db.kas && db.kas.balances) ? db.kas.balances : {};
-    const balances = tenantId === 'ALL'
+    const isNationalCashScope = tenantId === 'ALL' || (user.role === 'superadmin' && (!tenantId || tenantId === 'DPP_PUSAT'));
+    const balances = isNationalCashScope
       ? Object.entries(balMap).filter(([code]) => code !== 'ALL').map(([, value]) => value)
       : [balMap[tenantId]].filter(Boolean);
     const totalKas = balances.reduce((sum, value) => sum + (Number(value.AMIL_OPERASIONAL) || 0)
@@ -899,10 +900,10 @@ window.AppWorkspaces.dashboard = (() => {
         const deadlockTotal = deadlockQueue.length;
         const firstDeadlock = deadlockQueue[0] || null;
         const deadlockBtnHtml = user.role === 'superadmin'
-          ? `<button type="button" onclick="App.switchWorkspace('sistem'); App.switchSistemSubTab('deadlock');" class="min-h-[44px] px-3 py-2 rounded bg-[#B45309] hover:bg-amber-800 text-white text-xs font-bold shrink-0">Panel Deadlock</button>`
+          ? `<button type="button" data-ws-action="switch-workspace-subtab" data-workspace="sistem" data-subtab="deadlock" class="min-h-[44px] px-3 py-2 rounded bg-[#B45309] hover:bg-amber-800 text-white text-xs font-bold shrink-0">Panel Deadlock</button>`
           : (firstDeadlock
-            ? `<button type="button" onclick="App.switchWorkspace('${esc(firstDeadlock.workspace || 'surat')}', { recordId: '${esc(firstDeadlock.id)}' })" class="min-h-[44px] px-3 py-2 rounded bg-primary hover:bg-primary-container text-white text-xs font-bold shrink-0">Tinjau Antrean</button>`
-            : `<button type="button" onclick="App.switchWorkspace('surat')" class="min-h-[44px] px-3 py-2 rounded bg-primary-container hover:bg-primary text-white text-xs font-bold shrink-0">Semua Tuntas</button>`);
+            ? `<button type="button" data-ws-action="switch-workspace" data-workspace="${esc(firstDeadlock.workspace || 'surat')}" data-id="${esc(firstDeadlock.id)}" class="min-h-[44px] px-3 py-2 rounded bg-primary hover:bg-primary-container text-white text-xs font-bold shrink-0">Tinjau Antrean</button>`
+            : `<button type="button" data-ws-action="switch-workspace" data-workspace="surat" class="min-h-[44px] px-3 py-2 rounded bg-primary-container hover:bg-primary text-white text-xs font-bold shrink-0">Semua Tuntas</button>`);
 
         let summaryCardsHtml = '';
         if (user.role === 'superadmin') {
@@ -923,7 +924,7 @@ window.AppWorkspaces.dashboard = (() => {
                   ${drivePct >= 90 ? 'Kritis (>= 90%): Segera arsipkan atau bersihkan Recycle Bin!' : (drivePct >= 80 ? 'Peringatan (>= 80%): Mendekati batas kapasitas.' : `Kapasitas Vault Nasional aman (${fileCount} berkas terindeks).`)}
                 </p>
               </div>
-              <button type="button" onclick="App.switchWorkspace('sistem'); App.switchSistemSubTab('drive');" class="min-h-[44px] px-3 py-2 rounded bg-primary-container hover:bg-primary text-white text-xs font-bold shrink-0">Buka Vault</button>
+              <button type="button" data-ws-action="switch-workspace-subtab" data-workspace="sistem" data-subtab="drive" class="min-h-[44px] px-3 py-2 rounded bg-primary-container hover:bg-primary text-white text-xs font-bold shrink-0">Buka Vault</button>
             </div>
           `;
         }

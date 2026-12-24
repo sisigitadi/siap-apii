@@ -374,10 +374,38 @@ const Auth = (() => {
     }
   }
 
+  let storageSyncBound = false;
+
   function init() {
     syncDemoReferenceVisibility();
     ensureDemoBanner();
     loadStoredSession();
+    if (!storageSyncBound && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      storageSyncBound = true;
+      window.addEventListener('storage', (event) => {
+        if (event.key !== STORAGE_KEY) return;
+        const prevToken = currentSession && currentSession.token ? currentSession.token : '';
+        const prevUser = currentSession && currentSession.user ? (currentSession.user.id || currentSession.user.username) : '';
+        if (!event.newValue) {
+          clearSessionState();
+          if (typeof App !== 'undefined' && typeof App.onSessionLoggedOut === 'function') {
+            App.onSessionLoggedOut({ skipToast: true, preserveInput: false });
+          }
+          return;
+        }
+        try {
+          const parsed = JSON.parse(event.newValue);
+          const nextToken = parsed && parsed.token ? parsed.token : '';
+          const nextUser = parsed && parsed.user ? (parsed.user.id || parsed.user.username) : '';
+          if (nextToken && (nextToken !== prevToken || nextUser !== prevUser)) {
+            currentSession = parsed;
+            if (typeof window.location !== 'undefined' && typeof window.location.reload === 'function') {
+              window.location.reload();
+            }
+          }
+        } catch (_e) {}
+      });
+    }
   }
 
   async function login(username, password, mandateId = '') {

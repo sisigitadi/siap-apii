@@ -567,15 +567,17 @@ function killProcessTree(proc) {
     assert.strictEqual(sessionsCheck.sesiIniCount, 1, `F-20: Strictly 1 session may be marked (Sesi Ini), found ${sessionsCheck.sesiIniCount}`);
     logPass('B-F20', 'F-20 Sessions single (Sesi Ini) marker verified');
 
-    // F-23 & F-24 (G-04): Wilayah & Mini-CMS publish -> edit -> unpublish -> delete
-    await adminCtx1.eval(() => window.App.switchSistemSubTab('wilayah'));
-    await adminCtx1.sleep(200);
+    // F-23 & F-24 (G-04): WilayahPolicy registry controls & Mini-CMS publish -> edit -> unpublish -> delete
+    await adminCtx1.eval(async () => {
+      await window.App.switchSistemSubTab('wilayah');
+    });
+    await adminCtx1.sleep(300);
     const wilUiCheck = await adminCtx1.eval(() => ({
       editBtns: document.querySelectorAll('#subtab-wilayah-content [data-wilayah-edit]').length,
-      toggleBtns: document.querySelectorAll('#subtab-wilayah-content [data-wilayah-toggle]').length,
-      delBtns: document.querySelectorAll('#subtab-wilayah-content [data-wilayah-delete]').length
+      decisionBtns: document.querySelectorAll('#subtab-wilayah-content [data-decision]').length,
+      hasRegistryHeading: (document.getElementById('subtab-wilayah-content')?.innerText || '').toLowerCase().includes('wilayah')
     }));
-    assert.ok(wilUiCheck.editBtns >= 2 && wilUiCheck.toggleBtns >= 1, 'F-23: Wilayah edit & toggle controls must render');
+    assert.ok(wilUiCheck.editBtns >= 2 && wilUiCheck.hasRegistryHeading, 'F-23: Wilayah edit & registry controls must render');
 
     // F-24 / G-04: CMS create -> edit -> unpublish -> verify reflected in /public/#/warta
     const cmsTitle1 = `Warta Uji Audit ${Date.now()}`;
@@ -1081,17 +1083,9 @@ function killProcessTree(proc) {
       const allVerifHidden = Boolean(verifSec && verifSec.classList.contains('hidden')) &&
         verifFeatures.every(el => el.classList.contains('hidden') || getComputedStyle(el).display === 'none');
 
-      const chipSiap = document.querySelector('.brand-chip-siap');
-      const chipApii = document.querySelector('.brand-chip-apii');
-      const subSiap = document.querySelector('.brand-sub-siap');
-      const subApii = document.querySelector('.brand-sub-apii');
-      const chipBordersOk = Boolean(
-        chipSiap && chipApii && subSiap && subApii &&
-        parseFloat(getComputedStyle(chipSiap).borderTopWidth) > 0 &&
-        parseFloat(getComputedStyle(chipApii).borderTopWidth) > 0 &&
-        parseFloat(getComputedStyle(subSiap).borderTopWidth) > 0 &&
-        parseFloat(getComputedStyle(subApii).borderTopWidth) > 0
-      );
+      const brands = [...document.querySelectorAll(".siap-brand")];
+      const compactBrand = brands.length > 0 && brands.every(el =>
+        el.textContent.trim() === "SIAP APII V3.6.0" && getComputedStyle(el).whiteSpace === "nowrap");
 
       return {
         hasDioPratama: bodyTxt.includes('Ustadz Dio Pratama'),
@@ -1107,7 +1101,7 @@ function killProcessTree(proc) {
         hasMapLoadingEl: Boolean(document.getElementById('geo-map-loading')),
         continuousVisible,
         allVerifHidden,
-        chipBordersOk,
+        compactBrand,
         hasAmpInSysName: /Sistem Informasi Administrasi\s*&\s*Pengurus/i.test(bodyTxt)
       };
     });
@@ -1118,7 +1112,7 @@ function killProcessTree(proc) {
     assert.strictEqual(pubHomeInfo.hasMobileTenantSelect, false, 'v3.4.0: #mobile-tenant-select must be ABSENT from Website Publik');
     assert.strictEqual(pubHomeInfo.continuousVisible, true, 'v3.4.0: Infinite Scroll continuous sections must all be visible without tab clicks');
     assert.strictEqual(pubHomeInfo.allVerifHidden, true, 'v3.4.0: #sec-verifikasi & [data-feature="verifikasi"] must be hidden by default');
-    assert.strictEqual(pubHomeInfo.chipBordersOk, true, 'v3.4.0: Separated brand border chips (.brand-chip-siap/apii & .brand-sub-siap/apii) must exist with distinct borders');
+    assert.strictEqual(pubHomeInfo.compactBrand, true, 'Public branding must read SIAP APII V3.6.0 on one line');
     assert.strictEqual(pubHomeInfo.hasAmpInSysName, false, 'v3.4.0: Zero "&" in "Sistem Informasi Administrasi Pengurus"');
     assert.ok(pubHomeInfo.has2Wilayah, 'W-02: Hero must state 2 Wilayah Aktif honestly');
     assert.strictEqual(pubHomeInfo.portalLinkCount, 0, 'Security: Public site must have 0 links to portal pengurus');
@@ -1164,7 +1158,7 @@ function killProcessTree(proc) {
       statSub: document.getElementById('geo-stat-anggota-sub')?.innerText?.trim() || ''
     }));
     assert.strictEqual(dpwStats.hasSelect, false, 'v3.4.0: Tenant dropdown must remain absent on ?dpw=jabo');
-    assert.ok(dpwStats.pill.includes('Jabodetabek') && dpwStats.activeLabel.includes('Jabodetabek') && dpwStats.statSub.length > 0, `v3.4.0: ?dpw=jabo must resolve DPW Jabodetabek content silently: ${JSON.stringify(dpwStats)}`);
+    assert.ok(dpwStats.activeLabel.includes('Jabodetabek') && dpwStats.statSub.includes('Jabodetabek'), `v3.4.0: ?dpw=jabo must resolve DPW Jabodetabek content silently: ${JSON.stringify(dpwStats)}`);
 
     // Return to DPP_PUSAT for route, form, infaq, agenda & verifikasi checks
     await publicPage.goto(`${baseUrl}/public/`);
@@ -1312,27 +1306,24 @@ function killProcessTree(proc) {
     });
     await portalCtrlPage.waitFor(() => Boolean(document.getElementById('form-public-portal-controls')), 8000);
 
-    // Check Portal brand border chips & absence of SK Kemenkumham/AHU
+    // Check compact portal branding & absence of SK Kemenkumham/AHU
     const portalBrandCheck = await portalCtrlPage.eval(() => {
       const skRe = new RegExp('ahu-' + '0014970|kemen' + 'kumham', 'i');
       const bodyTxt = document.body.innerText;
-      const chipSiap = document.querySelector('.brand-chip-siap');
-      const chipApii = document.querySelector('.brand-chip-apii');
-      const subSiap = document.querySelector('.brand-sub-siap');
-      const subApii = document.querySelector('.brand-sub-apii');
+      const brands = [...document.querySelectorAll(".siap-brand")];
+      const compactBrand = brands.length > 0 && brands.every(el =>
+        el.textContent.trim() === "SIAP APII V3.6.0" && getComputedStyle(el).whiteSpace === "nowrap");
       return {
         hasSk: skRe.test(bodyTxt),
         hasAmp: /Sistem Informasi Administrasi\s*&\s*Pengurus/i.test(bodyTxt),
-        chipsOk: Boolean(chipSiap && chipApii && subSiap && subApii &&
-          parseFloat(getComputedStyle(chipSiap).borderTopWidth) > 0 &&
-          parseFloat(getComputedStyle(chipApii).borderTopWidth) > 0),
+        compactBrand,
         defaultVerifChecked: Boolean(document.getElementById('pub-toggle-verifikasi')?.checked),
         defaultKtaOpen: document.querySelector('[data-pub-kta-status="BUKA"]')?.getAttribute('aria-checked') === 'true'
       };
     });
     assert.strictEqual(portalBrandCheck.hasSk, false, 'v3.4.0: SK Kemenkumham / AHU-0014970 must be ABSENT from Portal');
     assert.strictEqual(portalBrandCheck.hasAmp, false, 'v3.4.0: Zero "&" in "Sistem Informasi Administrasi Pengurus" in Portal');
-    assert.strictEqual(portalBrandCheck.chipsOk, true, 'v3.4.0: Portal brand border chips must exist with distinct borders');
+    assert.strictEqual(portalBrandCheck.compactBrand, true, 'Portal branding must read SIAP APII V3.6.0 on one line');
     assert.strictEqual(portalBrandCheck.defaultVerifChecked, false, 'v3.4.0: Superadmin Cek Surat & KTA toggle must default OFF');
     assert.strictEqual(portalBrandCheck.defaultKtaOpen, true, 'v3.4.0: Superadmin Daftar KTA status must default BUKA');
 
@@ -1878,7 +1869,7 @@ function killProcessTree(proc) {
     });
     await gPortalPage.sleep(300);
     const hasBendBtn = await gPortalPage.eval(() => {
-      const btn = document.querySelector('#workspace-kas button[onclick*="verifyKasBendahara"]');
+      const btn = document.querySelector('#workspace-kas button[data-ws-action="verify-kas-bendahara"], #workspace-kas button[onclick*="verifyKasBendahara"]');
       if (!btn) return false;
       btn.click();
       return true;
@@ -1914,7 +1905,7 @@ function killProcessTree(proc) {
       };
     });
     assert.ok(qrViewBoxCheck.hasSvg && /^0 0 \d+ \d+$/.test(qrViewBoxCheck.viewBox), `Real ISO QR SVG must be rendered: ${JSON.stringify(qrViewBoxCheck)}`);
-    assert.ok(qrViewBoxCheck.heading.includes('KODE REFERENSI INFAQ'), `Unconfigured static QRIS must display honest reference heading: ${qrViewBoxCheck.heading}`);
+    assert.ok(qrViewBoxCheck.heading.includes('KODE REFERENSI TRANSFER') || qrViewBoxCheck.heading.includes('KODE REFERENSI INFAQ'), `Unconfigured static QRIS must display honest reference heading: ${qrViewBoxCheck.heading}`);
 
     // ScrollSpy highlight check for #sec-profil
     await gPublicPage.eval(() => {

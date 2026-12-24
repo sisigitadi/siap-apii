@@ -29,16 +29,12 @@
   background-color: var(--tenant-accent, #c7a34a);
 }
 
-.public-pillars-band,
 .public-site-footer {
   background-color: var(--tenant-primary, #155c39);
 }
 
 .public-pillars-band {
   background-color: var(--tenant-secondary, #0f4a2e);
-}
-
-.public-pillars-band {
   border-top-color: var(--tenant-accent, #c7a34a);
 }
 
@@ -71,6 +67,27 @@
 .public-site-footer .public-footer-logo-frame {
   background-color: var(--tenant-primary, #155c39);
   border-color: var(--tenant-accent, #c7a34a);
+}
+
+.siap-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .4em;
+  white-space: nowrap;
+}
+.siap-brand > span {
+  font-size: max(.625em, .6875rem);
+  line-height: 1.2;
+  padding: .24em .55em;
+  border-radius: 999px;
+  background: #eaf3ed;
+  color: #155c39;
+}
+#mobile-nav-drawer .siap-brand { font-size: 1rem; }
+.public-site-footer .siap-brand { font-size: 1.125rem; color: white; }
+@media (max-width: 359px) {
+  .public-site-header .public-logo-frame { width: 3rem; }
+  .public-site-header .siap-brand { font-size: 1rem; }
 }
 
 body.public-tenant-host-blocked .public-site-header,

@@ -89,6 +89,11 @@
         },
         {
           action: 'getKasBalances',
+          shouldLoad: ({ session }) => {
+            const role = session && session.user ? session.user.role : '';
+            return ['superadmin', 'ketua', 'bendahara', 'pembina', 'pengawas'].includes(role);
+          },
+          optional: true,
           payload: ({ tenant }) => ({ wilayah_id: tenant }),
           apply: (data, db, ctx) => {
             if (isDemoMode()) return;
@@ -97,6 +102,11 @@
         },
         {
           action: 'getSuratList',
+          shouldLoad: ({ session }) => {
+            const role = session && session.user ? session.user.role : '';
+            return ['superadmin', 'ketua', 'sekretaris', 'pengawas'].includes(role);
+          },
+          optional: true,
           payload: (ctx) => ({ wilayah_id: resolveWilayahScope(ctx) }),
           apply: (data, db) => {
             if (isDemoMode() || !db || !data) return;
@@ -105,6 +115,11 @@
         },
         {
           action: 'getSuratMasukList',
+          shouldLoad: ({ session }) => {
+            const role = session && session.user ? session.user.role : '';
+            return ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi'].includes(role);
+          },
+          optional: true,
           payload: (ctx) => ({ wilayah_id: resolveWilayahScope(ctx) }),
           apply: (data, db) => {
             if (isDemoMode() || !db || !data) return;
@@ -120,6 +135,11 @@
         },
         {
           action: 'getKeuanganList',
+          shouldLoad: ({ session }) => {
+            const role = session && session.user ? session.user.role : '';
+            return ['superadmin', 'ketua', 'bendahara', 'pembina', 'pengawas'].includes(role);
+          },
+          optional: true,
           payload: (ctx) => ({ wilayah_id: resolveWilayahScope(ctx) }),
           apply: (data, db) => {
             if (isDemoMode() || !db || !data) return;
@@ -129,6 +149,11 @@
         },
         {
           action: 'getPendaftarList',
+          shouldLoad: ({ session }) => {
+            const role = session && session.user ? session.user.role : '';
+            return ['superadmin', 'ketua', 'sekretaris', 'pembina', 'anggota_divisi'].includes(role);
+          },
+          optional: true,
           payload: (ctx) => ({ wilayah_id: resolveWilayahScope(ctx) }),
           apply: (data, db, ctx) => {
             if (isDemoMode() || !db || !data) return;
@@ -143,6 +168,11 @@
         },
         {
           action: 'getKtaList',
+          shouldLoad: ({ session }) => {
+            const role = session && session.user ? session.user.role : '';
+            return ['superadmin', 'ketua', 'sekretaris', 'pembina', 'anggota_divisi'].includes(role);
+          },
+          optional: true,
           payload: (ctx) => ({ wilayah_id: resolveWilayahScope(ctx) }),
           apply: (data, db, ctx) => {
             if (isDemoMode() || !db || !data) return;
@@ -167,6 +197,11 @@
         },
         {
           action: 'getDivisiPrograms',
+          shouldLoad: ({ session }) => {
+            const role = session && session.user ? session.user.role : '';
+            return ['superadmin', 'ketua', 'bendahara', 'pembina', 'pengawas', 'ketua_divisi'].includes(role);
+          },
+          optional: true,
           payload: (ctx) => ({ wilayah_id: resolveWilayahScope(ctx) }),
           apply: (data, db) => {
             if (isDemoMode() || !db || !data) return;
@@ -210,15 +245,19 @@
           if (!user || !db) return { ok: true };
 
           const reqScope = resolveWilayahScope({ tenant, session: { user } });
-          try {
-            const advRes = await call('getAdvokasiList', { wilayah_id: reqScope });
-            if (!isDemoMode() && advRes && advRes.ok && advRes.data && Array.isArray(advRes.data.list)) {
-              const mod = (typeof window !== 'undefined' && (window.AdvokasiModule || (window.AppModules && window.AppModules.advokasi))) || null;
-              db.advokasi = (mod && typeof mod.fromServerAdvokasi === 'function')
-                ? advRes.data.list.map(mod.fromServerAdvokasi).filter(Boolean)
-                : convertArray(advRes.data.list, 'AdvokasiModule', 'fromServerAdvokasi');
-            }
-          } catch (_e) {}
+          const canReadAdvokasi = ['superadmin', 'ketua', 'pembina'].includes(user.role)
+            || (user.role === 'ketua_divisi' && String(user.divisi || '').toLowerCase() === 'hukum');
+          if (canReadAdvokasi) {
+            try {
+              const advRes = await call('getAdvokasiList', { wilayah_id: reqScope });
+              if (!isDemoMode() && advRes && advRes.ok && advRes.data && Array.isArray(advRes.data.list)) {
+                const mod = (typeof window !== 'undefined' && (window.AdvokasiModule || (window.AppModules && window.AppModules.advokasi))) || null;
+                db.advokasi = (mod && typeof mod.fromServerAdvokasi === 'function')
+                  ? advRes.data.list.map(mod.fromServerAdvokasi).filter(Boolean)
+                  : convertArray(advRes.data.list, 'AdvokasiModule', 'fromServerAdvokasi');
+              }
+            } catch (_e) {}
+          }
 
           const canReadConsult = ['superadmin', 'ketua', 'pembina', 'pengawas'].includes(user.role)
             || (user.role === 'ketua_divisi' && (user.divisi === 'dakwah' || user.divisi === 'litbang'));
