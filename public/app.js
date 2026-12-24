@@ -2274,8 +2274,8 @@ const PublicApp = (() => {
 
     const cleanTenantName = String(t.name || '').replace(/\s*\([^)]*\)\s*$/, '').trim() || t.name;
     const orgSubtitle = t.level === 'DPP'
-      ? 'Dewan Pengurus Pusat (APII)'
-      : `${cleanTenantName} (APII)`;
+      ? 'Dewan Pengurus Pusat'
+      : cleanTenantName;
     const elHeaderSub = document.getElementById('public-header-subtitle');
     if (elHeaderSub) elHeaderSub.textContent = orgSubtitle;
     const elMobileSub = document.getElementById('mobile-header-subtitle');

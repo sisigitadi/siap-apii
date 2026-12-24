@@ -3,16 +3,16 @@
  * Network-First caching for same-origin assets with offline navigation fallback
  */
 
-const CACHE_NAME = 'siap-apii-public-20261224r9';
+const CACHE_NAME = 'siap-apii-public-20261224r10';
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=20261224r9',
-  './tenant-theme.css?v=20261224r9',
-  './config.js?v=20261224r9',
+  './styles.css?v=20261224r10',
+  './tenant-theme.css?v=20261224r10',
+  './config.js?v=20261224r10',
   './module-catalog.js',
   './lib/qr.js',
-  './app.js?v=20261224r9',
+  './app.js?v=20261224r10',
   './manifest.json',
   './logo_apii.png'
 ];
