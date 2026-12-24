@@ -591,6 +591,47 @@ const App = (() => {
     if (pwdInput) pwdInput.focus();
   }
 
+  let quickLoginInFlight = false;
+
+  async function quickLoginRole(username, btnEl) {
+    if (!username || quickLoginInFlight) return false;
+    const cfg = (typeof window !== 'undefined' && window.__APII_CONFIG__) || {};
+    const isDemo = typeof Config !== 'undefined' && typeof Config.isDemoMode === 'function' && Config.isDemoMode();
+    const quickPass = cfg.PRESENTATION_KEY || (isDemo ? 'Demo123' : '');
+    if (!(cfg.PRESENTATION_QUICK_LOGIN || isDemo) || !quickPass) {
+      prefillLoginUsername(username);
+      return false;
+    }
+    clearLoginError();
+    quickLoginInFlight = true;
+    const buttons = typeof document !== 'undefined' ? Array.from(document.querySelectorAll('[data-quick-login-role]')) : [];
+    buttons.forEach((b) => { b.disabled = true; });
+    const origHtml = btnEl ? btnEl.innerHTML : '';
+    if (btnEl) {
+      btnEl.innerHTML = '<span class="text-xs font-bold text-[#155C39]">Membuka ruang kerja...</span>';
+    }
+    try {
+      const res = await Auth.login(username, quickPass);
+      if (!res || !res.ok) {
+        if (res && res.isKaderNonPengurus) {
+          showKaderAccessDeniedModal(res.user);
+        }
+        showLoginError((res && res.error) ? res.error : 'Gagal masuk ke ruang kerja jabatan ini.');
+        return false;
+      }
+      return true;
+    } catch (_err) {
+      showLoginError('Gagal menghubungi server. Silakan coba lagi.');
+      return false;
+    } finally {
+      quickLoginInFlight = false;
+      buttons.forEach((b) => { b.disabled = false; });
+      if (btnEl && origHtml) {
+        btnEl.innerHTML = origHtml;
+      }
+    }
+  }
+
   async function handleLoginSubmit(event) {
     if (event && typeof event.preventDefault === 'function') {
       event.preventDefault();
@@ -1523,6 +1564,7 @@ const App = (() => {
           }
         },
         'switch-tenant': () => { if (arg) appApi.switchTenant(arg); },
+        'quick-login-role': () => { if (arg) appApi.quickLoginRole(arg, btn); },
         'open-mandates-view': () => {
           if (typeof appApi.switchSistemSubTab === 'function') appApi.switchSistemSubTab('iam');
           if (typeof appApi.switchIamView === 'function') appApi.switchIamView('mandates');
@@ -1878,6 +1920,7 @@ const App = (() => {
     handleLoginSubmit,
     toggleLoginPasswordVisibility,
     prefillLoginUsername,
+    quickLoginRole,
     switchTenant,
 
     util: {

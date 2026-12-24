@@ -18,8 +18,8 @@
     rel="stylesheet" />
 
   <link rel="icon" type="image/png" href="./logo_apii.png?v=20261224r1" />
-  <link rel="stylesheet" href="./styles.css?v=20261224r6" />
-  <link rel="stylesheet" href="./tenant-theme.css?v=20261224r6" />
+  <link rel="stylesheet" href="./styles.css?v=20261224r7" />
+  <link rel="stylesheet" href="./tenant-theme.css?v=20261224r7" />
   <link rel="stylesheet" href="./responsive.css?v=20261223-mobile-menu-fix" />
 </head>
 
@@ -144,80 +144,129 @@
           </button>
         </form>
 
-        <!-- Collapsible Daftar Username Jabatan -->
-        <details id="login-jabatan-reference" class="hidden border-[1.5px] border-[#1F2937] bg-[#F3F5F3] p-3.5 text-xs">
-          <summary class="min-h-[44px] cursor-pointer font-bold text-[#1F2937] flex items-center justify-between gap-2 select-none">
+        <!-- Collapsible/Expanded Akses Cepat Presentasi per Jabatan -->
+        <details id="login-jabatan-reference" class="hidden border-[1.5px] border-[#155C39]/40 bg-[#F4F6F4] p-3.5 text-xs rounded-xl">
+          <summary class="min-h-[44px] cursor-pointer font-bold text-[#155C39] flex flex-wrap items-center justify-between gap-2 select-none">
             <span class="flex items-center gap-1.5">
-              <span class="material-symbols-outlined text-[17px] text-[#9A3412]">list_alt</span>
-              <span>Daftar Username Jabatan Resmi (Klik untuk mengisi username)</span>
+              <span class="material-symbols-outlined text-[18px] text-[#155C39]" aria-hidden="true">co_present</span>
+              <span>Akses Cepat Presentasi per Jabatan (Klik langsung masuk ke ruang kerja)</span>
             </span>
-            <span
-              class="text-[11px] font-mono bg-[#FFFFFF] text-[#9A3412] px-2 py-0.5 border border-[#1F2937] font-bold">Akun demo dikelola administrator</span>
+            <span class="text-[11px] font-mono bg-[#FFFFFF] text-[#155C39] px-2 py-0.5 border border-[#155C39]/40 rounded font-bold shrink-0">20 Akun Pengurus</span>
           </summary>
-          <div class="mt-3 pt-3 border-t border-dashed border-[#D9E2DC] flex flex-col gap-3">
+          <div class="mt-3 pt-3 border-t border-dashed border-[#155C39]/25 flex flex-col gap-3.5">
             <div>
-              <span class="text-[10px] font-bold uppercase tracking-wider text-[#9A3412] block mb-1.5">Pimpinan Harian
-                &amp; Dewan Tinggi DPP Pusat</span>
-              <div class="flex flex-wrap gap-1.5">
-                <button type="button" onclick="App.prefillLoginUsername('admin')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">admin
-                  <span class="font-sans font-normal text-[#4B5563]">(Superadmin)</span></button>
-                <button type="button" onclick="App.prefillLoginUsername('ketua')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">ketua
-                  <span class="font-sans font-normal text-[#4B5563]">(Ketua Umum)</span></button>
-                <button type="button" onclick="App.prefillLoginUsername('sekretaris')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">sekretaris
-                  <span class="font-sans font-normal text-[#4B5563]">(Sekretaris)</span></button>
-                <button type="button" onclick="App.prefillLoginUsername('bendahara')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">bendahara
-                  <span class="font-sans font-normal text-[#4B5563]">(Bendahara)</span></button>
-                <button type="button" onclick="App.prefillLoginUsername('pembina')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">pembina
-                  <span class="font-sans font-normal text-[#4B5563]">(Pembina)</span></button>
-                <button type="button" onclick="App.prefillLoginUsername('pengawas')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">pengawas
-                  <span class="font-sans font-normal text-[#4B5563]">(Pengawas)</span></button>
+              <span class="text-[10px] font-bold uppercase tracking-wider text-[#155C39] block mb-1.5">Pimpinan Harian &amp; Dewan Tinggi DPP Pusat (6)</span>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="admin"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Superadmin Nasional</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Sistem, wilayah, IAM, dan kontrol publik</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="ketua"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Ketua Umum DPP</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Pengesahan surat, kas tahap 2, KTA, disposisi</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="sekretaris"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Sekretaris Umum</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Naskah A4/SK, surat masuk, KTA, dan CMS</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="bendahara"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Bendahara Umum</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">4 kas syar'i, kwitansi, BKU, dan BKK</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="pembina"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Dewan Pembina</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Pengawasan strategis (akses baca)</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="pengawas"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Dewan Pengawas</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Audit keuangan, surat, dan log WORM</span>
+                </button>
               </div>
             </div>
             <div>
-              <span class="text-[10px] font-bold uppercase tracking-wider text-[#9A3412] block mb-1.5">Ketua 7 Divisi
-                ART Pasal 16 &amp; Da'i (DPP Pusat)</span>
-              <div class="flex flex-wrap gap-1.5">
-                <button type="button" onclick="App.prefillLoginUsername('kadiv_humas')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">kadiv_humas</button>
-                <button type="button" onclick="App.prefillLoginUsername('kadiv_litbang')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">kadiv_litbang</button>
-                <button type="button" onclick="App.prefillLoginUsername('kadiv_sosmed')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">kadiv_sosmed</button>
-                <button type="button" onclick="App.prefillLoginUsername('kadiv_dakwah')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">kadiv_dakwah</button>
-                <button type="button" onclick="App.prefillLoginUsername('kadiv_bisnis')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">kadiv_bisnis</button>
-                <button type="button" onclick="App.prefillLoginUsername('kadiv_hukum')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">kadiv_hukum</button>
-                <button type="button" onclick="App.prefillLoginUsername('kadiv_umum')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">kadiv_umum</button>
-                <button type="button" onclick="App.prefillLoginUsername('anggota')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">anggota
-                  <span class="font-sans font-normal text-[#4B5563]">(Da'i Muda)</span></button>
+              <span class="text-[10px] font-bold uppercase tracking-wider text-[#155C39] block mb-1.5">Ketua 7 Divisi ART Pasal 16 &amp; Da'i (DPP Pusat - 8)</span>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="kadiv_humas"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Kadiv Humas</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Publikasi, identitas visual, disposisi</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="kadiv_litbang"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Kadiv Litbang</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Maktabah, riset, dan konsultasi ilmiah</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="kadiv_sosmed"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Kadiv Sosmed</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Publikasi medsos dan program kerja</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="kadiv_dakwah"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Kadiv Dakwah</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Pembinaan muallaf, RSVP, konsultasi</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="kadiv_bisnis"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Kadiv Bisnis</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Program kerja kemandirian dan RAB</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="kadiv_hukum"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Kadiv Hukum / LBH</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Advokasi kasus, surat tugas, tabayyun</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="kadiv_umum"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Kadiv Umum</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Inventaris aset QR dan operasional</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="anggota"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Anggota Divisi / Da'i</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Kartu KTA dan Maktabah rujukan</span>
+                </button>
               </div>
             </div>
             <div>
-              <span class="text-[10px] font-bold uppercase tracking-wider text-[#9A3412] block mb-1.5">Pengurus DPW
-                Jabodetabek (Kunci Wilayah)</span>
-              <div class="flex flex-wrap gap-1.5">
-                <button type="button" onclick="App.prefillLoginUsername('ketua_jabo')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">ketua_jabo</button>
-                <button type="button" onclick="App.prefillLoginUsername('sekretaris_jabo')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">sekretaris_jabo</button>
-                <button type="button" onclick="App.prefillLoginUsername('bendahara_jabo')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">bendahara_jabo</button>
-                <button type="button" onclick="App.prefillLoginUsername('kadiv_dakwah_jabo')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">kadiv_dakwah_jabo</button>
-                <button type="button" onclick="App.prefillLoginUsername('kadiv_hukum_jabo')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">kadiv_hukum_jabo</button>
-                <button type="button" onclick="App.prefillLoginUsername('anggota_jabo')"
-                  class="min-h-[44px] px-2.5 py-1.5 bg-[#FFFFFF] border-[1.5px] border-[#1F2937] hover:bg-[#F8EAE2] text-[11px] font-mono font-bold text-[#1F2937]">anggota_jabo</button>
+              <span class="text-[10px] font-bold uppercase tracking-wider text-[#155C39] block mb-1.5">Pengurus DPW Jabodetabek - Kunci Wilayah (6)</span>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="ketua_jabo"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Ketua DPW Jabo</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Otorisasi surat, kas, dan KTA wilayah</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="sekretaris_jabo"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Sekretaris DPW Jabo</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Kesekretariatan dan publikasi DPW</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="bendahara_jabo"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Bendahara DPW Jabo</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">4 kas syar'i dan kwitansi DPW</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="kadiv_dakwah_jabo"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Kadiv Dakwah Jabo</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Dakwah dan muallaf wilayah</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="kadiv_hukum_jabo"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Kadiv Hukum Jabo</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">Advokasi hukum wilayah</span>
+                </button>
+                <button type="button" data-ws-action="quick-login-role" data-quick-login-role="1" data-arg="anggota_jabo"
+                  class="min-h-[48px] px-3 py-2 text-left bg-[#FFFFFF] border border-[#155C39]/35 hover:border-[#155C39] hover:bg-[#EAF3E0] rounded-lg transition-colors flex flex-col justify-center">
+                  <span class="font-bold text-xs text-[#155C39]">Anggota DPW Jabo</span>
+                  <span class="text-[11px] text-[#4B5563] leading-snug">KTA dan Maktabah wilayah</span>
+                </button>
               </div>
             </div>
           </div>
@@ -3452,14 +3501,14 @@
     Notifikasi
   </div>
 
-  <script src="./env.js?v=20261224r6"></script>
+  <script src="./env.js?v=20261224r7"></script>
   <script src="./module-catalog.js?v=20261224r4"></script>
   <script src="./config.js?v=20261224r4"></script>
   <script src="./lib/wilayah.js?v=20261224r4"></script>
   <script src="./lib/payment-destinations.js?v=20261224r4"></script>
   <script src="./state.js?v=20261224r4"></script>
-  <script src="./repo.js?v=20261224r6"></script>
-  <script src="./adapters.js?v=20261224r6" data-portal-boot="1"></script>
+  <script src="./repo.js?v=20261224r7"></script>
+  <script src="./adapters.js?v=20261224r7" data-portal-boot="1"></script>
   <script>
     window.addEventListener('load', () => {
       if (!document.getElementById('portal-login-form').dataset.boundSubmit) {

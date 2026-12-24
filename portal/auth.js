@@ -156,11 +156,13 @@ const Auth = (() => {
   function syncDemoReferenceVisibility() {
     if (typeof document === 'undefined') return;
     const demo = isDemoMode();
+    const quickPresentation = Boolean(typeof window !== 'undefined' && window.__APII_CONFIG__ && window.__APII_CONFIG__.PRESENTATION_QUICK_LOGIN);
     const refBox = document.getElementById('login-jabatan-reference');
     if (refBox) {
-      if (demo) {
+      if (demo || quickPresentation) {
         refBox.classList.remove('hidden');
         refBox.hidden = false;
+        refBox.open = true;
         if (refBox.style) refBox.style.display = '';
       } else {
         refBox.classList.add('hidden');
@@ -170,9 +172,7 @@ const Auth = (() => {
     }
     const pwdInput = document.getElementById('login-password');
     if (pwdInput) {
-      pwdInput.placeholder = demo
-        ? 'Masukkan kata sandi pengurus (Demo: Demo123)'
-        : 'Masukkan kata sandi pengurus';
+      pwdInput.placeholder = 'Masukkan kata sandi pengurus';
     }
   }
 

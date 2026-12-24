@@ -280,6 +280,16 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Keep local dev-server and CDP tests strictly isolated from live production GAS
+  if (/(?:^|\/)env\.js$/i.test(pathname)) {
+    res.writeHead(200, {
+      'Content-Type': 'application/javascript; charset=utf-8',
+      'Cache-Control': 'no-store, no-cache, must-revalidate'
+    });
+    res.end("window.__APII_CONFIG__ = { API_URL: '/api' };\n");
+    return;
+  }
+
   if (isBlockedPathname(pathname)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('403 Forbidden - Akses jalur internal diblokir.');
