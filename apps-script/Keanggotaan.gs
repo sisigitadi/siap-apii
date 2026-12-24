@@ -81,7 +81,12 @@ function mapKtaRow_(row) {
 }
 
 function handleRegisterMember_(payload) {
-  var pubCfg = getPublicPortalConfig_();
+  var requestedWilayah = String((payload && payload.wilayah_id) || 'DPW_JABO').trim();
+  var pubCfg = getPublicPortalConfig_(requestedWilayah);
+  if (pubCfg.site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Pendaftaran publik wilayah ini sedang ditutup.');
+  if (!pubCfg.show_daftar) {
+    return apiErr_('FEATURE_DISABLED', 'Pendaftaran KTA sedang tidak tersedia.');
+  }
   if (pubCfg.kta_status === 'PENDING') {
     return apiErr_('REGISTRATION_PENDING', pubCfg.kta_message || 'Pendaftaran KTA sedang ditunda sementara.');
   }
@@ -100,7 +105,7 @@ function handleRegisterMember_(payload) {
     return apiErr_('VALIDATION', 'Persetujuan pemrosesan data pribadi sesuai UU PDP No. 27/2022 wajib dicentang (pdp_consent_accepted).');
   }
 
-  var wilayahId = payload.wilayah_id || 'DPW_JABO';
+  var wilayahId = requestedWilayah;
   var wilRow = dbFindOne('Sheet_Wilayah', { id: wilayahId });
   if (!wilRow || !isTrueFlag_(wilRow[COL_WILAYAH.IS_ACTIVE])) {
     return apiErr_('VALIDATION', 'Wilayah pendaftaran "' + wilayahId + '" tidak terdaftar atau tidak aktif.');
@@ -174,7 +179,6 @@ function handleRegisterMember_(payload) {
 
     var savedRow = dbFindOne('Sheet_Pendaftar', { id: pendaftarId });
     logAudit('PUBLIC_APPLICANT', wilayahId, 'REGISTER_MEMBER', 'Pendaftar', pendaftarId, {
-      nama: payload.nama,
       pdp_consent_accepted: true,
       pdp_consent_at: consentAt,
       pdp_consent_version: consentVersion
@@ -188,6 +192,9 @@ function handleRegisterMember_(payload) {
 }
 
 function handleGetPendaftarList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'pembina', 'anggota_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -198,7 +205,7 @@ function handleGetPendaftarList_(session, payload) {
     var ownList = [];
     for (var j = 0; j < allRows.length; j++) {
       var candidate = allRows[j];
-      if (isPendaftarOwnedBySession_(candidate, session)) {
+      if (String(candidate[COL_PENDAFTAR.WILAYAH_ID] || '') === String(targetWilayah) && isPendaftarOwnedBySession_(candidate, session)) {
         ownList.push(candidate);
       }
     }
@@ -211,6 +218,9 @@ function handleGetPendaftarList_(session, payload) {
 }
 
 function handleGetKtaList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'pembina', 'anggota_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -218,6 +228,14 @@ function handleGetKtaList_(session, payload) {
 
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
   var rawList = dbFind('Sheet_KTA_Nasional', filter);
+  if (session.role === 'anggota_divisi') {
+    var ownedPendaftar = dbFind('Sheet_Pendaftar', null).filter(function(row) {
+      return isPendaftarOwnedBySession_(row, session);
+    });
+    var ownedIds = {};
+    ownedPendaftar.forEach(function(row) { ownedIds[String(row[COL_PENDAFTAR.ID] || '')] = true; });
+    rawList = rawList.filter(function(row) { return ownedIds[String(row[COL_KTA_NASIONAL.PENDAFTAR_ID] || '')] === true; });
+  }
   return apiOk_({ list: rawList.map(mapKtaRow_) });
 }
 
@@ -233,9 +251,8 @@ function handleVerifyPendaftarSekretaris_(session, payload) {
     if (!pendaftarRow) return apiErr_('NOT_FOUND', 'Data pendaftar tidak ditemukan.');
 
     var pendaftarWilayahId = String(pendaftarRow[COL_PENDAFTAR.WILAYAH_ID] || '');
-    if (session.role !== 'superadmin' && String(session.wilayahId || '') !== pendaftarWilayahId) {
-      return apiErr_('FORBIDDEN_TENANT', 'Akses Tenant Ditolak: Verifikasi KTA hanya dapat dilakukan oleh Sekretaris wilayah "' + pendaftarWilayahId + '" atau Superadmin.');
-    }
+    var tenantGuard = assertTenantRecordWriteAccess_(session, pendaftarWilayahId, 'Data pendaftar tidak ditemukan.');
+    if (!tenantGuard.ok) return tenantGuard;
 
     var isLolos = payload.is_lolos !== false;
     var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
@@ -328,9 +345,8 @@ function handleApproveAnggotaKetua_(session, payload) {
     if (!pendaftarRow) return apiErr_('NOT_FOUND', 'Data pendaftar tidak ditemukan.');
 
     var pendaftarWilayahId = String(pendaftarRow[COL_PENDAFTAR.WILAYAH_ID] || '');
-    if (session.role !== 'superadmin' && String(session.wilayahId || '') !== pendaftarWilayahId) {
-      return apiErr_('FORBIDDEN_TENANT', 'Akses Tenant Ditolak: Pengesahan KTA hanya dapat dilakukan oleh Ketua wilayah "' + pendaftarWilayahId + '" atau Superadmin.');
-    }
+    var tenantGuard = assertTenantRecordWriteAccess_(session, pendaftarWilayahId, 'Data pendaftar tidak ditemukan.');
+    if (!tenantGuard.ok) return tenantGuard;
 
     var pendStatus = String(pendaftarRow[COL_PENDAFTAR.STATUS] || '').toUpperCase();
     if (pendStatus === 'APPROVED' && pendaftarRow[COL_PENDAFTAR.NIA_ASSIGNED]) {

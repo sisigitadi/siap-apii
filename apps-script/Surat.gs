@@ -6,6 +6,13 @@
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII)
  */
 
+function suratApprovalVersion_(row) {
+  var parts = [COL_SURAT_KELUAR.ID, COL_SURAT_KELUAR.WILAYAH_ID, COL_SURAT_KELUAR.NOMOR_SURAT, COL_SURAT_KELUAR.TIPE, COL_SURAT_KELUAR.PERIHAL, COL_SURAT_KELUAR.TUJUAN, COL_SURAT_KELUAR.TANGGAL, COL_SURAT_KELUAR.KONTEN_JSON, COL_SURAT_KELUAR.STATUS, COL_SURAT_KELUAR.CREATED_BY].map(function(index) {
+    return String(row[index] === undefined || row[index] === null ? '' : row[index]);
+  });
+  return sha256Hex_(parts.join('|')).substring(0, 32);
+}
+
 function mapSuratRow_(row) {
   return {
     id: row[COL_SURAT_KELUAR.ID],
@@ -23,11 +30,15 @@ function mapSuratRow_(row) {
     pdf_drive_url: row[COL_SURAT_KELUAR.PDF_DRIVE_URL] || '',
     created_by: row[COL_SURAT_KELUAR.CREATED_BY] || '',
     created_at: row[COL_SURAT_KELUAR.CREATED_AT] || '',
+    version: suratApprovalVersion_(row),
     catatan_revisi: row[COL_SURAT_KELUAR.CATATAN_REVISI] || ''
   };
 }
 
 function handleGetSuratList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'pengawas']);
+  if (!roleGuard.ok) return roleGuard;
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -60,7 +71,7 @@ function handleSaveSurat_(session, payload) {
 
     var existing = dbFindOne('Sheet_Surat', { id: suratId });
     if (existing) {
-      var tenantGuard = assertRecordTenantAccess_(session, existing[COL_SURAT_KELUAR.WILAYAH_ID]);
+      var tenantGuard = assertExistingRecordTenantAccess_(session, existing[COL_SURAT_KELUAR.WILAYAH_ID], 'Naskah surat tidak ditemukan.');
       if (!tenantGuard.ok) return tenantGuard;
 
       if (String(existing[COL_SURAT_KELUAR.STATUS] || '').toUpperCase() === 'APPROVED') {
@@ -134,8 +145,12 @@ function handleApproveSurat_(session, payload) {
     }
 
     var wilayahId = suratRow[COL_SURAT_KELUAR.WILAYAH_ID];
-    var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, wilayahId, 'Naskah surat tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
+
+    if (payload && payload.expected_version && String(payload.expected_version) !== suratApprovalVersion_(suratRow)) return apiErr_('STALE_RECORD', 'Naskah berubah setelah konfirmasi dibuka. Muat ulang detail sebelum memutuskan.');
+    var originalAuthor = String(suratRow[COL_SURAT_KELUAR.CREATED_BY] || '').trim();
+    if (isApproved && session.role !== 'superadmin' && originalAuthor && originalAuthor === String(session.username || '')) return apiErr_('FORBIDDEN_ROLE', 'Pemisahan tugas: pembuat naskah tidak dapat mengesahkan naskah yang sama.');
 
     var curStatus = String(suratRow[COL_SURAT_KELUAR.STATUS] || '').toUpperCase();
     if (curStatus === 'APPROVED') {
@@ -172,7 +187,7 @@ function handleApproveSurat_(session, payload) {
 
     var counterType = 'SURAT_' + kodeTipe;
     var seqNum = getNextSequence(wilayahId, counterType);
-    var padSeq = ('000' + seqNum).slice(-3);
+    var padSeq = String(seqNum).padStart(3, '0');
     var jktParts = getJakartaDateParts_(now);
     var romanMonth = toRomanMonth(jktParts.month);
     var year = jktParts.year;

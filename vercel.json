@@ -96,6 +96,11 @@
       "permanent": false
     },
     {
+      "source": "/pengurus",
+      "destination": "/pengurus/",
+      "permanent": false
+    },
+    {
       "source": "/public",
       "destination": "/public/",
       "permanent": false
@@ -227,6 +232,14 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/pengurus/",
+      "destination": "/portal/index.html"
+    },
+    {
+      "source": "/pengurus/(.*)",
+      "destination": "/portal/$1"
+    },
     {
       "source": "/portal/",
       "destination": "/portal/index.html"

@@ -197,10 +197,10 @@ const PublicApp = (() => {
     return {
       mode: 'REF_QR',
       html: generateQrSvg(fallbackText, size),
-      heading: 'KODE REFERENSI INFAQ',
+      heading: 'KODE REFERENSI TRANSFER',
       badge: 'VERIFIKASI MANUAL',
-      label: `REFERENSI BSI ${tName}`,
-      caption: 'Gunakan rekening BSI di samping untuk transfer, atau pindai kode referensi ini untuk menyalin data tagihan.'
+      label: `REFERENSI ${(bank && bank.name ? bank.name : 'REKENING RESMI').toUpperCase()} ${tName}`,
+      caption: 'Kode ini membantu Bendahara mencocokkan pembayaran. Transfer hanya ke rekening resmi yang tercantum di samping.'
     };
   }
 
@@ -891,6 +891,7 @@ const PublicApp = (() => {
   }
 
   let activeTenant = null;
+  let tenantHostResolution = 'normal';
   let watermarkedKtpBlob = null;
   let watermarkedKtpDataUrl = null;
   let watermarkedKtpMime = 'image/webp';
@@ -918,18 +919,24 @@ const PublicApp = (() => {
     show_warta: true,
     show_agenda: true,
     show_infaq: true,
+    show_donasi: true,
+    show_transparansi: true,
+    show_daftar: true,
     show_peta: true,
     show_konsultasi: true,
     show_advokasi: true,
     show_kontak: true,
     kta_status: 'BUKA',
     kta_message: '',
-    section_copy: {}
+    section_copy: {},
+    section_order: ['beranda', 'warta', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak'],
+    module_layout: typeof window.PublicModuleLayoutDefaults === 'function' ? window.PublicModuleLayoutDefaults() : [],
+    branding: { logo_url: './logo_apii.png', logo_dark_url: '', favicon_url: './logo_apii.png', primary_color: '#155C39', secondary_color: '#0F4A2E', accent_color: '#C7A34A', surface_color: '#FAFAF7', font_family: 'Jost' }
   };
 
   const serverState = {
     organisasiName: '',
-    publicConfig: Object.assign({}, DEFAULT_PUBLIC_CONFIG),
+    publicConfig: null,
     wilayahStatus: 'idle',
     wilayahError: '',
     wilayah: [],
@@ -944,6 +951,9 @@ const PublicApp = (() => {
     causesStatus: 'idle',
     causesError: '',
     causes: [],
+    paymentAccountsStatus: 'idle',
+    paymentAccountsError: '',
+    paymentAccounts: [],
     kasStatus: 'idle',
     kasError: '',
     kasBalances: { total: 0, zakat: 0, infaq_dakwah: 0, wakaf: 0, amil_operasional: 0 },
@@ -954,6 +964,7 @@ const PublicApp = (() => {
   };
 
   function isDemoMode() {
+    if (typeof window !== 'undefined' && window.location && /^\/siap-demo-live(?:\/|$)/.test(window.location.pathname)) return true;
     if (typeof Config !== 'undefined' && typeof Config.isDemoMode === 'function') {
       return Config.isDemoMode();
     }
@@ -975,13 +986,19 @@ const PublicApp = (() => {
     banner.classList.remove('hidden');
     if (banner.style) banner.style.display = 'flex';
 
+    const isPublishedSyntheticDemo = typeof window !== 'undefined' && /^\/siap-demo-live(?:\/|$)/.test(window.location.pathname);
+    const message = document.getElementById('public-demo-mode-message');
+    if (message && isPublishedSyntheticDemo) {
+      message.textContent = 'Demo publik · Seluruh data contoh bersifat sintetis dan bukan informasi operasional yang telah diverifikasi.';
+    }
+
     const exitBtn = document.getElementById('btn-public-exit-demo');
     if (exitBtn) {
       const host = (typeof window !== 'undefined' && window.location && window.location.hostname)
         ? String(window.location.hostname).toLowerCase()
         : '';
       const isDedicatedDemoHost = /^(www\.)?siapii\.sigitadi\.id$/i.test(host);
-      exitBtn.classList.toggle('hidden', isDedicatedDemoHost);
+      exitBtn.classList.toggle('hidden', isDedicatedDemoHost || isPublishedSyntheticDemo);
       if (!exitBtn.dataset.bound) {
         exitBtn.dataset.bound = '1';
         exitBtn.addEventListener('click', () => {
@@ -1094,7 +1111,11 @@ const PublicApp = (() => {
       } else if (action === 'map-zoom') {
         zoomGeoMap(Number(targetEl.getAttribute('data-delta') || 0));
       } else if (action === 'open-qris') {
-        openQrisConfirmModal();
+        if (!resolveBankInfo().bank) {
+          showToast('Tujuan pembayaran wilayah ini belum tersedia.');
+        } else {
+          openQrisConfirmModal();
+        }
       } else if (action === 'qris-tab') {
         switchQrisTab(targetEl.getAttribute('data-tab') || 'qris');
       } else if (action === 'confirm-qris') {
@@ -1143,8 +1164,12 @@ const PublicApp = (() => {
         loadMoreAgenda();
       } else if (action === 'copy-warta-url') {
         copyWartaShareUrl(targetEl.getAttribute('data-share-url') || '');
+      } else if (action === 'share-warta-url') {
+        shareWartaUrl(targetEl.getAttribute('data-share-url') || '');
       } else if (action === 'open-agenda-rsvp') {
         openAgendaRsvpModal(targetEl.getAttribute('data-agenda-id') || '');
+      } else if (action === 'confirm-agenda-promotion') {
+        confirmAgendaPromotion();
       }
     });
 
@@ -1191,6 +1216,17 @@ const PublicApp = (() => {
   }
 
   function init() {
+    if (typeof document !== 'undefined' && !document.documentElement.dataset.publicMediaFallbackBound) {
+      document.documentElement.dataset.publicMediaFallbackBound = 'true';
+      document.addEventListener('error', (event) => {
+        const image = event && event.target;
+        if (!image || String(image.tagName || '').toUpperCase() !== 'IMG' || image.dataset.publicFallbackApplied) return;
+        image.dataset.publicFallbackApplied = 'true';
+        image.alt = image.alt ? `${image.alt} (gambar tidak tersedia)` : 'Gambar tidak tersedia';
+        image.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"%3E%3Crect width="640" height="360" fill="%23e8ece8"/%3E%3Cpath d="M220 235l70-76 48 50 32-32 58 58H220z" fill="%23849a8d"/%3E%3Ccircle cx="278" cy="120" r="22" fill="%23c7a34a"/%3E%3Ctext x="320" y="290" fill="%23384b40" font-family="Arial,sans-serif" font-size="18" text-anchor="middle"%3EGambar tidak tersedia%3C/text%3E%3C/svg%3E';
+        image.classList.add('public-media-unavailable');
+      }, true);
+    }
     renderDemoModeBanner();
     if (isDemoMode()) {
       ensureSharedDb();
@@ -1321,6 +1357,7 @@ const PublicApp = (() => {
     if (!isDemoMode()) return;
     try {
       localStorage.setItem(CONFIG.SHARED_STORAGE_KEY || 'siap_apii_shared_db_v3', JSON.stringify(db));
+      return true;
     } catch (e) {
       console.error('Gagal menyimpan shared db:', e);
     }
@@ -1338,7 +1375,7 @@ const PublicApp = (() => {
 
     if (isDemoMode()) {
       const db = getSharedDb();
-      wilayahList = (db.wilayah || []).filter(w => w.isActive !== false);
+      wilayahList = (db.wilayah || []).filter(w => w.isActive !== false && (!w.decision || ['LIVE', 'PAUSED'].includes(w.decision.phase)));
       settingsTenants = db.settings && db.settings.tenants ? db.settings.tenants : null;
     } else if (serverState.wilayah.length > 0) {
       wilayahList = serverState.wilayah.filter(w => w.isActive !== false);
@@ -1367,6 +1404,7 @@ const PublicApp = (() => {
         code: w.code,
         name: w.name || cfg.name || w.code,
         slug: shortSlug,
+        slugAliases: w.slugAliases || [],
         shortCodeSlug: w.code.toLowerCase().replace(/^dp[pw]_/, ''),
         level: w.level || cfg.level || (w.code === 'DPP_PUSAT' ? 'DPP' : 'DPW'),
         badge: cfg.badge || (w.code === 'DPP_PUSAT' ? 'MARKAZ DAKWAH NASIONAL' : `WILAYAH ${String(w.name || '').toUpperCase()}`),
@@ -1402,6 +1440,7 @@ const PublicApp = (() => {
     const q = String(queryStr).trim().toLowerCase();
     return tenants.find(t =>
       t.slug.toLowerCase() === q ||
+      (Array.isArray(t.slugAliases) && t.slugAliases.includes(q)) ||
       t.shortCodeSlug === q ||
       t.code.toLowerCase() === q
     ) || null;
@@ -1418,47 +1457,63 @@ const PublicApp = (() => {
     const queryDpw = hint.dpwParam || urlParams.get('dpw') || '';
     const deferNotFoundModal = Boolean(options.deferNotFoundModal);
 
+    // A regional host is authoritative. Never let a query parameter or the DPP
+    // fallback silently serve a different tenant on an unknown subdomain.
+    const sub = hint.subdomain || (() => {
+      const baseDomain = 'apologetislamindonesia.org';
+      const isTenantHost = host.endsWith('.' + baseDomain) || (host.endsWith('.localhost') && host.split('.').length >= 2);
+      if (!isTenantHost) return '';
+      const part = host.split('.')[0];
+      return (part && !['www', 'siap', 'portal', 'public'].includes(part)) ? part : '';
+    })();
+    if (sub) {
+      const hostMatch = matchTenantSlug(tenants, sub);
+      if (hostMatch) {
+        tenantHostResolution = 'normal';
+        activeTenant = hostMatch;
+        return activeTenant;
+      }
+      activeTenant = null;
+      tenantHostResolution = !isDemoMode() && serverState.wilayahStatus !== 'ready' && serverState.wilayahStatus !== 'error'
+        ? 'checking'
+        : 'blocked';
+      return null;
+    }
+
+    const isLocalHost = ['localhost', '127.0.0.1', '[::1]'].includes(host);
+    const configuredHostList = typeof window !== 'undefined' && window.__APII_CONFIG__ && Array.isArray(window.__APII_CONFIG__.PUBLIC_ALLOWED_HOSTS)
+      ? window.__APII_CONFIG__.PUBLIC_ALLOWED_HOSTS
+      : [];
+    const allowedRootHosts = new Set([
+      'apologetislamindonesia.org', 'www.apologetislamindonesia.org',
+      'public.apologetislamindonesia.org', 'portal.apologetislamindonesia.org',
+      'siap.apologetislamindonesia.org', 'siapii.sigitadi.id',
+      ...configuredHostList.map(value => String(value || '').trim().toLowerCase())
+    ]);
+    if (!isLocalHost && !allowedRootHosts.has(host)) {
+      activeTenant = null;
+      tenantHostResolution = 'blocked';
+      return null;
+    }
+    tenantHostResolution = 'normal';
+
     // Prioritas 1: Query param ?dpw=...
     if (queryDpw) {
       const match = matchTenantSlug(tenants, queryDpw);
       if (match) {
         activeTenant = match;
+        if (String(queryDpw).trim().toLowerCase() !== match.slug.toLowerCase()) {
+          try {
+            const canonicalUrl = new URL(window.location.href);
+            canonicalUrl.searchParams.set('dpw', match.slug);
+            window.history.replaceState({}, '', canonicalUrl.toString());
+          } catch (e) {}
+        }
         return activeTenant;
       }
-      if (!deferNotFoundModal && (isDemoMode() || serverState.wilayahStatus === 'ready')) {
-        setTimeout(() => {
-          showDpwNotFoundModal(queryDpw);
-        }, 250);
-        try {
-          const newUrl = new URL(window.location.href);
-          newUrl.searchParams.delete('dpw');
-          window.history.replaceState({}, '', newUrl.toString());
-        } catch (e) {}
-      }
-    }
-
-    // Prioritas 2: Silent wildcard subdomain detection
-    const sub = hint.subdomain || (() => {
-      const isWildcard = host.includes('.apologetislamindonesia.org') || (host.endsWith('.localhost') && host.split('.').length >= 2);
-      if (!isWildcard) return '';
-      const part = host.split('.')[0];
-      return (part && !['www', 'siap', 'portal', 'public'].includes(part)) ? part : '';
-    })();
-
-    if (sub) {
-      const subMatch = matchTenantSlug(tenants, sub);
-      if (subMatch) {
-        activeTenant = subMatch;
-        return activeTenant;
-      }
-      if (!deferNotFoundModal && (isDemoMode() || serverState.wilayahStatus === 'ready')) {
-        const inactiveMatch = db ? (db.wilayah || []).find(w =>
-          w.slug === sub || w.code.toLowerCase() === sub || w.code.toLowerCase().replace(/^dp[pw]_/, '') === sub
-        ) : null;
-        setTimeout(() => {
-          showDpwNotFoundModal(inactiveMatch ? inactiveMatch.name : sub);
-        }, 350);
-      }
+      activeTenant = null;
+      tenantHostResolution = !isDemoMode() && !['ready', 'error'].includes(serverState.wilayahStatus) ? 'checking' : 'blocked';
+      return null;
     }
 
     activeTenant = tenants.find(t => t.code === 'DPP_PUSAT') || tenants[0] || CONFIG.TENANTS[0];
@@ -1466,6 +1521,7 @@ const PublicApp = (() => {
   }
 
   function getActiveTenant() {
+    if (tenantHostResolution === 'checking' || tenantHostResolution === 'blocked') return null;
     return activeTenant || getAllActiveTenants()[0] || CONFIG.TENANTS[0];
   }
 
@@ -1474,6 +1530,7 @@ const PublicApp = (() => {
     const match = matchTenantSlug(tenants, slugOrCode);
     if (match) {
       activeTenant = match;
+      tenantHostResolution = 'normal';
       wartaVisibleLimit = 2;
       agendaVisibleLimit = 4;
       if (!isDemoMode()) {
@@ -1506,6 +1563,7 @@ const PublicApp = (() => {
   function populateTenantDropdowns() {
     const tenants = getAllActiveTenants();
     const active = getActiveTenant();
+    if (!active) return;
     const regWilayahSelect = document.getElementById('reg-wilayah');
     if (regWilayahSelect) {
       const currentRegVal = regWilayahSelect.value;
@@ -1555,30 +1613,241 @@ const PublicApp = (() => {
     const rawStatus = String(pickConfigField(src, ['kta_status', 'ktaStatus', 'PUBLIC_KTA_STATUS', 'publicKtaStatus']) || 'BUKA').trim().toUpperCase();
     const ktaStatus = ['BUKA', 'PENDING', 'TUTUP'].includes(rawStatus) ? rawStatus : 'BUKA';
 
+    const showInfaqLegacy = parseBoolFlag(pickConfigField(src, ['show_infaq', 'showInfaq', 'PUBLIC_SHOW_INFAQ', 'publicShowInfaq']), true);
+    const showDonasi = parseBoolFlag(pickConfigField(src, ['show_donasi', 'showDonasi', 'PUBLIC_SHOW_DONASI', 'publicShowDonasi']), showInfaqLegacy);
+    const showTransparansi = parseBoolFlag(pickConfigField(src, ['show_transparansi', 'showTransparansi', 'PUBLIC_SHOW_TRANSPARANSI', 'publicShowTransparansi']), showInfaqLegacy);
+    let rawBranding = pickConfigField(src, ['branding', 'PUBLIC_BRANDING', 'publicBranding']);
+    if (typeof rawBranding === 'string') {
+      try { rawBranding = JSON.parse(rawBranding); } catch (e) { rawBranding = {}; }
+    }
+    const brandingSrc = rawBranding && typeof rawBranding === 'object' && !Array.isArray(rawBranding) ? rawBranding : {};
+    const logoCandidate = String(brandingSrc.logo_url || brandingSrc.logoUrl || '').trim();
+    let safeLogo = '';
+    if (logoCandidate && logoCandidate.length <= 1000 && !/[\u0000-\u001f\u007f]/.test(logoCandidate)) {
+      if (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@%/-]+$/.test(logoCandidate) && !/(^|\/)\.\.(?:\/|$)/.test(logoCandidate) && !logoCandidate.startsWith('//')) safeLogo = logoCandidate;
+      else {
+        try {
+          const parsedLogo = new URL(logoCandidate);
+          if (parsedLogo.protocol === 'https:' && !parsedLogo.username && !parsedLogo.password) safeLogo = parsedLogo.href;
+        } catch (e) {}
+      }
+    }
+    const safeColor = (value, fallback) => /^#[0-9a-fA-F]{6}$/.test(String(value || '').trim()) ? String(value).trim().toUpperCase() : fallback;
+    const faviconCandidate = String(brandingSrc.favicon_url || brandingSrc.faviconUrl || '').trim();
+    let safeFavicon = '';
+    if (faviconCandidate && faviconCandidate.length <= 1000 && !/[\u0000-\u001f\u007f]/.test(faviconCandidate)) {
+      if (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@%/-]+$/.test(faviconCandidate) && !/(^|\/)\.\.(?:\/|$)/.test(faviconCandidate) && !faviconCandidate.startsWith('//')) safeFavicon = faviconCandidate;
+      else {
+        try {
+          const parsedFavicon = new URL(faviconCandidate);
+          if (parsedFavicon.protocol === 'https:' && !parsedFavicon.username && !parsedFavicon.password) safeFavicon = parsedFavicon.href;
+        } catch (e) {}
+      }
+    }
+    const darkLogoCandidate = String(brandingSrc.logo_dark_url || brandingSrc.logoDarkUrl || '').trim();
+    let safeDarkLogo = '';
+    if (darkLogoCandidate && darkLogoCandidate.length <= 1000 && !/[\u0000-\u001f\u007f]/.test(darkLogoCandidate)) {
+      if (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@%/-]+$/.test(darkLogoCandidate) && !/(^|\/)\.\.(?:\/|$)/.test(darkLogoCandidate) && !darkLogoCandidate.startsWith('//')) safeDarkLogo = darkLogoCandidate;
+      else {
+        try { const parsedDarkLogo = new URL(darkLogoCandidate); if (parsedDarkLogo.protocol === 'https:' && !parsedDarkLogo.username && !parsedDarkLogo.password) safeDarkLogo = parsedDarkLogo.href; } catch (e) {}
+      }
+    }
+    let rawModuleLayout = pickConfigField(src, ['module_layout', 'PUBLIC_MODULE_LAYOUT', 'moduleLayout']);
+    if (typeof rawModuleLayout === 'string') { try { rawModuleLayout = JSON.parse(rawModuleLayout); } catch (e) { rawModuleLayout = []; } }
+    if (rawModuleLayout && !Array.isArray(rawModuleLayout) && Array.isArray(rawModuleLayout.modules)) rawModuleLayout = rawModuleLayout.modules;
+    const moduleDefaults = typeof window.PublicModuleLayoutDefaults === 'function' ? window.PublicModuleLayoutDefaults() : [];
+    const moduleCatalog = new Map((Array.isArray(window.PublicModuleCatalog) ? window.PublicModuleCatalog : []).map(item => [item.id, item]));
+    const rawModuleById = new Map((Array.isArray(rawModuleLayout) ? rawModuleLayout : []).filter(item => item && typeof item === 'object' && moduleCatalog.has(String(item.id))).map(item => [String(item.id), item]));
+    const safeModuleUrl = (candidate) => {
+      const value = String(candidate || '').trim();
+      if (!value || value.length > 1000 || /[\u0000-\u001f\u007f]/.test(value)) return '';
+      if (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@%/-]+$/.test(value) && !/(^|\/)\.\.(?:\/|$)/.test(value) && !value.startsWith('//')) return value;
+      try { const parsed = new URL(value); return parsed.protocol === 'https:' && !parsed.username && !parsed.password ? parsed.href : ''; } catch (e) { return ''; }
+    };
+    const moduleLayout = moduleDefaults.map((item, index) => {
+      const raw = rawModuleById.get(item.id) || {};
+      const definition = moduleCatalog.get(item.id) || {};
+      return {
+        id: item.id,
+        order: Number.isInteger(Number(raw.order)) ? Math.max(0, Math.min(33, Number(raw.order))) : index,
+        visible: raw.visible === true || String(raw.visible).toUpperCase() === 'TRUE',
+        source: ['tenant', 'follow_dpp', 'combined', 'locked'].includes(String(raw.source || 'tenant')) ? String(raw.source || 'tenant') : 'tenant',
+        layout: ['standard', 'feature', 'cards', 'list'].includes(String(raw.layout || 'standard')) ? String(raw.layout || 'standard') : 'standard',
+        after: ['beranda', 'profil', 'peta', 'warta', 'agenda', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak'].includes(String(raw.after || definition.defaultAfter)) ? String(raw.after || definition.defaultAfter) : (definition.defaultAfter || 'kontak'),
+        title: String(raw.title || '').slice(0, 140),
+        body: String(raw.body || '').slice(0, 1200),
+        image_url: safeModuleUrl(raw.image_url),
+        image_alt: String(raw.image_alt || '').slice(0, 200),
+        items: (Array.isArray(raw.items) ? raw.items : []).slice(0, definition.repeatable ? 8 : 0).map(entry => ({
+          title: String(entry && entry.title || '').slice(0, 140),
+          body: String(entry && entry.body || '').slice(0, 1200),
+          media_url: safeModuleUrl(entry && (entry.media_url || entry.image_url)),
+          image_alt: String(entry && (entry.image_alt || entry.alt) || '').slice(0, 200)
+        })),
+        route: definition.route || ''
+      };
+    });
     return {
+      site_status: (() => { const value = String(pickConfigField(src, ['site_status', 'PUBLIC_SITE_STATUS']) || 'ACTIVE').trim().toUpperCase(); return ['ACTIVE', 'PREPARATION', 'MAINTENANCE', 'FROZEN'].includes(value) ? value : 'ACTIVE'; })(),
+      site_status_message: String(pickConfigField(src, ['site_status_message', 'PUBLIC_SITE_STATUS_MESSAGE']) || '').replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 240),
       show_verifikasi: parseBoolFlag(pickConfigField(src, ['show_verifikasi', 'showVerifikasi', 'PUBLIC_SHOW_VERIFIKASI', 'publicShowVerifikasi']), false),
       show_profil: parseBoolFlag(pickConfigField(src, ['show_profil', 'showProfil', 'PUBLIC_SHOW_PROFIL', 'publicShowProfil']), true),
       show_warta: parseBoolFlag(pickConfigField(src, ['show_warta', 'showWarta', 'PUBLIC_SHOW_WARTA', 'publicShowWarta']), true),
       show_agenda: parseBoolFlag(pickConfigField(src, ['show_agenda', 'showAgenda', 'PUBLIC_SHOW_AGENDA', 'publicShowAgenda']), true),
-      show_infaq: parseBoolFlag(pickConfigField(src, ['show_infaq', 'showInfaq', 'PUBLIC_SHOW_INFAQ', 'publicShowInfaq']), true),
+      show_infaq: showDonasi || showTransparansi,
+      show_donasi: showDonasi,
+      show_transparansi: showTransparansi,
+      show_daftar: parseBoolFlag(pickConfigField(src, ['show_daftar', 'showDaftar', 'PUBLIC_SHOW_DAFTAR', 'publicShowDaftar']), true),
       show_peta: parseBoolFlag(pickConfigField(src, ['show_peta', 'showPeta', 'PUBLIC_SHOW_PETA', 'publicShowPeta']), true),
       show_konsultasi: parseBoolFlag(pickConfigField(src, ['show_konsultasi', 'showKonsultasi', 'PUBLIC_SHOW_KONSULTASI', 'publicShowKonsultasi']), true),
       show_advokasi: parseBoolFlag(pickConfigField(src, ['show_advokasi', 'showAdvokasi', 'PUBLIC_SHOW_ADVOKASI', 'publicShowAdvokasi']), true),
       show_kontak: parseBoolFlag(pickConfigField(src, ['show_kontak', 'showKontak', 'PUBLIC_SHOW_KONTAK', 'publicShowKontak']), true),
       kta_status: ktaStatus,
       kta_message: String(pickConfigField(src, ['kta_message', 'ktaMessage', 'PUBLIC_KTA_MESSAGE', 'publicKtaMessage']) || '').trim(),
-      section_copy: parsedCopy
+      section_copy: parsedCopy,
+      section_order: (() => {
+        const allowed = ['beranda', 'warta', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak'];
+        let rawOrder = pickConfigField(src, ['section_order', 'PUBLIC_SECTION_ORDER', 'sectionOrder']);
+        if (typeof rawOrder === 'string') { try { rawOrder = JSON.parse(rawOrder); } catch (e) { rawOrder = []; } }
+        const normalizedOrder = Array.isArray(rawOrder) ? rawOrder.map(value => String(value || '').trim().toLowerCase()).filter((value, index, list) => allowed.includes(value) && list.indexOf(value) === index) : [];
+        allowed.forEach(value => { if (!normalizedOrder.includes(value)) normalizedOrder.push(value); });
+        return normalizedOrder;
+      })(),
+      module_layout: moduleLayout,
+      branding: {
+        logo_url: safeLogo || './logo_apii.png',
+        logo_dark_url: safeDarkLogo,
+        favicon_url: safeFavicon || safeLogo || './logo_apii.png',
+        primary_color: safeColor(brandingSrc.primary_color || brandingSrc.primaryColor, '#155C39'),
+        secondary_color: safeColor(brandingSrc.secondary_color || brandingSrc.secondaryColor, '#0F4A2E'),
+        accent_color: safeColor(brandingSrc.accent_color || brandingSrc.accentColor, '#C7A34A'),
+        surface_color: safeColor(brandingSrc.surface_color || brandingSrc.surfaceColor, '#FAFAF7'),
+        font_family: ['Jost', 'Source Serif 4'].includes(String(brandingSrc.font_family || brandingSrc.fontFamily || '')) ? String(brandingSrc.font_family || brandingSrc.fontFamily) : 'Jost'
+      }
     };
+  }
+
+  function applyTenantBranding(config) {
+    const branding = config && config.branding ? config.branding : DEFAULT_PUBLIC_CONFIG.branding;
+    const root = document.documentElement;
+    if (!root || !branding) return;
+    const sectionRoot = document.getElementById('public-content-root');
+    const sectionIds = { beranda: 'sec-beranda', warta: 'sec-warta', infaq: 'sec-infaq', daftar: 'sec-daftar', layanan: 'sec-layanan', verifikasi: 'sec-verifikasi', kontak: 'sec-kontak' };
+    const sectionOrder = Array.isArray(config.section_order) ? config.section_order : DEFAULT_PUBLIC_CONFIG.section_order;
+    if (sectionRoot) sectionOrder.forEach((key, index) => {
+      const section = document.getElementById(sectionIds[key]);
+      if (section && section.parentElement === sectionRoot) section.style.order = String(index * 100);
+    });
+    renderPublicModules(config, sectionOrder);
+    root.style.setProperty('--tenant-primary', branding.primary_color || '#155C39');
+    root.style.setProperty('--tenant-accent', branding.accent_color || '#C7A34A');
+    root.style.setProperty('--tenant-surface', branding.surface_color || '#FAFAF7');
+    root.style.setProperty('--tenant-secondary', branding.secondary_color || '#0F4A2E');
+    root.style.setProperty('--tenant-font-family', branding.font_family === 'Source Serif 4' ? "'Source Serif 4', Georgia, serif" : "'Jost', system-ui, sans-serif");
+    const logo = branding.logo_url || './logo_apii.png';
+    document.querySelectorAll('.public-logo-image').forEach((img) => {
+      if (img.getAttribute('src') !== logo) img.setAttribute('src', logo);
+      img.setAttribute('alt', `Logo ${getActiveTenant()?.name || 'APII'}`);
+      img.onerror = () => {
+        img.onerror = null;
+        if (img.getAttribute('src') !== './logo_apii.png') img.setAttribute('src', './logo_apii.png');
+      };
+    });
+    const darkLogo = branding.logo_dark_url || branding.logoDarkUrl || '';
+    document.querySelectorAll('.tenant-logo-on-dark').forEach((img) => {
+      img.src = darkLogo || logo;
+      img.onerror = () => { img.onerror = null; img.src = logo; };
+    });
+    const footerLogoFrame = document.querySelector('.public-footer-logo-frame');
+    if (footerLogoFrame) {
+      footerLogoFrame.style.backgroundColor = branding.primary_color || '#155C39';
+      footerLogoFrame.style.borderColor = branding.accent_color || '#C7A34A';
+    }
+    const themeColor = document.querySelector('meta[name="theme-color"]');
+    if (themeColor) themeColor.setAttribute('content', branding.primary_color || '#155C39');
+    const favicon = document.querySelector('link[rel~="icon"]');
+    const faviconCandidate = String(branding.favicon_url || branding.faviconUrl || logo).trim();
+    if (favicon && (/^https:\/\//i.test(faviconCandidate) || /^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(faviconCandidate)) && !/(^|\/)\.\.(?:\/|$)/.test(faviconCandidate)) favicon.setAttribute('href', faviconCandidate);
+  }
+
+  function renderPublicModules(config, sectionOrder) {
+    const host = document.getElementById('public-modules-root');
+    if (!host) return;
+    const catalog = Array.isArray(window.PublicModuleCatalog) ? window.PublicModuleCatalog : [];
+    const definitions = new Map(catalog.map(item => [item.id, item]));
+    const featureById = {
+      profil: 'profil', visi_misi: 'profil', empat_pilar: 'profil', pengurus: 'profil', sambutan_ketua: 'profil',
+      statistik: 'peta', peta_wilayah: 'peta', berita: 'warta', maklumat: 'warta', artikel_ilmiah: 'warta',
+      agenda: 'agenda', kajian: 'agenda', kta: 'daftar', donasi: 'donasi', transparansi: 'transparansi',
+      konsultasi: 'konsultasi', advokasi: 'advokasi', verifikasi: 'verifikasi', rsvp: 'agenda', kontak: 'kontak', media_sosial: 'kontak'
+    };
+    const enabled = (feature) => {
+      if (!feature) return true;
+      if (feature === 'layanan') return Boolean(config.show_konsultasi || config.show_advokasi);
+      return config[`show_${feature}`] !== false;
+    };
+    const order = Array.isArray(sectionOrder) ? sectionOrder : DEFAULT_PUBLIC_CONFIG.section_order;
+    const modules = (Array.isArray(config.module_layout) ? config.module_layout : [])
+      .filter(item => item && item.visible && definitions.has(item.id) && enabled(featureById[item.id]))
+      .sort((a, b) => Number(a.order) - Number(b.order));
+    const moduleHtml = modules.map(item => {
+      const def = definitions.get(item.id);
+      const label = String(item.title || def.label || 'Informasi APII');
+      const body = String(item.body || '');
+      const image = String(item.image_url || '');
+    const placement = String(item.after || def.defaultAfter || 'kontak');
+    const placementAlias = { profil: 'beranda', peta: 'beranda' };
+    const positionOrder = order.flatMap(key => key === 'warta' ? ['warta', 'agenda'] : [key]);
+    const sectionPosition = Math.max(0, positionOrder.indexOf(placementAlias[placement] || placement));
+      const moduleOrder = sectionPosition * 100 + Math.max(1, Math.min(34, Number(item.order) + 1));
+      const layoutClasses = item.layout === 'feature'
+        ? 'public-module-card public-module-feature border-l-4 border-[var(--tenant-accent,#C7A34A)]'
+        : item.layout === 'cards'
+          ? 'public-module-card public-module-cards grid gap-3 sm:grid-cols-2'
+          : item.layout === 'list'
+            ? 'public-module-card public-module-list flex flex-col'
+            : 'public-module-card public-module-standard';
+      const imageHtml = image ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(item.image_alt || label)}" loading="lazy" class="public-module-image" />` : '';
+      const itemHtml = (Array.isArray(item.items) ? item.items : []).map(entry => {
+        const itemTitle = escapeHtml(entry.title || label);
+        const itemBody = entry.body ? `<p>${escapeHtml(entry.body)}</p>` : '';
+        const mediaUrl = String(entry.media_url || '');
+        const media = mediaUrl && item.id === 'galeri_video'
+          ? `<a href="${escapeHtml(mediaUrl)}" target="_blank" rel="noopener noreferrer" class="public-module-action min-h-[44px] inline-flex items-center rounded-lg px-4 py-2 font-semibold">Tonton video</a>`
+          : (mediaUrl ? `<img src="${escapeHtml(mediaUrl)}" alt="${escapeHtml(entry.image_alt || entry.title || label)}" loading="lazy" class="public-module-image" />` : '');
+        return `<article class="public-module-entry">${media}<h3>${itemTitle}</h3>${itemBody}</article>`;
+      }).join('');
+      const actionHtml = def.route ? `<a href="${escapeHtml(def.route)}" data-route="${escapeHtml(def.route)}" class="public-module-action min-h-[44px] inline-flex items-center rounded-lg px-4 py-2 font-semibold">Buka bagian</a>` : '';
+      return `<article data-public-dynamic-module="${escapeHtml(item.id)}" data-module-layout="${escapeHtml(item.layout)}" class="${layoutClasses}" style="order:${moduleOrder}">${imageHtml}<div class="public-module-copy"><h2>${escapeHtml(label)}</h2>${body ? `<p>${escapeHtml(body).replace(/\n/g, '<br>')}</p>` : ''}${itemHtml ? `<div class="public-module-entries">${itemHtml}</div>` : ''}${actionHtml}</div></article>`;
+    }).join('');
+    if (host.innerHTML !== moduleHtml) host.innerHTML = moduleHtml;
   }
 
   function getPublicConfig() {
     if (!isDemoMode()) {
-      return normalizePublicConfig(serverState.publicConfig || DEFAULT_PUBLIC_CONFIG);
+      if (serverState.publicConfig) return serverState.publicConfig;
+      return { ...DEFAULT_PUBLIC_CONFIG, show_daftar: false, show_donasi: false,
+        show_infaq: false, show_transparansi: false, show_warta: false, show_agenda: false,
+        show_advokasi: false, show_konsultasi: false };
     }
     const db = getSharedDb();
     const settings = (db && db.settings && typeof db.settings === 'object') ? db.settings : {};
     const merged = Object.assign({}, settings, settings.publicControls && typeof settings.publicControls === 'object' ? settings.publicControls : {});
-    return normalizePublicConfig(merged);
+    const code = activeTenant?.code || 'DPP_PUSAT';
+    const local = settings.tenants?.[code]?.publicControls || {};
+    const normalized = normalizePublicConfig({ ...merged, ...local });
+    const national = normalizePublicConfig(merged);
+    const row = (db.wilayah || []).find(w => w.code === code);
+    if (tenantHostResolution !== 'normal' || row?.isActive === false || (row?.decision && !['LIVE', 'PAUSED'].includes(row.decision.phase))) normalized.site_status = 'FROZEN';
+    if (row?.decision?.phase === 'PAUSED') {
+      for (const key of ['show_donasi', 'show_daftar', 'show_agenda', 'show_advokasi', 'show_konsultasi']) normalized[key] = false;
+      normalized.show_infaq = normalized.show_transparansi;
+    }
+    for (const key of Object.keys(normalized)) {
+      if (key.startsWith('show_') && (national[key] === false || normalized.site_status !== 'ACTIVE')) normalized[key] = false;
+    }
+    applyTenantBranding(normalized);
+    return normalized;
   }
 
   function isFeatureEnabled(featureKey) {
@@ -1607,6 +1876,9 @@ const PublicApp = (() => {
       warta: Boolean(cfg.show_warta),
       agenda: Boolean(cfg.show_agenda),
       infaq: Boolean(cfg.show_infaq),
+      donasi: Boolean(cfg.show_donasi),
+      transparansi: Boolean(cfg.show_transparansi),
+      daftar: Boolean(cfg.show_daftar),
       peta: Boolean(cfg.show_peta),
       konsultasi: Boolean(cfg.show_konsultasi),
       advokasi: Boolean(cfg.show_advokasi),
@@ -1631,6 +1903,16 @@ const PublicApp = (() => {
         if (!wartaVisible) secWarta.setAttribute('aria-hidden', 'true');
         else secWarta.removeAttribute('aria-hidden');
       }
+
+      const financeLabel = featureMap.transparansi ? 'Transparansi' : 'Donasi';
+      document.querySelectorAll('a[data-feature="infaq"]').forEach(link => {
+        const label = link.querySelector('span:not([aria-hidden])') || link;
+        label.textContent = featureMap.donasi && featureMap.transparansi
+          ? (link.classList.contains('public-nav-link') ? 'Transparansi' : 'Donasi dan Transparansi Kas')
+          : financeLabel;
+      });
+      const donateLink = document.getElementById('hero-infaq-link-label');
+      if (donateLink) donateLink.textContent = featureMap.transparansi ? 'Lihat Kas dan QRIS' : 'Lihat Rekening dan QRIS';
 
       // KTA status gate
       const ktaForm = document.getElementById('form-pendaftaran-anggota');
@@ -1669,7 +1951,8 @@ const PublicApp = (() => {
       applyCopyOverride('heading-peta', copy.peta_heading || copy.petaHeading || headings.peta);
       applyCopyOverride('heading-warta', copy.warta_heading || copy.wartaHeading || headings.warta);
       applyCopyOverride('heading-agenda', copy.agenda_heading || copy.agendaHeading || headings.agenda);
-      applyCopyOverride('heading-infaq', copy.infaq_heading || copy.infaqHeading || headings.infaq);
+      applyCopyOverride('heading-infaq', featureMap.donasi
+        ? (copy.infaq_heading || copy.infaqHeading || headings.infaq) : 'Transparansi Kas dan Kwitansi');
       applyCopyOverride('heading-daftar', copy.daftar_heading || copy.daftarHeading || headings.daftar);
       applyCopyOverride('heading-konsultasi', copy.konsultasi_heading || copy.konsultasiHeading || headings.konsultasi);
       applyCopyOverride('heading-advokasi', copy.advokasi_heading || copy.advokasiHeading || headings.advokasi);
@@ -1834,9 +2117,9 @@ const PublicApp = (() => {
 
     container.innerHTML = `
       <div class="p-5 sm:p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] flex flex-col gap-4 text-xs sm:text-sm text-[#1B1712] leading-relaxed">
-        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-dashed border-[#A67C52]">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-solid border-[#A67C52]">
           <h3 class="font-headline font-bold text-lg text-[#1B1712]">Visi, Misi, dan Wilayah Aktif</h3>
-          <span class="fn-stamp-badge bg-[#F8EAE2] text-[#9A3412] border-[#9A3412]">${tenants.length} Wilayah Aktif (${escapeHtml(activeNames)})</span>
+          <span class="public-status-label">${tenants.length} Wilayah Aktif (${escapeHtml(activeNames)})</span>
         </div>
         <p class="font-reading">${escapeHtml(t.mission || pusat.mission)}</p>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1900,13 +2183,13 @@ const PublicApp = (() => {
                 <div class="p-3.5 border-[1.5px] ${isCur ? 'border-[#9A3412] bg-[#F8EAE2]' : 'border-[#1B1712] bg-[#F2ECDC]'} flex flex-col gap-1.5">
                   <div class="flex items-center justify-between gap-2">
                     <strong class="text-sm text-[#1B1712]">${escapeHtml(item.name)}</strong>
-                    ${isCur ? '<span class="fn-stamp-badge bg-[#9A3412] text-[#FAF6EC] border-[#9A3412]">Aktif</span>' : ''}
+                    ${isCur ? '<span class="public-status-label">Aktif</span>' : ''}
                   </div>
                   <p class="text-[#4A4238]">${escapeHtml(item.address)}</p>
                   <div class="flex flex-wrap gap-2 pt-1 tabular-nums">
                     <a href="tel:+${escapeHtml(pDigits)}" class="min-h-[44px] px-2.5 py-1 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] font-bold text-[#9A3412] underline underline-offset-4 inline-flex items-center">Telp: +${escapeHtml(pDigits)}</a>
                     <a href="https://wa.me/${escapeHtml(pDigits)}" target="_blank" rel="noopener noreferrer" class="min-h-[44px] px-2.5 py-1 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] font-bold text-[#1B1712] underline underline-offset-4 inline-flex items-center">WhatsApp</a>
-                    <a href="mailto:${escapeHtml(item.email)}" class="min-h-[44px] px-2.5 py-1 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] font-bold text-[#9A3412] underline underline-offset-4 inline-flex items-center">${escapeHtml(item.email)}</a>
+                    <a href="mailto:${escapeHtml(item.email)}" class="min-h-[44px] max-w-full break-all px-2.5 py-1 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] font-bold text-[#9A3412] underline underline-offset-4 inline-flex items-center">${escapeHtml(item.email)}</a>
                   </div>
                 </div>
               `;
@@ -1923,6 +2206,23 @@ const PublicApp = (() => {
 
   function renderActiveTenantView() {
     const t = getActiveTenant();
+    const statusPanel = document.getElementById('public-site-status-panel');
+    const statusTitle = statusPanel && statusPanel.querySelector('[data-site-status-title]');
+    const statusMessage = statusPanel && statusPanel.querySelector('[data-site-status-message]');
+    const contentRoot = document.getElementById('public-content-root');
+    if (!t) {
+      if (typeof document !== 'undefined' && document.body) document.body.classList.add('public-tenant-host-blocked');
+      if (contentRoot) contentRoot.hidden = true;
+      if (statusPanel) statusPanel.hidden = false;
+      if (statusTitle) statusTitle.textContent = tenantHostResolution === 'checking' ? 'Memeriksa alamat wilayah' : 'Alamat wilayah tidak tersedia';
+      if (statusMessage) statusMessage.textContent = tenantHostResolution === 'checking'
+        ? 'Situs sedang memastikan alamat ini terdaftar pada wilayah APII.'
+        : 'Alamat situs ini tidak terdaftar untuk wilayah APII. Periksa kembali alamat atau buka situs resmi APII.';
+      return;
+    }
+    if (typeof document !== 'undefined' && document.body) document.body.classList.remove('public-tenant-host-blocked');
+    if (contentRoot) contentRoot.hidden = false;
+    if (statusPanel) statusPanel.hidden = true;
     const tenants = getAllActiveTenants();
     const cleanPhone = String(t.phone || '6281358575678').replace(/\D/g, '');
     const { bank } = resolveBankInfo();
@@ -1957,8 +2257,8 @@ const PublicApp = (() => {
 
     const elHeroBankNo = document.getElementById('hero-bank-no');
     const elHeroBankName = document.getElementById('hero-bank-name');
-    if (elHeroBankNo && bank && bank.accountNo) elHeroBankNo.textContent = `BSI ${bank.accountNo}`;
-    if (elHeroBankName && bank && bank.accountName) elHeroBankName.textContent = `a.n. ${bank.accountName}`;
+    if (elHeroBankNo) elHeroBankNo.textContent = bank ? bank.name + ' ' + bank.accountNo : '';
+    if (elHeroBankName) elHeroBankName.textContent = bank ? 'a.n. ' + bank.accountName : '';
 
     const elHeroHotline = document.getElementById('hero-hotline-text');
     if (elHeroHotline) elHeroHotline.textContent = `Hotline: +${cleanPhone}`;
@@ -1968,7 +2268,7 @@ const PublicApp = (() => {
     if (pimpinanContainer && t.pimpinan) {
       pimpinanContainer.innerHTML = `
         <div class="p-5 bg-[#FAF6EC] border-[1.5px] border-[#1B1712]">
-          <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-dashed border-[#A67C52]">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-solid border-[#A67C52]">
             <span class="text-xs uppercase font-bold text-[#1B1712] flex items-center gap-1.5">
               <span class="material-symbols-outlined text-[16px] text-[#9A3412]" aria-hidden="true">account_balance</span>
               <span>PENGURUS ${escapeHtml(t.name.toUpperCase())}</span>
@@ -2094,8 +2394,16 @@ const PublicApp = (() => {
     let speaker = item.author || 'Tim Asatidz APII';
     let day = '';
     let month = '';
+    const structuredStart = String(item.event_start_at || '').trim();
+    if (structuredStart) {
+      const eventStart = new Date(structuredStart);
+      if (!isNaN(eventStart.getTime())) {
+        day = String(eventStart.getDate()).padStart(2, '0');
+        month = monthsShort[eventStart.getMonth()] || 'NOV';
+      }
+    }
 
-    parts.forEach(part => {
+    if (!structuredStart) parts.forEach(part => {
       if (/^(pemateri|narasumber)\s*:/i.test(part)) {
         speaker = part.replace(/^(pemateri|narasumber)\s*:/i, '').trim() || speaker;
       } else {
@@ -2108,7 +2416,7 @@ const PublicApp = (() => {
     });
 
     if (!day || !month) {
-      const dateStr = item.event_date || formatDateOnly(item.updated_at);
+      const dateStr = structuredStart || item.event_date || '';
       const d = parseDate(dateStr);
       if (!isNaN(d.getTime())) {
         day = String(d.getDate()).padStart(2, '0');
@@ -2119,8 +2427,8 @@ const PublicApp = (() => {
       }
     }
 
-    const eventDate = item.event_date || '';
-    let isPast = Boolean(item.is_past);
+    const eventDate = structuredStart ? new Date(structuredStart).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : (item.event_date || '');
+    let isPast = Boolean(item.is_past || String(item.event_state || '').toUpperCase() === 'CANCELLED' || String(item.event_state || '').toUpperCase() === 'POSTPONED');
     if (item.is_past === undefined && eventDate) {
       const parsedEv = parseDate(eventDate);
       const todayStart = new Date();
@@ -2141,7 +2449,11 @@ const PublicApp = (() => {
       category: item.kategori || 'AGENDA',
       title: item.judul || 'Agenda Kajian APII',
       speaker,
-      location
+      location,
+      registrationOpen: item.registration_open !== false,
+      registrationSummary: item.registration_summary || null,
+      eventState: String(item.event_state || 'SCHEDULED').toUpperCase(),
+      eventChangeNote: item.event_change_note || ''
     };
   }
 
@@ -2149,12 +2461,12 @@ const PublicApp = (() => {
     const banner = document.getElementById('public-server-error-banner');
     const textEl = document.getElementById('public-server-error-text');
     if (!banner) return;
-    if (isDemoMode() || serverState.wilayahStatus !== 'error') {
+    if (isDemoMode() || (serverState.wilayahStatus !== 'error' && serverState.contentStatus !== 'error')) {
       banner.classList.add('hidden');
       return;
     }
     if (textEl) {
-      textEl.textContent = serverState.wilayahError || 'Gagal memuat daftar wilayah dari server.';
+      textEl.textContent = serverState.wilayahError || serverState.contentError || 'Gagal memuat data dari server.';
     }
     banner.classList.remove('hidden');
   }
@@ -2176,6 +2488,7 @@ const PublicApp = (() => {
       serverState.wilayahStatus = 'error';
       serverState.wilayahError = res.error || 'Gagal memuat daftar wilayah aktif dari server.';
       renderServerErrorBanner();
+      detectCurrentTenant();
       return false;
     }
 
@@ -2189,6 +2502,7 @@ const PublicApp = (() => {
         code: w.id,
         name: w.nama || cfg.name || w.id,
         slug: shortSlug,
+        slugAliases: Array.isArray(w.slug_aliases) ? w.slug_aliases.map(s => String(s || '').toLowerCase()) : [],
         kode: w.kode || '',
         level: cfg.level || (w.id === 'DPP_PUSAT' ? 'DPP' : 'DPW'),
         phone: w.phone || cfg.phone || CONFIG.TENANTS[0].phone,
@@ -2215,11 +2529,15 @@ const PublicApp = (() => {
     renderRegionalWartaAndAgenda();
 
     const res = await ApiClient.request('getPublicContent', { wilayah: target.slug });
-    if (!res.ok || !res.data) {
+    if (target.code !== getActiveTenant()?.code) return;
+    const config = res.data && res.data.public_config;
+    if (!res.ok || !config || typeof config !== 'object' || Array.isArray(config)) {
+      serverState.publicConfig = null;
       serverState.contentStatus = 'error';
-      serverState.contentError = res.error || 'Gagal memuat warta dan maklumat dari server.';
+      serverState.contentError = res.error || 'Pengaturan layanan publik belum dapat dimuat. Silakan coba lagi.';
       serverState.warta = [];
-      renderRegionalWartaAndAgenda();
+      renderServerErrorBanner();
+      applyPublicConfigVisibility();
       return;
     }
 
@@ -2242,21 +2560,33 @@ const PublicApp = (() => {
       }
     }
 
-    if (res.data.public_config && typeof res.data.public_config === 'object') {
-      serverState.publicConfig = normalizePublicConfig(res.data.public_config);
+    serverState.publicConfig = normalizePublicConfig(config);
+    applyTenantBranding(serverState.publicConfig);
+
+    const statusPanel = document.getElementById('public-site-status-panel');
+    const siteStatus = serverState.publicConfig.site_status || 'ACTIVE';
+    document.body.classList.toggle('public-site-status-only', siteStatus !== 'ACTIVE');
+    if (statusPanel) {
+      const statusLabels = { PREPARATION: 'Situs dalam persiapan', MAINTENANCE: 'Situs sedang diperbarui', FROZEN: 'Layanan situs dihentikan sementara' };
+      const title = statusPanel.querySelector('[data-site-status-title]');
+      const message = statusPanel.querySelector('[data-site-status-message]');
+      if (title) title.textContent = statusLabels[siteStatus] || 'Situs sedang tidak tersedia';
+      if (message) message.textContent = serverState.publicConfig.site_status_message || 'Silakan kembali lagi nanti.';
+      statusPanel.hidden = siteStatus === 'ACTIVE';
+    }
+    if (siteStatus !== 'ACTIVE') {
+      serverState.warta = [];
+      serverState.agenda = [];
+      serverState.causes = [];
+      serverState.kasReceipts = [];
+      serverState.contentStatus = 'ready';
+      return Object.assign({}, serverState.publicConfig, { show_agenda: false, show_donasi: false, show_transparansi: false, show_warta: false });
     }
 
     const rawItems = Array.isArray(res.data.warta_maklumat) ? res.data.warta_maklumat : [];
-    let wartaOnly = rawItems.filter(item => String(item.kategori || '').toUpperCase() !== 'AGENDA');
-    let isFallback = wartaOnly.some(item => item.wilayah_id === 'DPP_PUSAT') && target.code !== 'DPP_PUSAT';
-
-    if (wartaOnly.length === 0 && target.code !== 'DPP_PUSAT') {
-      const pusatRes = await ApiClient.request('getPublicContent', { wilayah: 'pusat' });
-      if (pusatRes.ok && pusatRes.data && Array.isArray(pusatRes.data.warta_maklumat)) {
-        wartaOnly = pusatRes.data.warta_maklumat.filter(item => String(item.kategori || '').toUpperCase() !== 'AGENDA');
-        isFallback = wartaOnly.length > 0;
-      }
-    }
+    const wartaOnly = serverState.publicConfig.show_warta
+      ? rawItems.filter(item => String(item.kategori || '').toUpperCase() !== 'AGENDA') : [];
+    const isFallback = wartaOnly.some(item => item.wilayah_id === 'DPP_PUSAT') && target.code !== 'DPP_PUSAT';
 
     serverState.warta = wartaOnly.map(item => ({
       id: item.id,
@@ -2271,11 +2601,10 @@ const PublicApp = (() => {
     }));
     serverState.wartaIsFallback = isFallback;
     serverState.contentStatus = 'ready';
+    renderServerErrorBanner();
     renderActiveTenantView();
-    handleWartaDetailRouteIfActive();
-    if (typeof window !== 'undefined' && window.location && String(window.location.hash || '').startsWith('#/verifikasi')) {
-      handleRoute({ fromInitialLoad: true });
-    }
+    if (typeof window !== 'undefined' && window.location && window.location.hash) handleRoute({ fromInitialLoad: true });
+    return serverState.publicConfig;
   }
 
   async function loadPublicAgendaFromServer(tenant) {
@@ -2302,12 +2631,13 @@ const PublicApp = (() => {
     renderRegionalWartaAndAgenda();
   }
 
-  async function loadPublicCausesFromServer() {
+  async function loadPublicCausesFromServer(tenant) {
+    const target = tenant || getActiveTenant();
     serverState.causesStatus = 'loading';
     serverState.causesError = '';
     renderCrowdfunding();
 
-    const res = await ApiClient.request('getPublicCauses');
+    const res = await ApiClient.request('getPublicCauses', { wilayah: target.slug || target.code });
     if (!res.ok || !res.data) {
       serverState.causesStatus = 'error';
       serverState.causesError = res.error || 'Gagal memuat program crowdfunding dari server.';
@@ -2329,6 +2659,24 @@ const PublicApp = (() => {
     }));
     serverState.causesStatus = 'ready';
     renderCrowdfunding();
+  }
+
+  async function loadPublicPaymentAccountsFromServer(tenant) {
+    const target = tenant || getActiveTenant();
+    serverState.paymentAccounts = [];
+    serverState.paymentAccountsStatus = 'loading';
+    serverState.paymentAccountsError = '';
+    const res = await ApiClient.request('getPublicPaymentAccounts', { wilayah: target.slug || target.code });
+    if (target.code !== getActiveTenant()?.code) return;
+    if (!res.ok || !res.data || res.data.wilayah_id !== target.code) {
+      serverState.paymentAccountsStatus = 'error';
+      serverState.paymentAccountsError = res.error || 'Gagal memuat tujuan pembayaran wilayah.';
+      serverState.paymentAccounts = [];
+    } else {
+      serverState.paymentAccounts = Array.isArray(res.data.accounts) ? res.data.accounts : [];
+      serverState.paymentAccountsStatus = 'ready';
+    }
+    renderInfaqView();
   }
 
   async function loadKasTransparencyFromServer(tenant) {
@@ -2359,11 +2707,13 @@ const PublicApp = (() => {
 
   async function loadTenantServerSections(tenant) {
     const target = tenant || getActiveTenant();
+    const cfg = await loadPublicContentFromServer(target);
+    if (!cfg) return;
     await Promise.all([
-      loadPublicContentFromServer(target),
-      loadPublicAgendaFromServer(target),
-      loadPublicCausesFromServer(),
-      loadKasTransparencyFromServer(target)
+      cfg.show_agenda && loadPublicAgendaFromServer(target),
+      cfg.show_donasi && loadPublicCausesFromServer(target),
+      cfg.show_donasi && loadPublicPaymentAccountsFromServer(target),
+      cfg.show_transparansi && loadKasTransparencyFromServer(target)
     ]);
   }
 
@@ -2378,6 +2728,7 @@ const PublicApp = (() => {
     await loadWilayahFromServer();
     const current = getActiveTenant();
     renderActiveTenantView();
+    if (!current) return;
     await loadTenantServerSections(current);
 
     if (!visitorRecorded && typeof ApiClient !== 'undefined') {
@@ -2405,9 +2756,9 @@ const PublicApp = (() => {
       return;
     }
     const target = getActiveTenant();
-    if (sectionKey === 'warta') loadPublicContentFromServer(target);
+    if (sectionKey === 'warta') loadTenantServerSections(target);
     else if (sectionKey === 'agenda') loadPublicAgendaFromServer(target);
-    else if (sectionKey === 'causes') loadPublicCausesFromServer();
+    else if (sectionKey === 'causes') loadPublicCausesFromServer(target);
     else if (sectionKey === 'kas') loadKasTransparencyFromServer(target);
     else loadServerWilayahAndData();
   }
@@ -2919,30 +3270,11 @@ const PublicApp = (() => {
   }
 
   function resolveCrowdfundingCause() {
-    const t = getActiveTenant();
-    if (isDemoMode()) {
-      const db = getSharedDb();
-      const causes = db.causes || [];
-      let cause = causes.find(c => c.tenantId === t.code);
-      let isFallback = false;
-      if (!cause && t.code !== 'DPP_PUSAT') {
-        cause = causes.find(c => c.tenantId === 'DPP_PUSAT');
-        isFallback = Boolean(cause);
-      }
-      if (!cause) {
-        cause = t.crowdfunding || CONFIG.TENANTS[0].crowdfunding;
-      }
-      return { cause, isFallback };
-    }
-
-    const causes = serverState.causes || [];
-    let cause = causes.find(c => c.tenantId === t.code) || null;
-    let isFallback = false;
-    if (!cause && t.code !== 'DPP_PUSAT') {
-      cause = causes.find(c => c.tenantId === 'DPP_PUSAT') || null;
-      isFallback = Boolean(cause);
-    }
-    return { cause, isFallback };
+    const tenant = getActiveTenant();
+    const rows = isDemoMode() ? getSharedDb().causes : serverState.causes;
+    const cause = tenant && (rows || []).find(row => row.tenantId === tenant.code &&
+      ['AKTIF', 'ACTIVE'].includes(String(row.status || 'AKTIF').toUpperCase()));
+    return { cause: cause || null, isFallback: false };
   }
 
   function renderCrowdfunding() {
@@ -3011,22 +3343,54 @@ const PublicApp = (() => {
 
   function resolveBankInfo() {
     const t = getActiveTenant();
-    if (t.bank && t.bank.accountNo) {
-      return { bank: t.bank, isFallback: false };
+    const requested = new URLSearchParams(window.location.search).get('tujuan');
+    const empty = { bank: null, isFallback: false, requested };
+    if (!t || !isFeatureEnabled('donasi')) return empty;
+    let accounts = serverState.paymentAccounts || [];
+    if (isDemoMode()) {
+      const latest = new Map();
+      for (const event of getSharedDb().paymentDecisions || []) {
+        if (event.wilayah_id === t.code) latest.set(event.id, event);
+      }
+      accounts = [...latest.values()].filter(row => row.status === 'ACTIVE');
     }
-    const pusat = CONFIG.TENANTS[0];
-    return {
-      bank: pusat.bank,
-      isFallback: t.code !== 'DPP_PUSAT'
-    };
+    const local = accounts.filter(row => row.wilayah_id === t.code);
+    const chosen = requested !== null ? local.find(a => a.id === requested) : local.find(a => a.tipe_akun === 'BANK');
+    if (chosen?.tipe_akun === 'QRIS') return { ...empty, merchant: chosen };
+    if (chosen?.tipe_akun === 'BANK' && chosen.no_rekening) return { ...empty, bank: {
+      id: chosen.id, name: chosen.nama_akun, accountNo: chosen.no_rekening, accountName: chosen.atas_nama,
+      qrisText: 'Transfer ' + t.name
+    } };
+    if (requested === null && isDemoMode() && t.bank?.accountNo) return { ...empty, bank: t.bank };
+    return empty;
   }
 
   function renderInfaqView() {
     const t = getActiveTenant();
-    const { bank, isFallback } = resolveBankInfo();
+    if (!t) return;
+    const { bank, isFallback, requested, merchant } = resolveBankInfo();
+    const heroNo = document.getElementById('hero-bank-no');
+    const heroName = document.getElementById('hero-bank-name');
+    if (heroNo) heroNo.textContent = bank ? bank.name + ' ' + bank.accountNo : '';
+    if (heroName) heroName.textContent = bank ? 'a.n. ' + bank.accountName : '';
 
     const elFallback = document.getElementById('infaq-fallback-badge');
-    if (elFallback) elFallback.classList.toggle('hidden', !isFallback);
+    if (elFallback) elFallback.classList.toggle('hidden', !isFallback || !isFeatureEnabled('donasi'));
+    const hasPaymentDestination = Boolean(bank && bank.accountNo);
+    const paymentUnavailable = document.getElementById('infaq-payment-unavailable');
+    const paymentActions = document.getElementById('infaq-payment-actions');
+    const paymentQris = document.getElementById('infaq-payment-qris');
+    if (paymentUnavailable) {
+      paymentUnavailable.classList.toggle('hidden', hasPaymentDestination);
+      const message = paymentUnavailable.querySelector('[data-payment-unavailable-message]');
+      if (message) message.textContent = !isDemoMode() && serverState.paymentAccountsStatus === 'loading'
+        ? 'Memuat tujuan pembayaran resmi wilayah ini.'
+        : merchant ? 'Simulasi QRIS ' + t.name + ' · ' + merchant.nama_akun + ' · ' + merchant.atas_nama + '. Kode pembayaran belum tersedia.'
+        : requested !== null ? 'Tujuan donasi pada tautan ini tidak tersedia. Hubungi sekretariat wilayah sebelum melakukan transfer.'
+        : 'Wilayah ini belum memiliki rekening penerima donasi aktif. Konfirmasi donasi sementara belum tersedia.';
+    }
+    paymentActions?.classList.toggle('hidden', !hasPaymentDestination);
+    paymentQris?.classList.toggle('hidden', !hasPaymentDestination);
 
     if (bank) {
       const elBankTitle = document.getElementById('infaq-bank-name-title');
@@ -3082,7 +3446,7 @@ const PublicApp = (() => {
 
     // Update SVG QRIS / Kode Referensi preview
     const qrWrap = document.getElementById('infaq-qris-svg-container');
-    if (qrWrap) {
+    if (qrWrap && bank) {
       const kantong = document.getElementById('infaq-kantong-select')?.value || 'INFAQ_DAKWAH';
       const amt = Number(document.getElementById('infaq-custom-input')?.value) || 100000;
       const qrInfo = resolveInfaqQrDisplay(bank, t, `APII|${t.code}|${kantong}|${amt}`, amt, `REF-${t.code}`, 210);
@@ -3166,12 +3530,12 @@ const PublicApp = (() => {
     const showVerif = isFeatureEnabled('verifikasi');
 
     container.innerHTML = `
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-dashed border-[#A67C52] pb-3">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-solid border-[#A67C52] pb-3">
         <div>
           <h3 class="font-headline font-bold text-base sm:text-lg text-[#1B1712]">Daftar Kwitansi Terverifikasi</h3>
           <p class="text-xs text-[#4A4238]">Rekonsiliasi saldo awal dan mutasi kas berstatus APPROVED pada ${escapeHtml(t.name)}.</p>
         </div>
-        <span class="fn-stamp-badge bg-[#EAF3E0] text-[#143D17] border-[#1E6B2E] shrink-0 tabular-nums">${receipts.length} Kwitansi</span>
+        <span class="public-status-label">${receipts.length} Kwitansi</span>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs tabular-nums">
@@ -3237,12 +3601,15 @@ const PublicApp = (() => {
   }
 
   function resolveWartaForTenant() {
+    if (!isFeatureEnabled('warta')) return { list: [], isFallback: false };
     if (!isDemoMode()) {
       return { list: serverState.warta, isFallback: serverState.wartaIsFallback };
     }
     const db = getSharedDb();
     const t = getActiveTenant();
-    const allCms = (db.cms || []).filter(c => (c.status || 'PUBLISHED') === 'PUBLISHED');
+    const allCms = (db.cms || []).filter(c =>
+      (c.status || 'PUBLISHED') === 'PUBLISHED' && String(c.kategori || '').trim().toUpperCase() !== 'AGENDA'
+    );
     let list = allCms.filter(c => c.tenantId === t.code);
     let isFallback = false;
 
@@ -3254,6 +3621,7 @@ const PublicApp = (() => {
   }
 
   function resolveAgendaForTenant() {
+    if (!isFeatureEnabled('agenda')) return { list: [], isFallback: false };
     if (!isDemoMode()) {
       return { list: serverState.agenda, isFallback: serverState.agendaIsFallback };
     }
@@ -3280,7 +3648,7 @@ const PublicApp = (() => {
     return `
       <article class="p-5 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] flex flex-col justify-between gap-3">
         <div>
-          <span class="fn-stamp-badge bg-[#F8EAE2] text-[#9A3412] border-[#9A3412]">${escapeHtml(w.kategori || 'Warta')}</span>
+          <span class="public-status-label">${escapeHtml(w.kategori || 'Warta')}</span>
           <h3 class="font-headline font-bold text-base sm:text-lg text-[#1B1712] mt-2 leading-snug">
             <a href="${articleUrl}" data-action="open-warta-modal" data-warta-slug="${escapeHtml(shareSlug)}" class="hover:text-[#9A3412] hover:underline inline-flex items-center min-h-[44px]">${escapeHtml(w.judul)}</a>
           </h3>
@@ -3297,22 +3665,21 @@ const PublicApp = (() => {
   }
 
   function openWartaModalBySlug(slugOrId) {
-    const decoded = decodeURIComponent(String(slugOrId || '')).trim().toLowerCase();
+    if (!isFeatureEnabled('warta')) return;
+    let decoded;
+    try {
+      decoded = decodeURIComponent(String(slugOrId || '')).trim().toLowerCase();
+    } catch {
+      showToast('Tautan artikel tidak valid.', 'warning');
+      return;
+    }
     if (!decoded) return;
     const { list } = resolveWartaForTenant();
-    let item = list.find(w =>
+    const item = list.find(w =>
       String(w.slug || '').toLowerCase() === decoded ||
       String(w.id || '').toLowerCase() === decoded ||
       slugify(w.judul) === decoded
     );
-    if (!item && isDemoMode()) {
-      const db = getSharedDb();
-      item = (db.cms || []).find(w =>
-        String(w.slug || '').toLowerCase() === decoded ||
-        String(w.id || '').toLowerCase() === decoded ||
-        slugify(w.judul) === decoded
-      );
-    }
     if (!item) {
       showToast('Artikel warta tidak ditemukan.', 'warning');
       return;
@@ -3324,6 +3691,7 @@ const PublicApp = (() => {
     const metaEl = document.getElementById('warta-reader-meta');
     const bodyEl = document.getElementById('warta-reader-body');
     const copyBtn = document.getElementById('btn-modal-copy-warta');
+    const shareBtn = document.getElementById('btn-modal-share-warta');
 
     const tenants = getAllActiveTenants();
     const tenantObj = tenants.find(t => t.code === item.tenantId) || getActiveTenant();
@@ -3342,6 +3710,7 @@ const PublicApp = (() => {
       `;
     }
     if (copyBtn) copyBtn.setAttribute('data-share-url', shareUrl);
+    if (shareBtn) shareBtn.setAttribute('data-share-url', shareUrl);
 
     openModal(modal);
   }
@@ -3349,15 +3718,6 @@ const PublicApp = (() => {
   function renderWartaDetail(slugOrId) {
     if (slugOrId) {
       openWartaModalBySlug(slugOrId);
-    }
-  }
-
-  function handleWartaDetailRouteIfActive() {
-    if (typeof window === 'undefined' || !window.location) return;
-    const rawRoute = (window.location.hash || '#/').split('?')[0];
-    if (rawRoute.startsWith('#/warta/')) {
-      const slug = rawRoute.slice('#/warta/'.length).replace(/^\/+|\/+$/g, '');
-      if (slug) openWartaModalBySlug(slug);
     }
   }
 
@@ -3413,9 +3773,28 @@ const PublicApp = (() => {
     copyText(url, 'Tautan artikel warta berhasil disalin.');
   }
 
+  async function shareWartaUrl(url) {
+    const shareUrl = String(url || '').trim();
+    if (!shareUrl) return;
+    const title = document.getElementById('warta-reader-title')?.textContent || 'Warta APII';
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title, text: title, url: shareUrl });
+        return;
+      } catch (error) {
+        if (error && error.name === 'AbortError') return;
+      }
+    }
+    copyText(shareUrl, 'Tautan artikel disalin. Silakan bagikan melalui aplikasi pilihan Anda.');
+  }
+
   function renderAgendaCardHtml(ag) {
     const isPast = Boolean(ag.isPast);
-    const actionHtml = isPast
+    const actionHtml = ag.eventState === 'CANCELLED'
+      ? `<span class="min-h-[44px] inline-flex items-center px-4 py-2 bg-[#FCEAEA] text-[#9A2121] font-bold text-xs border-[1.5px] border-[#B3261E]">Agenda Dibatalkan</span>`
+      : ag.eventState === 'POSTPONED'
+        ? `<span class="min-h-[44px] inline-flex items-center px-4 py-2 bg-[#FCF1DF] text-[#7A4B12] font-bold text-xs border-[1.5px] border-[#A67C52]">Agenda Ditunda</span>`
+      : !ag.registrationOpen
       ? `<button type="button" disabled aria-disabled="true" class="min-h-[44px] px-4 py-2 bg-[#F2ECDC] text-[#4A4238] font-bold text-xs cursor-not-allowed border-[1.5px] border-[#DCD5C2] shrink-0">Pendaftaran Ditutup</button>`
       : `<button type="button" data-action="open-agenda-rsvp" data-agenda-id="${escapeHtml(ag.id || '')}" class="min-h-[44px] px-4 py-2 bg-[#9A3412] text-[#FAF6EC] border-[1.5px] border-[#1B1712] font-bold text-xs hover:bg-[#7C2D12] shrink-0 transition-colors">Daftar Hadir</button>`;
 
@@ -3428,11 +3807,14 @@ const PublicApp = (() => {
           </div>
           <div>
             <div class="flex flex-wrap items-center gap-1.5">
-              <span class="fn-stamp-badge ${isPast ? 'bg-[#F2ECDC] text-[#4A4238] border-[#A67C52]' : 'bg-[#F8EAE2] text-[#9A3412] border-[#9A3412]'}">${escapeHtml(ag.category)}</span>
-              ${isPast ? '<span class="fn-stamp-badge bg-[#FCF1DF] text-[#7A4B12] border-[#A67C52]">Agenda Terlaksana - Pendaftaran Ditutup</span>' : ''}
+              <span class="public-status-label">${escapeHtml(ag.category)}</span>
+              ${isPast ? '<span class="public-status-label">Agenda Terlaksana - Pendaftaran Ditutup</span>' : ''}
+              ${ag.eventState === 'CANCELLED' ? '<span class="public-status-label bg-[#FCEAEA] text-[#9A2121]">Dibatalkan</span>' : ''}
+              ${ag.eventState === 'POSTPONED' ? '<span class="public-status-label bg-[#FCF1DF] text-[#7A4B12]">Ditunda</span>' : ''}
             </div>
             <h3 class="font-headline font-bold text-sm sm:text-base text-[#1B1712] mt-1">${escapeHtml(ag.title)}</h3>
             <p class="text-[#4A4238] mt-0.5">Narasumber: ${escapeHtml(ag.speaker)} <span aria-hidden="true">|</span> Lokasi: ${escapeHtml(ag.location)}${ag.eventDate ? ' | Tanggal: ' + escapeHtml(ag.eventDate) : ''}</p>
+            ${ag.eventChangeNote ? `<p class="mt-2 rounded-md border border-[#A67C52] bg-white px-3 py-2 text-[#4A4238]">${escapeHtml(ag.eventChangeNote)}</p>` : ''}
           </div>
         </div>
         ${actionHtml}
@@ -3540,6 +3922,10 @@ const PublicApp = (() => {
       showToast('Pendaftaran ditutup karena agenda ini telah terlaksana.', 'warning');
       return;
     }
+    if (ag.registrationOpen === false) {
+      showToast('Pendaftaran agenda ini sudah ditutup atau konfigurasi perlu diperiksa.', 'warning');
+      return;
+    }
 
     activeRsvpAgenda = ag;
     const modal = document.getElementById('modal-agenda-rsvp');
@@ -3606,21 +3992,23 @@ const PublicApp = (() => {
           return;
         }
         const code = res.data.confirmation_code || (res.data.rsvp && res.data.rsvp.confirmation_code) || 'APII-RSVP';
+        const waitlisted = String(res.data.registration_status || res.data.rsvp?.registration_status || '').toUpperCase() === 'WAITLISTED';
         if (formEl) formEl.classList.add('hidden');
         if (receiptEl) {
           receiptEl.classList.remove('hidden');
           receiptEl.innerHTML = `
             <span class="font-bold text-primary flex items-center gap-1.5">
               <span class="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span>
-              <span>Konfirmasi Kehadiran Tercatat di Server SIAP APII</span>
+              <span>${waitlisted ? 'Anda Masuk Daftar Tunggu Agenda' : 'Konfirmasi Kehadiran Tercatat di Server SIAP APII'}</span>
             </span>
             <p>Agenda: <strong>${escapeHtml(activeRsvpAgenda.title)}</strong></p>
             <p>Peserta: <strong>${escapeHtml(nama)}</strong> (${jumlah} orang)</p>
             <p>Kode Konfirmasi (Booking Code): <code class="font-mono font-bold text-sm text-primary bg-surface-container-lowest px-2 py-0.5 border border-primary/25">${escapeHtml(code)}</code></p>
+            ${waitlisted ? `<p>Jika mendapat tawaran kursi, gunakan formulir berikut sebelum tenggat yang tertera pada pemberitahuan pengurus.</p><label class="block font-bold" for="rsvp-promotion-wa">Nomor WhatsApp yang dipakai</label><input id="rsvp-promotion-wa" type="tel" value="${escapeHtml(whatsapp)}" class="w-full min-h-[44px] px-3 py-2 border border-primary bg-white text-sm"/><label class="block font-bold" for="rsvp-promotion-code">Kode konfirmasi</label><input id="rsvp-promotion-code" value="${escapeHtml(code)}" class="w-full min-h-[44px] px-3 py-2 border border-primary bg-white text-sm font-mono"/><div id="rsvp-promotion-result" role="status" aria-live="polite"></div><button type="button" data-action="confirm-agenda-promotion" class="min-h-[44px] w-full py-2 bg-primary text-on-primary font-bold text-xs">Konfirmasi kursi yang ditawarkan</button>` : ''}
             <button type="button" data-action="close-modals" class="mt-2 min-h-[44px] w-full py-2 bg-primary text-on-primary font-bold text-xs">Tutup</button>
           `;
         }
-        showToast(`Kehadiran tercatat. Kode booking: ${code}`);
+        showToast(`${waitlisted ? 'Masuk daftar tunggu' : 'Kehadiran tercatat'}. Kode: ${code}`);
       } finally {
         setButtonBusy(btn, false);
       }
@@ -3631,14 +4019,33 @@ const PublicApp = (() => {
     const db = getSharedDb();
     const demoCode = `DEMO-RSVP-${Math.floor(10000 + Math.random() * 89999)}`;
     db.agendaRsvps = db.agendaRsvps || [];
+    const config = (db.agendaRegistration || []).find(row => row.agendaId === activeRsvpAgenda.id) || { capacity: 0, waitlistCapacity: 0 };
+    const existingRsvps = (db.agendaRsvps || []).filter(row => row.agendaId === activeRsvpAgenda.id);
+    const duplicate = existingRsvps.find(row => String(row.whatsapp || '').replace(/\D/g, '') === whatsapp.replace(/\D/g, '') && String(row.status || 'CONFIRMED').toUpperCase() !== 'CANCELLED');
+    if (duplicate) {
+      setFormError('rsvp-form-error', 'Pendaftaran dengan nomor WhatsApp ini sudah tercatat. Kode: ' + (duplicate.confirmationCode || 'RSVP'));
+      return;
+    }
+    const confirmed = existingRsvps.filter(row => String(row.status || 'CONFIRMED').toUpperCase() === 'CONFIRMED').reduce((sum, row) => sum + Math.max(1, Number(row.jumlahPeserta) || 1), 0);
+    const waiting = existingRsvps.filter(row => String(row.status || '').toUpperCase() === 'WAITLISTED').reduce((sum, row) => sum + Math.max(1, Number(row.jumlahPeserta) || 1), 0);
+    let demoStatus = 'CONFIRMED';
+    if (Number(config.capacity) > 0 && confirmed + jumlah > Number(config.capacity)) {
+      if (Number(config.waitlistCapacity) <= 0 || waiting + jumlah > Number(config.waitlistCapacity)) {
+        setFormError('rsvp-form-error', 'Kuota agenda dan daftar tunggu sudah penuh.');
+        return;
+      }
+      demoStatus = 'WAITLISTED';
+    }
     db.agendaRsvps.unshift({
       id: 'RSVP-' + Date.now().toString(36).toUpperCase(),
       agendaId: activeRsvpAgenda.id,
+      agendaJudul: activeRsvpAgenda.title,
       tenantId: activeRsvpAgenda.tenantId || getActiveTenant().code,
       nama,
       whatsapp,
       email,
       jumlahPeserta: jumlah,
+      status: demoStatus,
       confirmationCode: demoCode,
       createdAt: formatWaktu()
     });
@@ -3658,7 +4065,52 @@ const PublicApp = (() => {
         <button type="button" data-action="close-modals" class="mt-2 min-h-[44px] w-full py-2 bg-primary text-on-primary font-bold text-xs">Tutup</button>
       `;
     }
-    showToast(`Pengingat tersimpan lokal di peramban (Mode Demo). Kode: ${demoCode}`);
+    showToast(`${demoStatus === 'WAITLISTED' ? 'Masuk daftar tunggu' : 'Pengingat tersimpan lokal di peramban (Mode Demo)'}. Kode: ${demoCode}`);
+  }
+
+  async function confirmAgendaPromotion() {
+    const agendaId = activeRsvpAgenda && activeRsvpAgenda.id;
+    const whatsapp = String(document.getElementById('rsvp-promotion-wa')?.value || '').trim();
+    const confirmationCode = String(document.getElementById('rsvp-promotion-code')?.value || '').trim();
+    const resultEl = document.getElementById('rsvp-promotion-result');
+    if (!agendaId || whatsapp.replace(/\D/g, '').length < 8 || !confirmationCode) {
+      if (resultEl) resultEl.textContent = 'Periksa nomor WhatsApp dan kode konfirmasi.';
+      return;
+    }
+    try {
+      let result;
+      if (isDemoMode()) {
+        const db = getSharedDb();
+        const row = (db.agendaRsvps || []).find(item => String(item.agendaId || item.agenda_id) === String(agendaId) && String(item.confirmationCode || item.confirmation_code) === confirmationCode && String(item.whatsapp || '').replace(/\D/g, '') === whatsapp.replace(/\D/g, ''));
+        if (!row) throw new Error('Kode konfirmasi dan nomor WhatsApp tidak cocok.');
+        if (String(row.status || '').toUpperCase() !== 'PROMOTED_PENDING') throw new Error('Tawaran kursi belum tersedia atau sudah diproses.');
+        const deadline = new Date(row.confirmationDeadline || row.confirmation_deadline || '').getTime();
+        if (!deadline || deadline <= Date.now()) {
+          row.status = 'CANCELLED'; row.statusUpdatedAt = new Date().toISOString(); row.confirmationDeadline = '';
+          const config = (db.agendaRegistration || []).find(item => item.agendaId === String(agendaId)) || { capacity: 0, promotionWindowHours: 24 };
+          const siblings = (db.agendaRsvps || []).filter(item => String(item.agendaId || item.agenda_id) === String(agendaId));
+          const occupied = siblings.filter(item => ['CONFIRMED', 'PROMOTED_PENDING'].includes(String(item.status || '').toUpperCase())).reduce((sum, item) => sum + Math.max(1, Number(item.jumlahPeserta || item.jumlah_peserta) || 1), 0);
+          let seats = Number(config.capacity) > 0 ? Math.max(0, Number(config.capacity) - occupied) : Number.MAX_SAFE_INTEGER;
+          const queue = siblings.filter(item => String(item.status || '').toUpperCase() === 'WAITLISTED').sort((a, b) => new Date(a.createdAt || a.created_at || 0).getTime() - new Date(b.createdAt || b.created_at || 0).getTime());
+          for (const candidate of queue) {
+            const party = Math.max(1, Number(candidate.jumlahPeserta || candidate.jumlah_peserta) || 1);
+            if (party > seats) break;
+            candidate.status = 'PROMOTED_PENDING'; candidate.statusUpdatedAt = new Date().toISOString(); candidate.confirmationDeadline = new Date(Date.now() + Math.min(168, Math.max(1, Number(config.promotionWindowHours) || 24)) * 3600000).toISOString(); seats -= party;
+          }
+          saveSharedDb(db);
+          throw new Error('Batas konfirmasi kursi telah berakhir. Pendaftar berikutnya masuk untuk ditawari kursi.');
+        }
+        row.status = 'CONFIRMED'; row.confirmationDeadline = ''; saveSharedDb(db);
+        result = { ok: true, data: { message: 'Kursi berhasil dikonfirmasi.' } };
+      } else {
+        result = await ApiClient.request('confirmAgendaRsvpPromotion', { agenda_id: agendaId, whatsapp, confirmation_code: confirmationCode });
+      }
+      if (!result || !result.ok) throw new Error((result && (result.error || result.message)) || 'Konfirmasi kursi gagal.');
+      if (resultEl) resultEl.textContent = result.data?.message || 'Kursi berhasil dikonfirmasi.';
+      showToast(result.data?.message || 'Kursi berhasil dikonfirmasi.');
+    } catch (error) {
+      if (resultEl) resultEl.textContent = error.message || 'Konfirmasi kursi gagal.';
+    }
   }
 
   const ROUTE_SECTION_MAP = {
@@ -3669,7 +4121,7 @@ const PublicApp = (() => {
     '#/warta': { sectionId: 'warta-subblock', feature: 'warta', navRoute: '#/warta' },
     '#/agenda': { sectionId: 'sec-agenda', feature: 'agenda', navRoute: '#/agenda' },
     '#/infaq': { sectionId: 'sec-infaq', feature: 'infaq', navRoute: '#/infaq' },
-    '#/daftar': { sectionId: 'sec-daftar', feature: null, navRoute: '#/daftar' },
+    '#/daftar': { sectionId: 'sec-daftar', feature: 'daftar', navRoute: '#/daftar' },
     '#/konsultasi': { sectionId: 'sec-konsultasi', feature: 'konsultasi', navRoute: '#/konsultasi' },
     '#/advokasi': { sectionId: 'sec-advokasi', feature: 'advokasi', navRoute: '#/advokasi' },
     '#/verifikasi': { sectionId: 'sec-verifikasi', feature: 'verifikasi', navRoute: '#/verifikasi' },
@@ -3722,14 +4174,17 @@ const PublicApp = (() => {
           break;
         }
       }
-    }, { rootMargin: '-20% 0px -60% 0px', threshold: [0, 0.1] });
+    }, { rootMargin: '-32% 0px -48% 0px', threshold: [0, 0.1] });
 
     targets.forEach(t => scrollSpyObserver.observe(t.el));
   }
 
   function setupHashRouter() {
     window.addEventListener('hashchange', () => handleRoute({ fromHashChange: true }));
-    handleRoute({ fromInitialLoad: true });
+    const route = (window.location.hash || '#/').split('?')[0];
+    if (isDemoMode() || serverState.publicConfig || ROUTE_SECTION_MAP[route]?.feature === null) {
+      handleRoute({ fromInitialLoad: true });
+    }
   }
 
   function handleRoute(opts = {}) {
@@ -4001,6 +4456,10 @@ const PublicApp = (() => {
     setFormError('reg-form-error', '');
 
     const pubCfg = getPublicConfig();
+    if (!pubCfg.show_daftar) {
+      setFormError('reg-form-error', 'Pendaftaran KTA sedang tidak tersedia.');
+      return;
+    }
     if (pubCfg.kta_status === 'PENDING') {
       const msg = pubCfg.kta_message || 'Pendaftaran KTA sedang ditunda sementara.';
       setFormError('reg-form-error', msg);
@@ -4251,18 +4710,18 @@ const PublicApp = (() => {
     }
 
     document.getElementById('btn-copy-rekening')?.addEventListener('click', () => {
-      const noRek = document.getElementById('infaq-bank-no')?.textContent || '777-888-999-1';
-      copyText(noRek.replace(/-/g, ''), 'Nomor rekening BSI berhasil disalin.');
+      const noRek = resolveBankInfo().bank?.accountNo;
+      if (noRek) copyText(noRek.replace(/-/g, ''), 'Nomor rekening berhasil disalin.');
     });
   }
 
   function openQrisConfirmModal() {
-    if (!isFeatureEnabled('infaq')) {
-      showToast('Layanan infaq dan transparansi kas sedang tidak ditampilkan.', 'info');
+    if (!isFeatureEnabled('donasi')) {
+      showToast('Layanan donasi sedang tidak ditampilkan.', 'info');
       return;
     }
     const nominalPokok = Number(document.getElementById('infaq-custom-input')?.value) || 0;
-    if (nominalPokok < 10000) {
+    if (!Number.isSafeInteger(nominalPokok + 999) || nominalPokok < 10000) {
       showToast('Nominal infaq minimal Rp 10.000.', 'error');
       return;
     }
@@ -4277,11 +4736,15 @@ const PublicApp = (() => {
     const t = getActiveTenant();
     const { bank } = resolveBankInfo();
 
+    if (!bank?.accountNo) return showToast('Tujuan donasi tidak tersedia.', 'error');
     const kodeUnik = Math.floor(100 + Math.random() * 899);
     const totalNominal = nominalPokok + kodeUnik;
     const invId = `INV-APII-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, '0')}-${Math.floor(10000 + Math.random() * 89999)}`;
 
+    const program = resolveCrowdfundingCause().cause;
     currentQrisDraft = {
+      causeId: program?.kantongSyariah === kantong ? program.id : '',
+      destinationId: bank.id || '',
       invId,
       tenantId: t.code,
       tenantName: t.name,
@@ -4319,7 +4782,7 @@ const PublicApp = (() => {
       const elCap = document.getElementById('qris-modal-caption');
       if (elCap) elCap.textContent = qrInfo.caption;
     }
-    if (elBankNo) elBankNo.textContent = bank?.accountNo || '777-888-999-1';
+    if (elBankNo) elBankNo.textContent = bank.accountNo;
     if (elBankName) elBankName.textContent = 'a.n ' + (bank?.accountName || 'Yayasan Apologet Islam Indonesia');
 
     const resBox = document.getElementById('qris-confirm-result');
@@ -4338,7 +4801,9 @@ const PublicApp = (() => {
     const btnCopyBank = document.getElementById('btn-copy-qris-bank');
     if (btnCopyInv) btnCopyInv.onclick = () => copyText(invId, 'ID Tagihan berhasil disalin.');
     if (btnCopyAmt) btnCopyAmt.onclick = () => copyText(String(totalNominal), `Nominal tepat Rp ${totalNominal.toLocaleString('id-ID')} disalin.`);
-    if (btnCopyBank) btnCopyBank.onclick = () => copyText((bank?.accountNo || '7778889991').replace(/-/g, ''), 'No Rekening berhasil disalin.');
+    if (btnCopyBank) btnCopyBank.onclick = () => {
+      if (resolveBankInfo().bank?.accountNo === bank.accountNo) copyText(bank.accountNo.replace(/-/g, ''), 'No Rekening berhasil disalin.');
+    };
 
     switchQrisTab('qris');
     openModal(document.getElementById('modal-qris-confirm'));
@@ -4372,7 +4837,9 @@ const PublicApp = (() => {
   }
 
   async function confirmQrisDonation() {
-    if (!currentQrisDraft || !isFeatureEnabled('infaq')) return;
+    if (!currentQrisDraft || !isFeatureEnabled('donasi')) return;
+    const selectedBank = resolveBankInfo().bank;
+    if (!selectedBank || currentQrisDraft.tenantId !== getActiveTenant()?.code || currentQrisDraft.destinationId !== (selectedBank.id || '')) return showToast('Tujuan donasi berubah. Periksa kembali tautan.', 'error');
     const resBox = document.getElementById('qris-confirm-result');
     const payBtn = document.getElementById('btn-confirm-qris-paid');
 
@@ -4380,10 +4847,7 @@ const PublicApp = (() => {
       const t = getActiveTenant();
       const kantongLabel = (KANTONG_META[currentQrisDraft.kantong] || KANTONG_META.INFAQ_DAKWAH).label;
       const phoneNote = currentQrisDraft.donorPhone && currentQrisDraft.donorPhone !== '-' ? ` | WA: ${currentQrisDraft.donorPhone}` : '';
-      const activeCause = resolveCrowdfundingCause().cause;
-      const causeId = (activeCause && activeCause.id && activeCause.kantongSyariah === currentQrisDraft.kantong)
-        ? String(activeCause.id)
-        : '';
+      const causeId = currentQrisDraft.causeId;
 
       setButtonBusy(payBtn, true, 'Mengirim ke Antrean Bendahara...');
       let intentRecorded = false;
@@ -4393,6 +4857,7 @@ const PublicApp = (() => {
           kantong_syariah: currentQrisDraft.kantong,
           nominal: currentQrisDraft.totalNominal,
           donor_name: currentQrisDraft.donorName,
+          destination_id: currentQrisDraft.destinationId,
           inv_id: currentQrisDraft.invId,
           cause_id: causeId,
           catatan: `Donasi Publik QRIS/Transfer (${currentQrisDraft.invId}) a.n. ${currentQrisDraft.donorName}${phoneNote}`
@@ -4447,71 +4912,29 @@ const PublicApp = (() => {
     }
 
     const db = getSharedDb();
-    const now = new Date();
-    const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const nextSeq = String((db.kas.transactions || []).filter(tx => tx.tipe === 'MASUK').length + 1).padStart(3, '0');
-    const noVoucher = `BKM-${ym}-${nextSeq}`;
-    const noKwitansi = `KWT-${noVoucher}`;
-    const tenantId = currentQrisDraft.tenantId || 'DPP_PUSAT';
-
-    const newTrx = {
-      id: 'TRX-' + Date.now().toString(36).toUpperCase(),
-      tenantId: tenantId,
-      tanggal: formatTanggal(now),
-      tipe: 'MASUK',
-      kantongSyariah: currentQrisDraft.kantong,
-      kategori: (KANTONG_META[currentQrisDraft.kantong] || KANTONG_META.INFAQ_DAKWAH).label,
-      nominal: currentQrisDraft.totalNominal,
-      noVoucher: noVoucher,
-      noKwitansi: noKwitansi,
-      keterangan: `Donasi Publik QRIS (${currentQrisDraft.invId}) a.n. ${currentQrisDraft.donorName}`,
-      pihakTerkait: `${currentQrisDraft.donorName}${currentQrisDraft.donorPhone !== '-' ? ' (' + currentQrisDraft.donorPhone + ')' : ''}`,
-      metode: 'QRIS_ONLINE',
-      statusApproval: 'APPROVED',
-      verifiedBendaharaBy: 'Sistem Gateway QRIS APII (Demo)',
-      approvedKetuaBy: 'Simulasi Otomatis (Mode Demo)',
-      buktiUrl: '#'
-    };
-
-    db.kas.transactions.unshift(newTrx);
-    if (!db.kas.balances[tenantId]) {
-      db.kas.balances[tenantId] = { AMIL_OPERASIONAL: 0, ZAKAT: 0, INFAQ_DAKWAH: 0, WAKAF: 0 };
+    const draft = currentQrisDraft;
+    if (draft.causeId && !(db.causes || []).some(row => row.id === draft.causeId &&
+        row.tenantId === draft.tenantId && row.kantongSyariah === draft.kantong &&
+        ['ACTIVE', 'AKTIF'].includes(String(row.status || 'AKTIF').toUpperCase()))) {
+      return showToast('Program berubah. Periksa kembali tujuan donasi.', 'error');
     }
-    db.kas.balances[tenantId][currentQrisDraft.kantong] = (Number(db.kas.balances[tenantId][currentQrisDraft.kantong]) || 0) + currentQrisDraft.totalNominal;
-
-    // Live sync crowdfunding cause in Demo Mode
-    if (Array.isArray(db.causes) && db.causes.length > 0) {
-      let cause = db.causes.find(c => c.tenantId === tenantId) || db.causes.find(c => c.tenantId === 'DPP_PUSAT');
-      if (cause) {
-        cause.current = (Number(cause.current) || 0) + currentQrisDraft.totalNominal;
-        cause.donorsCount = (Number(cause.donorsCount) || 0) + 1;
-      }
-    }
-
-    saveSharedDb(db);
-    renderCrowdfunding();
-    renderInfaqView();
-
+    const previous = db.kas.transactions.find(row => row.tenantId === draft.tenantId && row.noVoucher === draft.invId);
+    if (previous) return showToast('Konfirmasi sudah tercatat. Periksa riwayat donasi.');
+    db.kas.transactions.unshift({
+      id: 'TRX-' + draft.invId, tenantId: draft.tenantId, tanggal: formatTanggal(new Date()),
+      tipe: 'MASUK', kantongSyariah: draft.kantong, kategori: draft.kantong,
+      nominal: draft.totalNominal, noVoucher: draft.invId, noKwitansi: '',
+      keterangan: 'Konfirmasi donasi ' + draft.invId, pihakTerkait: draft.donorName,
+      metode: 'QRIS_ONLINE', statusApproval: 'VERIFIKASI_BENDAHARA',
+      createdBy: 'PUBLIK', isPublicDonation: true, causeId: draft.causeId, destinationId: draft.destinationId
+    });
+    if (!saveSharedDb(db)) return showToast('Konfirmasi gagal disimpan di perangkat.', 'error');
     if (payBtn) payBtn.classList.add('hidden');
     if (resBox) {
       resBox.classList.remove('hidden');
-      const verifLinkHtml = isFeatureEnabled('verifikasi')
-        ? `<a href="#/verifikasi?token=${encodeURIComponent(noKwitansi)}" data-action="close-modals" class="mt-1 min-h-[44px] inline-flex items-center gap-1 font-bold text-[#9A3412] underline">Verifikasi Kwitansi</a>`
-        : '';
-      resBox.innerHTML = `
-        <div class="flex flex-col gap-1.5">
-          <span class="font-bold text-[#143D17] flex items-center gap-1">
-            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">verified</span>
-            <span>Donasi Tercatat di Buku Kas (Mode Demo)</span>
-          </span>
-          <p>Kwitansi: <strong class="font-mono text-[#1B1712] tabular-nums">${escapeHtml(noKwitansi)}</strong> (${escapeHtml(noVoucher)})</p>
-          <p>Nominal: <strong class="tabular-nums">Rp ${currentQrisDraft.totalNominal.toLocaleString('id-ID')}</strong> (${escapeHtml(currentQrisDraft.kantong)}).</p>
-          ${verifLinkHtml}
-        </div>
-      `;
+      resBox.textContent = 'Konfirmasi ' + draft.invId + ' menunggu pencocokan mutasi oleh Bendahara wilayah. Kuitansi terbit setelah verifikasi.';
     }
-
-    showToast(`Alhamdulillah, donasi demo tercatat dengan kwitansi ${noKwitansi}.`);
+    showToast('Konfirmasi masuk ke antrean Bendahara wilayah.');
   }
 
   function isCanonicalUnmodifiedSeedSurat(surat) {
@@ -5075,8 +5498,8 @@ const PublicApp = (() => {
     if (iconEl) iconEl.textContent = isEmergency ? 'emergency' : 'confirmation_number';
     if (badgeEl) {
       badgeEl.className = isEmergency
-        ? 'fn-stamp-badge bg-[#FCEAEA] text-[#9A2121] border-[#B3261E]'
-        : 'fn-stamp-badge bg-[#F8EAE2] text-[#9A3412] border-[#9A3412]';
+        ? 'public-status-label'
+        : 'public-status-label';
       badgeEl.textContent = badge;
     }
     if (titleEl) titleEl.textContent = title;
@@ -5119,7 +5542,11 @@ const PublicApp = (() => {
     if (!isDemoMode()) {
       setButtonBusy(btn, true, 'Mengirim Pertanyaan...');
       try {
-        const res = await ApiClient.request('submitConsultation', { topik, pertanyaan });
+        const res = await ApiClient.request('submitConsultation', {
+          wilayah_id: getActiveTenant().code,
+          topik,
+          pertanyaan
+        });
         if (!res.ok || !res.data || !res.data.consultation) {
           const errMsg = (res && res.error) || 'Gagal mengirim pertanyaan konsultasi ke server.';
           setFormError('konsul-form-error', errMsg);

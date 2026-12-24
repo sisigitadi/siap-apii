@@ -71,6 +71,7 @@ function mapAttendanceRow_(row) {
 function mapConsultationRow_(row) {
   return {
     id: row[COL_CONSULTATIONS.ID],
+    wilayah_id: row[COL_CONSULTATIONS.WILAYAH_ID] || 'DPP_PUSAT',
     tiket_no: row[COL_CONSULTATIONS.TIKET_NO],
     topik: row[COL_CONSULTATIONS.TOPIK],
     pertanyaan: row[COL_CONSULTATIONS.PERTANYAAN],
@@ -110,9 +111,13 @@ function handleSubmitAdvokasiIntake_(payload) {
 
   var wilayahId = payload.wilayah_id || 'DPP_PUSAT';
   var wilRow = dbFindOne('Sheet_Wilayah', { id: wilayahId });
-  if (!wilRow) {
-    return apiErr_('VALIDATION', 'Wilayah laporan advokasi "' + wilayahId + '" tidak terdaftar.');
+  if (!wilRow || !isTrueFlag_(wilRow[COL_WILAYAH.IS_ACTIVE])) {
+    return apiErr_('VALIDATION', 'Wilayah laporan advokasi "' + wilayahId + '" tidak terdaftar atau tidak aktif.');
   }
+  if (!getPublicPortalConfig_(wilayahId).show_advokasi) {
+    return apiErr_('FEATURE_DISABLED', 'Layanan advokasi untuk wilayah ini sedang tidak tersedia.');
+  }
+  if (getPublicPortalConfig_(wilayahId).site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Penerimaan laporan publik wilayah ini sedang ditutup.');
 
   var buktiUrl = payload.bukti_url || '';
   if (payload.bukti_base64) {
@@ -157,6 +162,12 @@ function handleSubmitAdvokasiIntake_(payload) {
 }
 
 function handleGetAdvokasiList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'ketua_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+  if (session.role === 'ketua_divisi' && String(session.divisi || '').toLowerCase() !== 'hukum') {
+    return apiErr_('DIVISION_FORBIDDEN', 'Daftar perkara advokasi hanya tersedia bagi Ketua Divisi Hukum.');
+  }
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -181,7 +192,7 @@ function handleUpdateAdvokasiStatus_(session, payload) {
     var row = dbFindOne('Sheet_Advokasi', { id: id });
     if (!row) return apiErr_('NOT_FOUND', 'Kasus advokasi tidak ditemukan.');
 
-    var tenantGuard = assertRecordTenantAccess_(session, row[COL_ADVOKASI.WILAYAH_ID]);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, row[COL_ADVOKASI.WILAYAH_ID], 'Kasus advokasi tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     var status = payload.status || 'PENDAMPINGAN_BERJALAN';
@@ -204,6 +215,11 @@ function handleUpdateAdvokasiStatus_(session, payload) {
 }
 
 function handleGetTabayyunList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+  if (session.role === 'ketua_divisi' && ['humas', 'litbang', 'sosmed', 'hukum'].indexOf(String(session.divisi || '').toLowerCase()) === -1) {
+    return apiErr_('DIVISION_FORBIDDEN', 'Data Radar Tabayyun hanya tersedia bagi Divisi Humas, Litbang, Sosmed, atau Hukum.');
+  }
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -234,7 +250,7 @@ function handleSaveTabayyun_(session, payload) {
 
     var existing = dbFindOne('Sheet_Tabayyun', { id: id });
     if (existing) {
-      var tenantGuard = assertRecordTenantAccess_(session, existing[COL_TABAYYUN.WILAYAH_ID]);
+      var tenantGuard = assertExistingRecordTenantAccess_(session, existing[COL_TABAYYUN.WILAYAH_ID], 'Klarifikasi tidak ditemukan.');
       if (!tenantGuard.ok) return tenantGuard;
 
       var updateMap = {};
@@ -272,6 +288,12 @@ function handleSaveTabayyun_(session, payload) {
 // Modul Muallaf Care & E-Sertifikat Ikrar Syahadat
 
 function handleGetMuallafList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'ketua_divisi', 'anggota_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+  if ((session.role === 'ketua_divisi' || session.role === 'anggota_divisi') && String(session.divisi || '').toLowerCase() !== 'dakwah') {
+    return apiErr_('DIVISION_FORBIDDEN', 'Data pembinaan Muallaf hanya tersedia bagi pengurus Divisi Dakwah.');
+  }
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -351,7 +373,7 @@ function handleSaveMuallaf_(session, payload) {
     }
 
     var saved = dbFindOne('Sheet_Muallaf', { id: id });
-    logAudit(session.userId, wilayahId, 'REGISTER_MUALLAF', 'Muallaf', regNo, { nama: src.nama_asli, zakat_draft_id: zakatDraft ? zakatDraft.id : null });
+    logAudit(session.userId, wilayahId, 'REGISTER_MUALLAF', 'Muallaf', regNo, { zakat_draft_id: zakatDraft ? zakatDraft.id : null });
 
     return apiOk_({
       muallaf: mapMuallafRow_(saved),
@@ -377,7 +399,7 @@ function handleUpdateMuallafProgress_(session, payload) {
     if (!row) row = dbFindOne('Sheet_Muallaf', { reg_no: targetId });
     if (!row) return apiErr_('NOT_FOUND', 'Data muallaf tidak ditemukan.');
 
-    var tenantGuard = assertRecordTenantAccess_(session, row[COL_MUALLAF.WILAYAH_ID]);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, row[COL_MUALLAF.WILAYAH_ID], 'Data muallaf tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     var updateMap = {};
@@ -401,6 +423,11 @@ function handleUpdateMuallafProgress_(session, payload) {
 // Presensi Digital Acara Via Scan QR KTA
 
 function handleGetAttendanceList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+  if (session.role === 'ketua_divisi' && ['dakwah', 'umum'].indexOf(String(session.divisi || '').toLowerCase()) === -1) {
+    return apiErr_('DIVISION_FORBIDDEN', 'Daftar presensi hanya tersedia bagi Ketua Divisi Dakwah dan Umum.');
+  }
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -487,6 +514,8 @@ function mapAssetLoanRow_(row) {
 }
 
 function handleGetAssetsList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi']);
+  if (!roleGuard.ok) return roleGuard;
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -550,9 +579,9 @@ function handleSaveAssetLoan_(session, payload) {
   return withScriptLock_(function() {
     var reqAsetId = String(payload.aset_id);
     var assetRow = dbFindOne('Sheet_Assets', { id: reqAsetId }) || dbFindOne('Sheet_Assets', { kode_aset: reqAsetId });
-    if (assetRow && String(assetRow[COL_ASSETS.WILAYAH_ID] || '') !== String(wilayahId)) {
-      return apiErr_('FORBIDDEN_TENANT', 'Akses Tenant Ditolak: Aset ini berada di wilayah "' + assetRow[COL_ASSETS.WILAYAH_ID] + '".');
-    }
+    if (!assetRow) return apiErr_('NOT_FOUND', 'Aset logistik tidak ditemukan.');
+    var assetTenantGuard = assertExistingRecordTenantAccess_(session, assetRow[COL_ASSETS.WILAYAH_ID], 'Aset logistik tidak ditemukan.');
+    if (!assetTenantGuard.ok) return assetTenantGuard;
     var candidateIds = [reqAsetId];
     if (assetRow) {
       if (candidateIds.indexOf(String(assetRow[COL_ASSETS.ID])) === -1) candidateIds.push(String(assetRow[COL_ASSETS.ID]));
@@ -571,7 +600,7 @@ function handleSaveAssetLoan_(session, payload) {
     dbInsert('Sheet_Asset_Loans', [
       id,
       wilayahId,
-      payload.aset_id,
+      assetRow[COL_ASSETS.ID],
       payload.divisi_peminjam || session.divisi || 'dakwah',
       payload.penanggung_jawab || session.username,
       payload.tgl_pinjam || Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
@@ -628,7 +657,7 @@ function handleReturnAssetLoan_(session, payload) {
     }
 
     var loanWilayah = loanRow[COL_ASSET_LOANS.WILAYAH_ID] || 'DPP_PUSAT';
-    var tenantGuard = assertRecordTenantAccess_(session, loanWilayah);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, loanWilayah, 'Data peminjaman aktif tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     var actualLoanId = loanRow[COL_ASSET_LOANS.ID];
@@ -688,6 +717,15 @@ function handleSubmitConsultation_(payload) {
   if (!payload || !payload.pertanyaan) {
     return apiErr_('VALIDATION', 'Pertanyaan konsultasi wajib diisi.');
   }
+  var wilayahId = String(payload.wilayah_id || 'DPP_PUSAT').trim();
+  var wilayahRow = dbFindOne('Sheet_Wilayah', { id: wilayahId });
+  if (!wilayahRow || !isTrueFlag_(wilayahRow[COL_WILAYAH.IS_ACTIVE])) {
+    return apiErr_('VALIDATION', 'Wilayah tujuan konsultasi tidak terdaftar atau tidak aktif.');
+  }
+  if (!getPublicPortalConfig_(wilayahId).show_konsultasi) {
+    return apiErr_('FEATURE_DISABLED', 'Layanan konsultasi untuk wilayah ini sedang tidak tersedia.');
+  }
+  if (getPublicPortalConfig_(wilayahId).site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Penerimaan konsultasi publik wilayah ini sedang ditutup.');
 
   return withScriptLock_(function() {
     var now = new Date();
@@ -706,7 +744,8 @@ function handleSubmitConsultation_(payload) {
       '',
       'MENUNGGU_JAWABAN',
       Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss'),
-      ''
+      '',
+      wilayahId
     ]);
 
     var saved = dbFindOne('Sheet_Consultations', { id: id });
@@ -731,6 +770,9 @@ function handleCheckConsultation_(ticketNo, secretToken) {
   if (row[COL_CONSULTATIONS.TOKEN_HASH] !== tokenHash) {
     return apiErr_('VALIDATION', 'Kunci rahasia tiket tidak cocok.');
   }
+  if (!getPublicPortalConfig_(row[COL_CONSULTATIONS.WILAYAH_ID] || 'DPP_PUSAT').show_konsultasi) {
+    return apiErr_('FEATURE_DISABLED', 'Layanan konsultasi wilayah ini sedang tidak tersedia.');
+  }
 
   return apiOk_(mapConsultationRow_(row));
 }
@@ -740,6 +782,8 @@ function handleGetConsultationsList_(session, payload) {
   if (allowedRead.indexOf(session.role) === -1) {
     return apiErr_('FORBIDDEN_ROLE', 'Anda tidak memiliki akses ke Meja Konsultasi Aqidah.');
   }
+  var wilGuard = assertAuthorizedWilayah_(session, payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId);
+  if (!wilGuard.ok) return wilGuard;
   if (session.role === 'ketua_divisi') {
     var div = String(session.divisi || '').toLowerCase();
     if (div !== 'litbang' && div !== 'dakwah') {
@@ -747,7 +791,16 @@ function handleGetConsultationsList_(session, payload) {
     }
   }
 
-  var rawList = dbFind('Sheet_Consultations', null, 200);
+  var rawList;
+  if (wilGuard.wilayah_id === 'ALL') {
+    rawList = dbFind('Sheet_Consultations', null, 200);
+  } else if (wilGuard.wilayah_id === 'DPP_PUSAT') {
+    rawList = dbFind('Sheet_Consultations', null).filter(function(row) {
+      return !row[COL_CONSULTATIONS.WILAYAH_ID] || String(row[COL_CONSULTATIONS.WILAYAH_ID]) === 'DPP_PUSAT';
+    }).slice(0, 200);
+  } else {
+    rawList = dbFind('Sheet_Consultations', { wilayah_id: wilGuard.wilayah_id }, 200);
+  }
   return apiOk_({ list: rawList.map(mapConsultationRow_) });
 }
 
@@ -773,6 +826,9 @@ function handleAnswerConsultation_(session, payload) {
     if (!row) {
       return apiErr_('NOT_FOUND', 'Tiket konsultasi tidak ditemukan.');
     }
+    var consultationWilayahId = row[COL_CONSULTATIONS.WILAYAH_ID] || 'DPP_PUSAT';
+    var tenantGuard = assertExistingRecordTenantAccess_(session, consultationWilayahId, 'Tiket konsultasi tidak ditemukan.');
+    if (!tenantGuard.ok) return tenantGuard;
 
     var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
     var updateMap = {};
@@ -782,7 +838,7 @@ function handleAnswerConsultation_(session, payload) {
     dbUpdate('Sheet_Consultations', COL_CONSULTATIONS.ID, row[COL_CONSULTATIONS.ID], updateMap);
 
     var updated = dbFindOne('Sheet_Consultations', { id: row[COL_CONSULTATIONS.ID] });
-    logAudit(session.userId, session.wilayahId, 'ANSWER_CONSULTATION', 'Consultation', row[COL_CONSULTATIONS.TIKET_NO], {});
+    logAudit(session.userId, consultationWilayahId, 'ANSWER_CONSULTATION', 'Consultation', row[COL_CONSULTATIONS.TIKET_NO], {});
     return apiOk_({
       consultation: mapConsultationRow_(updated),
       message: 'Jawaban konsultasi rahasia telah disimpan dan dapat diakses penanya melalui tiket.'
@@ -793,6 +849,8 @@ function handleAnswerConsultation_(session, payload) {
 // Risalah Musyawarah Digital (Digital Plenary Ledger)
 
 function handleGetMeetingsList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas', 'ketua_divisi', 'anggota_divisi']);
+  if (!roleGuard.ok) return roleGuard;
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -852,7 +910,7 @@ function handleParafMeetingPlenary_(session, payload) {
     }
 
     var wilayahId = row[COL_MEETINGS.WILAYAH_ID] || 'DPP_PUSAT';
-    var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, wilayahId, 'Risalah rapat tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     var parafText = String((payload && payload.paraf_ketua) || session.fullname || session.username || 'Ketua').trim();

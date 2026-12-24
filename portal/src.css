@@ -7,23 +7,23 @@
   --demo-banner-h: 0px;
   --readonly-banner-h: 0px;
 
-  --kraft: #C49A6C;
-  --kraft-deep: #A67C52;
-  --paper: #FAF6EC;
-  --bg: #FAF6EC;
-  --card: #FAF6EC;
-  --surface: #FAF6EC;
-  --subtle: #F2ECDC;
-  --rule: #DCD5C2;
-  --line: #DCD5C2;
+  --kraft: #155C39;
+  --kraft-deep: #D9E2DC;
+  --paper: #FFFFFF;
+  --bg: #FFFFFF;
+  --card: #FFFFFF;
+  --surface: #FFFFFF;
+  --subtle: #F3F5F3;
+  --rule: #D9E2DC;
+  --line: #D9E2DC;
   --dot-grid: rgba(166, 124, 82, 0.34);
 
-  --ink: #1B1712;
-  --dark: #1B1712;
-  --ink-soft: #4A4238;
-  --muted: #4A4238;
-  --ink-kraft: #241A0E;
-  --ink-kraft-soft: #3A2A18;
+  --ink: #1F2937;
+  --dark: #1F2937;
+  --ink-soft: #4B5563;
+  --muted: #4B5563;
+  --ink-kraft: #1F2937;
+  --ink-kraft-soft: #374151;
   --dark-hover: #312B23;
 
   --accent: #9A3412;
@@ -40,7 +40,7 @@
   --ok-border: #1E6B2E;
   --warn-bg: #FCF1DF;
   --warn-ink: #7A4B12;
-  --warn-border: #A67C52;
+  --warn-border: #D9E2DC;
   --err-bg: #FCEAEA;
   --err-ink: #9A2121;
   --err-border: #B3261E;
@@ -48,19 +48,19 @@
   --info-ink: #1D5C85;
   --info-border: #6FA8C9;
 
-  --radius-lg: 0px;
-  --radius-md: 0px;
-  --radius-sm: 3px;
+  --radius-lg: 12px;
+  --radius-md: 10px;
+  --radius-sm: 6px;
   --radius-pill: 999px;
-  --shadow-card: none;
-  --shadow-btn: 2px 2px 0 rgba(27, 23, 18, 0.14);
-  --shadow-float: 4px 4px 0 rgba(27, 23, 18, 0.2);
+  --shadow-card: 0 8px 24px rgba(15, 74, 46, 0.08);
+  --shadow-btn: 0 1px 2px rgba(15, 23, 42, 0.12);
+  --shadow-float: 0 12px 32px rgba(15, 23, 42, 0.12);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 body.dev-theme {
   background-color: var(--paper);
-  background-image: radial-gradient(circle, var(--dot-grid) 1.15px, transparent 1.15px);
+  background-image: none;
   background-size: 20px 20px;
   color: var(--ink);
   font-family: 'Jost', system-ui, sans-serif;
@@ -71,20 +71,18 @@ body.dev-theme {
   font-family: 'Source Serif 4', Georgia, serif;
 }
 
-.hand {
-  font-family: 'Caveat', cursive;
-}
+
 
 :focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
 
-.bg-\[\#1B1712\] :focus-visible,
+.bg-\[\#1F2937\] :focus-visible,
 .bg-\[\#9A3412\] :focus-visible,
-button.bg-\[\#1B1712\]:focus-visible,
+button.bg-\[\#1F2937\]:focus-visible,
 button.bg-\[\#9A3412\]:focus-visible,
-a.bg-\[\#1B1712\]:focus-visible,
+a.bg-\[\#1F2937\]:focus-visible,
 a.bg-\[\#9A3412\]:focus-visible {
   outline: 3px solid var(--paper);
   outline-offset: 2px;
@@ -135,7 +133,7 @@ a.bg-\[\#9A3412\]:focus-visible {
   text-transform: uppercase;
 }
 
-/* Field Notes Mode Pengembang Topbar, Sidebar & Stamp Pills */
+/* Institutional portal navigation and labels. */
 #portal-topbar {
   background-color: var(--kraft);
   color: var(--ink-kraft);
@@ -161,7 +159,7 @@ a.bg-\[\#9A3412\]:focus-visible {
 }
 
 .dev-mode-pill,
-.fn-stamp-badge {
+.dev-mode-pill {
   display: inline-flex;
   align-items: center;
   padding: 3px 9px;
@@ -200,7 +198,7 @@ a.bg-\[\#9A3412\]:focus-visible {
   body.dev-theme {
     background: #FFFFFF !important;
     background-image: none !important;
-    color: #1B1712 !important;
+    color: #1F2937 !important;
     margin: 0 !important;
     padding: 0 !important;
   }
@@ -369,37 +367,7 @@ a.bg-\[\#9A3412\]:focus-visible {
     background: #FFFFFF !important;
     box-shadow: none !important;
   }
-
-  .fn-pinned::before,
-  .fn-pinned::after,
-  .fn-pinned-brass::before,
-  .fn-pinned-brass::after,
-  .fn-pinned-dual::before,
-  .fn-pinned-dual::after,
-  .fn-taped::before,
-  .fn-taped-corners::before,
-  .fn-taped-corners::after,
-  .fn-stapled::before,
-  .fn-stapled::after,
-  .fn-glued::after,
-  .fn-paperclip::before,
-  .fn-paperclip::after,
-  .fn-clipboard::before,
-  .fn-clipboard::after {
-    display: none !important;
-  }
-
-  .fn-pinned,
-  .fn-pinned-brass,
-  .fn-pinned-dual,
-  .fn-taped,
-  .fn-taped-corners,
-  .fn-stapled,
-  .fn-glued,
-  .fn-paperclip,
-  .fn-clipboard,
-  .dev-mode-pill,
-  .fn-stamp-badge {
+  .dev-mode-pill {
     transform: none !important;
     box-shadow: none !important;
   }
@@ -724,7 +692,7 @@ header.fixed {
   box-shadow: none;
 }
 
-/* Field Notes Paper Harmonization across workspace content and dialogs (excluding print/CR80) */
+/* Dialog and document surface harmonization */
 #portal-main-content .bg-white:not(#printable-a4-sheet):not(#printable-a4-sheet *):not(#kta-print-surface):not(#kta-print-surface *):not(#kwitansi-print-surface):not(#kwitansi-print-surface *):not(#syahadat-print-surface):not(#syahadat-print-surface *):not(#aset-qr-print-surface):not(#aset-qr-print-surface *):not(.cr80-card):not(.cr80-card *),
 .diwan-modal-card {
   background-color: var(--paper);
@@ -870,7 +838,7 @@ select {
   }
 }
 
-/* Brand Border Chips (Field Notes Paper/Ink/Accent Contrast >= 4.5:1) */
+/* Brand border chip contrast */
 .brand-lockup-pair {
   display: inline-flex;
   flex-wrap: wrap;
@@ -950,28 +918,28 @@ select {
 }
 
 .brand-surface-dark .brand-chip-siap,
-.brand-surface-kraft .brand-chip-siap {
+.brand-surface-dark .brand-chip-siap {
   background-color: var(--ink);
   color: var(--paper);
   border: 1.5px solid var(--ink);
 }
 
 .brand-surface-dark .brand-chip-apii,
-.brand-surface-kraft .brand-chip-apii {
+.brand-surface-dark .brand-chip-apii {
   background-color: var(--paper);
   color: var(--accent);
   border: 1.5px solid var(--ink);
 }
 
 .brand-surface-dark .brand-sub-siap,
-.brand-surface-kraft .brand-sub-siap {
+.brand-surface-dark .brand-sub-siap {
   background-color: var(--paper);
   color: var(--ink);
   border: 1.5px solid var(--ink);
 }
 
 .brand-surface-dark .brand-sub-apii,
-.brand-surface-kraft .brand-sub-apii {
+.brand-surface-dark .brand-sub-apii {
   background-color: var(--subtle);
   color: var(--ink-kraft);
   border: 1.5px solid var(--ink);
@@ -988,351 +956,4 @@ select {
   }
 }
 
-/* Field Notes Tactile Office Desk Kit (v3.5.1): Pins, Lakban, Staples, Lem & Klip */
-@keyframes fnPinDrop {
-  0% {
-    opacity: 0;
-    transform: translateY(-6px) rotate(-0.8deg);
-  }
-  70% {
-    opacity: 1;
-    transform: translateY(1px) rotate(0.25deg);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) rotate(0deg);
-  }
-}
-
-@keyframes fnTapeStick {
-  0% {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.99);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes fnStampThud {
-  0% {
-    opacity: 0;
-    transform: scale(1.16) rotate(-5deg);
-  }
-  75% {
-    opacity: 1;
-    transform: scale(0.98) rotate(-1.5deg);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1) rotate(-2deg);
-  }
-}
-
-.fn-stamp-badge,
-.dev-mode-pill {
-  animation: fnStampThud 280ms var(--ease) both;
-}
-
-.shadow-btn {
-  transition: transform 140ms var(--ease), box-shadow 140ms var(--ease), background-color 140ms var(--ease);
-}
-
-.shadow-btn:not(:disabled):hover {
-  transform: translate(-1px, -1px);
-  box-shadow: 3px 3px 0 rgba(27, 23, 18, 0.2);
-}
-
-.shadow-btn:not(:disabled):active {
-  transform: translate(2px, 2px);
-  box-shadow: 0 0 0 rgba(27, 23, 18, 0);
-}
-
-.fn-pinned,
-.fn-pinned-brass,
-.fn-pinned-dual,
-.fn-taped,
-.fn-taped-corners,
-.fn-stapled,
-.fn-glued,
-.fn-paperclip,
-.fn-clipboard {
-  position: relative;
-  overflow: visible !important;
-  transition: transform 220ms var(--ease), box-shadow 220ms var(--ease);
-}
-
-.fn-pinned::before,
-.fn-pinned::after,
-.fn-pinned-brass::before,
-.fn-pinned-brass::after,
-.fn-pinned-dual::before,
-.fn-pinned-dual::after,
-.fn-taped::before,
-.fn-taped-corners::before,
-.fn-taped-corners::after,
-.fn-stapled::before,
-.fn-stapled::after,
-.fn-glued::after,
-.fn-paperclip::before,
-.fn-paperclip::after,
-.fn-clipboard::before,
-.fn-clipboard::after {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  z-index: 15;
-}
-
-/* Paku Meja Kerja (Pushpin Merah-Oranye & Kuningan) */
-.fn-pinned,
-.fn-pinned-brass {
-  transform-origin: 50% 6px;
-  animation: fnPinDrop 360ms var(--ease) both;
-}
-
-.fn-pinned::before,
-.fn-pinned-brass::before {
-  top: -8px;
-  left: 50%;
-  width: 16px;
-  height: 16px;
-  border-radius: 999px;
-  border: 1.5px solid var(--ink);
-  transform: translateX(-50%);
-  background: radial-gradient(circle at 35% 32%, #FF9B71 0%, #E4572E 38%, #9A3412 76%, #5C1F0A 100%);
-  box-shadow: 2px 3px 0 rgba(27, 23, 18, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.45);
-}
-
-.fn-pinned-brass::before {
-  background: radial-gradient(circle at 35% 32%, #F6E2B3 0%, #C49A6C 48%, #8A6136 82%, #4E3317 100%);
-}
-
-.fn-pinned::after,
-.fn-pinned-brass::after {
-  top: 6px;
-  left: calc(50% + 2px);
-  width: 6px;
-  height: 2px;
-  background: rgba(27, 23, 18, 0.35);
-  transform: rotate(28deg);
-}
-
-.fn-pinned:hover,
-.fn-pinned-brass:hover {
-  transform: rotate(0.65deg) translateY(-1px);
-  box-shadow: 3px 5px 0 rgba(27, 23, 18, 0.16);
-}
-
-.fn-pinned:nth-child(even):hover,
-.fn-pinned-brass:nth-child(even):hover {
-  transform: rotate(-0.65deg) translateY(-1px);
-}
-
-.fn-pinned:active,
-.fn-pinned-brass:active {
-  transform: rotate(0deg) translateY(1px);
-}
-
-.fn-pinned-dual::before,
-.fn-pinned-dual::after {
-  top: -8px;
-  width: 15px;
-  height: 15px;
-  border-radius: 999px;
-  border: 1.5px solid var(--ink);
-  background: radial-gradient(circle at 35% 32%, #F6E2B3 0%, #C49A6C 48%, #8A6136 82%, #4E3317 100%);
-  box-shadow: 2px 3px 0 rgba(27, 23, 18, 0.26), inset 0 1px 1px rgba(255, 255, 255, 0.45);
-}
-
-.fn-pinned-dual::before {
-  left: 18px;
-}
-
-.fn-pinned-dual::after {
-  right: 18px;
-}
-
-/* Lakban / Masking Tape Kertas Meja Kerja */
-.fn-taped,
-.fn-taped-corners {
-  animation: fnTapeStick 320ms var(--ease) both;
-}
-
-.fn-taped::before,
-.fn-taped-corners::before,
-.fn-taped-corners::after {
-  background:
-    repeating-linear-gradient(
-      90deg,
-      rgba(255, 250, 238, 0.16) 0px,
-      rgba(255, 250, 238, 0.16) 6px,
-      rgba(166, 124, 82, 0.09) 6px,
-      rgba(166, 124, 82, 0.09) 12px
-    ),
-    linear-gradient(180deg, rgba(229, 206, 160, 0.88), rgba(203, 173, 121, 0.78));
-  border-top: 1px solid rgba(166, 124, 82, 0.55);
-  border-bottom: 1px solid rgba(122, 85, 44, 0.45);
-  clip-path: polygon(4% 0%, 96% 0%, 100% 18%, 96% 38%, 100% 58%, 95% 78%, 99% 100%, 3% 100%, 0% 80%, 4% 60%, 0% 38%, 5% 18%);
-  filter: drop-shadow(0 1px 1px rgba(27, 23, 18, 0.22));
-  transition: transform 200ms var(--ease), opacity 200ms var(--ease);
-}
-
-.fn-taped::before {
-  top: -11px;
-  left: 50%;
-  width: 82px;
-  height: 22px;
-  transform: translateX(-50%) rotate(-2.5deg);
-}
-
-.fn-taped-corners::before {
-  top: -8px;
-  left: 10px;
-  width: 54px;
-  height: 18px;
-  transform: rotate(-14deg);
-}
-
-.fn-taped-corners::after {
-  top: -8px;
-  right: 10px;
-  width: 54px;
-  height: 18px;
-  transform: rotate(13deg);
-}
-
-.fn-taped:hover,
-.fn-taped-corners:hover {
-  transform: translateY(-2px);
-  box-shadow: 4px 4px 0 rgba(27, 23, 18, 0.16);
-}
-
-/* Kertas Distaples Kawat Logam (Pojok Kiri Atas) */
-.fn-stapled {
-  transform-origin: 18px 18px;
-}
-
-.fn-stapled::before {
-  top: -6px;
-  left: 10px;
-  width: 24px;
-  height: 4.5px;
-  border-radius: 2px;
-  border: 0.75px solid var(--ink);
-  transform: rotate(-34deg);
-  background: linear-gradient(180deg, #F4F1EA 0%, #A9A296 48%, #413C35 100%);
-  box-shadow: 0 2px 1px rgba(27, 23, 18, 0.28), -1px 0 0 1px rgba(27, 23, 18, 0.35), 1px 0 0 1px rgba(27, 23, 18, 0.35);
-}
-
-.fn-stapled::after {
-  top: 0px;
-  left: 14px;
-  width: 16px;
-  height: 3.5px;
-  border-radius: 2px;
-  border: 0.75px solid var(--ink);
-  transform: rotate(-34deg);
-  background: linear-gradient(180deg, #E8E3D9 0%, #8F887C 55%, #3B362F 100%);
-  box-shadow: 0 1px 1px rgba(27, 23, 18, 0.22);
-}
-
-.fn-stapled:hover {
-  transform: rotate(0.45deg) translateY(-1px);
-  box-shadow: 3px 3px 0 var(--subtle), 4.5px 4.5px 0 var(--ink);
-}
-
-.fn-stapled:active {
-  transform: rotate(0deg);
-}
-
-/* Kertas Ditempel Lem & Lipatan Sudut Mengelupas (Dog-Ear Peel) */
-.fn-glued {
-  box-shadow: 0 2px 0 rgba(27, 23, 18, 0.1);
-}
-
-.fn-glued::after {
-  bottom: -1px;
-  right: -1px;
-  width: 18px;
-  height: 18px;
-  background: linear-gradient(135deg, #E2D7BE 0%, #E2D7BE 48%, var(--ink) 49%, var(--ink) 52%, var(--paper) 53%);
-  box-shadow: -2px -2px 3px rgba(27, 23, 18, 0.14);
-  transition: width 200ms var(--ease), height 200ms var(--ease);
-}
-
-.fn-glued:hover {
-  transform: translateY(-1.5px);
-  box-shadow: 3px 4px 0 rgba(27, 23, 18, 0.14);
-}
-
-.fn-glued:hover::after {
-  width: 24px;
-  height: 24px;
-}
-
-/* Klip Kertas Kawat Baja */
-.fn-paperclip::before {
-  top: -11px;
-  right: 18px;
-  width: 14px;
-  height: 30px;
-  border: 2.2px solid #4E4942;
-  border-radius: 8px;
-  box-shadow: inset 1px 0 0 rgba(250, 246, 236, 0.55), 1px 2px 0 rgba(27, 23, 18, 0.18);
-  transition: transform 200ms var(--ease);
-}
-
-.fn-paperclip::after {
-  top: -6px;
-  right: 21px;
-  width: 8px;
-  height: 20px;
-  border: 1.8px solid #6E675E;
-  border-radius: 5px;
-  border-bottom-color: transparent;
-  transition: transform 200ms var(--ease);
-}
-
-.fn-paperclip:hover {
-  transform: translateY(-1.5px);
-  box-shadow: 2px 2px 0 var(--subtle), 3.5px 3.5px 0 var(--ink);
-}
-
-.fn-paperclip:hover::before,
-.fn-paperclip:hover::after {
-  transform: translateY(-2px) rotate(-3deg);
-}
-
-/* Penjepit Papan Jalan Kantor (Clipboard Clasp) */
-.fn-clipboard::before {
-  top: -11px;
-  left: 50%;
-  width: 84px;
-  height: 18px;
-  transform: translateX(-50%);
-  border: 1.5px solid var(--ink);
-  background: linear-gradient(180deg, #575046 0%, #2C2721 60%, #1B1712 100%);
-  box-shadow: 0 3px 0 rgba(27, 23, 18, 0.25), inset 0 1px 0 rgba(250, 246, 236, 0.3);
-}
-
-.fn-clipboard::after {
-  top: -19px;
-  left: 50%;
-  width: 28px;
-  height: 12px;
-  transform: translateX(-50%);
-  border: 2px solid var(--ink);
-  border-bottom: 0;
-  border-radius: 6px 6px 0 0;
-  background: radial-gradient(circle at center, transparent 42%, var(--kraft) 44%, var(--kraft) 100%);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }

@@ -71,15 +71,15 @@ const CONFIG = {
       label: 'Ketua Umum (DPP) / Ketua DPW',
       category: 'Pimpinan Eksekutif',
       permissions: ['surat:approve', 'surat:reject', 'kas:approve_dual', 'kta:approve', 'disposisi:instruct', 'proker:approve', 'report:view_all', 'risalah:paraf'],
-      allowedWorkspaces: ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'maktabah'],
+      allowedWorkspaces: ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'maktabah', 'sistem'],
       desc: 'Fokus Otorisasi Pimpinan Eksekutif: pengesahan surat dinas berstempel basah, 5 instruksi baku disposisi, dual-approval kas keluar (Tahap 2), persetujuan pagu RAB proker divisi, pengesahan KTA (Tahap 2), serta pengawasan advokasi & risalah pleno. (Bebas dari form penyusunan sekretaris dan pembukuan bendahara).'
     },
     sekretaris: {
       id: 'sekretaris',
       label: 'Sekretaris Umum / Sekretaris DPW',
       category: 'Pimpinan Kesekretariatan',
-      permissions: ['surat:compose', 'surat:revisi', 'sk:generate', 'surat_masuk:manage', 'disposisi:recommend', 'kta:verify', 'arsip:manage', 'risalah:compose'],
-      allowedWorkspaces: ['dashboard', 'surat', 'disposisi', 'keanggotaan', 'maktabah'],
+      permissions: ['surat:compose', 'surat:revisi', 'sk:generate', 'surat_masuk:manage', 'disposisi:recommend', 'kta:verify', 'arsip:manage', 'cms:write', 'risalah:compose'],
+      allowedWorkspaces: ['dashboard', 'surat', 'disposisi', 'keanggotaan', 'maktabah', 'publikasi', 'sistem'],
       desc: 'Penyusun draft naskah A4, generator SK 1-klik, pencatatan surat masuk, telaah draf rekomendasi disposisi, dan verifikasi KTA Tahap 1. (STRICT: Diluar wewenang Kas Syar\'i & Pengaturan Sistem).'
     },
     bendahara: {
@@ -110,8 +110,8 @@ const CONFIG = {
       id: 'ketua_divisi',
       label: 'Ketua Divisi (7 Divisi ART Ps 16)',
       category: 'Pelaksana Program Divisi',
-      permissions: ['proker:compose', 'dana:request', 'lpj:submit', 'disposisi:report', 'aset:loan', 'advokasi:manage', 'muallaf:manage'],
-      allowedWorkspaces: ['dashboard', 'proker', 'disposisi', 'maktabah'],
+      permissions: ['proker:compose', 'dana:request', 'lpj:submit', 'disposisi:report', 'aset:loan', 'advokasi:manage', 'muallaf:manage', 'cms:write'],
+      allowedWorkspaces: ['dashboard', 'proker', 'disposisi', 'maktabah', 'publikasi'],
       desc: 'Pengusulan proposal proker divisi, pengajuan pencairan dana bertahap, pelaporan LPJ & tindak lanjut disposisi. (Modul Advokasi / Muallaf aktif otomatis sesuai divisi).'
     },
     anggota_divisi: {
@@ -285,6 +285,8 @@ const Config = (() => {
   const RUNTIME_KEY = CONFIG.RUNTIME_SESSION_KEY || 'siap_apii_runtime_mode';
   const UPLOAD_ACTIONS = new Set([
     'uploadDriveFile',
+    'replaceCmsMediaReferences',
+    'revokeCmsMediaPublicAccess',
     'registerMember',
     'submitDivisiLPJ',
     'saveSuratMasuk',
@@ -377,6 +379,7 @@ const ApiClient = (() => {
     'getWilayahList',
     'checkConsultation',
     'getPublicCauses',
+    'getPublicPaymentAccounts',
     'getPublicAgenda',
     'getKasTransparency'
   ]);

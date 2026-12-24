@@ -146,10 +146,10 @@ const A4Lib = (() => {
     let dividerHtml = '';
     switch (cfg.kopDivider) {
       case 'single_emerald':
-        dividerHtml = '<div class="border-b-[3px] border-[#1B1712] pb-1 mb-4"></div>';
+        dividerHtml = '<div class="border-b-[3px] border-[#1F2937] pb-1 mb-4"></div>';
         break;
       case 'classic_gold':
-        dividerHtml = '<div class="border-b-2 border-[#C49A6C] pb-1 mb-0.5"></div><div class="h-1 bg-[#9A3412] mb-4"></div>';
+        dividerHtml = '<div class="border-b-2 border-[#155C39] pb-1 mb-0.5"></div><div class="h-1 bg-[#9A3412] mb-4"></div>';
         break;
       case 'thick_simple':
         dividerHtml = '<div class="border-b-4 border-black pb-1 mb-4"></div>';
@@ -170,7 +170,7 @@ const A4Lib = (() => {
           </div>
           <div class="a4-kop-text w-full">
             <h3 id="a4-kop-title" class="a4-kop-title-dept font-extrabold text-base tracking-wide uppercase leading-tight">${kopBaris2}</h3>
-            <h2 class="a4-kop-title-org font-extrabold text-xl tracking-tight text-[#1B1712] uppercase leading-tight">${kopBaris1}</h2>
+            <h2 class="a4-kop-title-org font-extrabold text-xl tracking-tight text-[#1F2937] uppercase leading-tight">${kopBaris1}</h2>
             <p class="text-[10px] font-bold mt-0.5">${kopBaris3}</p>
             <p id="a4-kop-address" class="text-[9px] text-gray-700 leading-tight mt-1">${kopAlamat}</p>
             <p id="a4-kop-contact" class="text-[9px] text-gray-700 leading-tight">Telp/WA: ${kopTelepon} | Email: ${kopEmail}${kopWebsite}</p>
@@ -185,7 +185,7 @@ const A4Lib = (() => {
           </div>
           <div class="a4-kop-text flex-1 text-center">
             <h3 id="a4-kop-title" class="a4-kop-title-dept font-extrabold text-base tracking-wide uppercase leading-tight">${kopBaris2}</h3>
-            <h2 class="a4-kop-title-org font-extrabold text-xl tracking-tight text-[#1B1712] uppercase leading-tight">${kopBaris1}</h2>
+            <h2 class="a4-kop-title-org font-extrabold text-xl tracking-tight text-[#1F2937] uppercase leading-tight">${kopBaris1}</h2>
             <p class="text-[10px] font-bold mt-0.5">${kopBaris3}</p>
             <p id="a4-kop-address" class="text-[9px] text-gray-700 leading-tight mt-1">${kopAlamat}</p>
             <p id="a4-kop-contact" class="text-[9px] text-gray-700 leading-tight">Telp/WA: ${kopTelepon} | Email: ${kopEmail}${kopWebsite}</p>
@@ -200,7 +200,7 @@ const A4Lib = (() => {
         <div class="a4-kop-row flex items-center gap-4 pb-2">
           <div class="a4-kop-text flex-1 text-center">
             <h3 id="a4-kop-title" class="a4-kop-title-dept font-extrabold text-base tracking-wide uppercase leading-tight">${kopBaris2}</h3>
-            <h2 class="a4-kop-title-org font-extrabold text-xl tracking-tight text-[#1B1712] uppercase leading-tight">${kopBaris1}</h2>
+            <h2 class="a4-kop-title-org font-extrabold text-xl tracking-tight text-[#1F2937] uppercase leading-tight">${kopBaris1}</h2>
             <p class="text-[10px] font-bold mt-0.5">${kopBaris3}</p>
             <p id="a4-kop-address" class="text-[9px] text-gray-700 leading-tight mt-1">${kopAlamat}</p>
             <p id="a4-kop-contact" class="text-[9px] text-gray-700 leading-tight">Telp/WA: ${kopTelepon} | Email: ${kopEmail}${kopWebsite}</p>
@@ -300,36 +300,36 @@ const A4Lib = (() => {
       if (typeof window !== 'undefined' && window.QrLib && typeof window.QrLib.toSvg === 'function') {
         return `
           <div class="flex flex-col items-center gap-0.5">
-            ${window.QrLib.toSvg(payload, { size: 44, fg: '#1B1712', bg: '#FFFFFF', quietZone: 1, ariaLabel: label })}
-            <span class="text-[8px] font-mono text-[#1B1712] font-bold">${escapeHtml(label)}</span>
+            ${window.QrLib.toSvg(payload, { size: 44, fg: '#1F2937', bg: '#FFFFFF', quietZone: 1, ariaLabel: label })}
+            <span class="text-[8px] font-mono text-[#1F2937] font-bold">${escapeHtml(label)}</span>
           </div>`;
       }
       return `
         <div class="flex flex-col items-center">
-          <span class="material-symbols-outlined text-[32px] text-[#1B1712]">qr_code_2</span>
-          <span class="text-[8px] font-mono text-[#1B1712] font-bold">${escapeHtml(label)}</span>
+          <span class="material-symbols-outlined text-[32px] text-[#1F2937]">qr_code_2</span>
+          <span class="text-[8px] font-mono text-[#1F2937] font-bold">${escapeHtml(label)}</span>
         </div>`;
     };
 
     let ttdKetuaVisual = '';
     if (!isApprovedDoc) {
-      ttdKetuaVisual = '<span class="px-2.5 py-1 border border-dashed border-[#A67C52] text-[10px] text-[#4A3F32] font-semibold italic">Menunggu Pengesahan Ketua</span>';
+      ttdKetuaVisual = '<span class="px-2.5 py-1 border border-dashed border-[#D9E2DC] text-[10px] text-[#4A3F32] font-semibold italic">Menunggu Pengesahan Ketua</span>';
     } else if (cfg.ketuaTtdMode === 'upload' && cfg.ketuaTtdUrl) {
       const h = Math.min(100, Math.max(32, Number(cfg.ketuaTtdSize) || 64));
       const safeKetuaTtd = sanitizeAssetUrl(cfg.ketuaTtdUrl, '');
       ttdKetuaVisual = safeKetuaTtd
         ? `<img src="${escapeHtml(safeKetuaTtd)}" alt="TTD Ketua" style="height: ${h}px; max-width: 170px;" class="a4-ttd-img object-contain mx-auto mix-blend-multiply select-none" />`
-        : '<span class="text-[10px] text-[#1B1712] font-bold italic">[Tanda Tangan Elektronik]</span>';
+        : '<span class="text-[10px] text-[#1F2937] font-bold italic">[Tanda Tangan Elektronik]</span>';
     } else if (cfg.spesimenTtdType === 'qr_tte') {
       ttdKetuaVisual = renderTteQr(`TTE-KETUA|${data.nomorSurat || 'DRAFT'}|${scope}`, 'TTE KETUA RESMI');
     } else if (cfg.spesimenTtdType === 'kombinasi') {
       ttdKetuaVisual = `
         <div class="flex items-center justify-center gap-1">
-          <span class="text-[10px] text-[#1B1712] font-bold italic font-serif">${escapeHtml((cfg.ketuaNama || cfg.ketuaUmum || 'Ustadz Dio Pratama').split(',')[0])}</span>
+          <span class="text-[10px] text-[#1F2937] font-bold italic font-serif">${escapeHtml((cfg.ketuaNama || cfg.ketuaUmum || 'Ustadz Dio Pratama').split(',')[0])}</span>
           <span class="material-symbols-outlined text-[18px] text-[#9A3412]">verified_user</span>
         </div>`;
     } else {
-      ttdKetuaVisual = '<span class="text-[10px] text-[#1B1712] font-bold italic">[Tanda Tangan Elektronik]</span>';
+      ttdKetuaVisual = '<span class="text-[10px] text-[#1F2937] font-bold italic">[Tanda Tangan Elektronik]</span>';
     }
 
     // Visual TTD Sekretaris
@@ -339,17 +339,17 @@ const A4Lib = (() => {
       const safeSekTtd = sanitizeAssetUrl(cfg.sekretarisTtdUrl, '');
       ttdSekVisual = safeSekTtd
         ? `<img src="${escapeHtml(safeSekTtd)}" alt="TTD Sekretaris" style="height: ${h}px; max-width: 170px;" class="a4-ttd-img object-contain mx-auto mix-blend-multiply select-none" />`
-        : '<span class="text-[10px] text-[#1B1712] font-bold italic">[Paraf Digital]</span>';
+        : '<span class="text-[10px] text-[#1F2937] font-bold italic">[Paraf Digital]</span>';
     } else if (cfg.spesimenTtdType === 'qr_tte') {
       ttdSekVisual = renderTteQr(`TTE-SEKJEN|${data.nomorSurat || 'DRAFT'}|${scope}`, 'TTE SEKRETARIS');
     } else if (cfg.spesimenTtdType === 'kombinasi') {
       ttdSekVisual = `
         <div class="flex items-center justify-center gap-1">
-          <span class="text-[10px] text-[#1B1712] font-bold italic font-serif">${escapeHtml((cfg.sekretarisNama || cfg.sekretarisJenderal || 'Sekretaris').split(',')[0])}</span>
+          <span class="text-[10px] text-[#1F2937] font-bold italic font-serif">${escapeHtml((cfg.sekretarisNama || cfg.sekretarisJenderal || 'Sekretaris').split(',')[0])}</span>
           <span class="material-symbols-outlined text-[18px] text-[#9A3412]">verified</span>
         </div>`;
     } else {
-      ttdSekVisual = '<span class="text-[10px] text-[#1B1712] font-bold italic">[Paraf Digital]</span>';
+      ttdSekVisual = '<span class="text-[10px] text-[#1F2937] font-bold italic">[Paraf Digital]</span>';
     }
 
     // Stempel Digital Basah (Hanya dirender saat APPROVED, diposisikan rapi di kiri blok TTD agar tidak menimpa nama Ketua / isi surat)

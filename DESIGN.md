@@ -1,18 +1,18 @@
-# DESIGN.md - SIAP APII Enterprise v3.5.0 (Sistem Desain Field Notes)
+# DESIGN.md - SIAP APII Portal Pengurus (Sistem Desain Field Notes)
 
-Dokumen ini adalah acuan visual dan interaksi resmi untuk **SIAP APII** (Sistem Informasi Administrasi Pengurus Apologet Islam Indonesia), mencakup **Layanan Publik** (`public/`) dan **Portal Pengurus** (`portal/`), menggunakan bahasa visual **Field Notes**: sampul Kraft, kertas krim bergaris dan dot-grid arsitek, tinta pekat, sudut kertas tegas `0px`, dan aksen oranye stempel.
+Dokumen ini adalah acuan visual untuk **Portal Pengurus** (`portal/`), menggunakan bahasa visual Field Notes. Website publik (`public/`) memiliki identitas editorial kelembagaan tersendiri yang dijelaskan di [public/DESIGN.md](public/DESIGN.md).
 
 ---
 
 ## 1. Prinsip Desain & Dials
 
 - **Karakter:** Administrasi kelembagaan Islam yang tenang, taktil, tegas, dan berintegritas seperti buku catatan lapangan resmi yayasan.
-- **Dials:** `ENERGY 2 / RHYTHM 2 (publik) & 1 (portal) / MOTION 1`
+- **Dials:** `ENERGY 2 / RHYTHM 1 / MOTION 1` untuk portal pengurus.
   1. **Kertas, bukan kaca.** Permukaan utama memakai kertas krim `#FAF6EC` dan sampul Kraft `#C49A6C`, tanpa glassmorphism (`backdrop-filter`), tanpa gradien neon, dan tanpa bayangan blur lembut ala template SaaS.
   2. **Sudut tegas.** Kartu, tombol, tab, input, dan panel modal bersudut `0px`. Radius hanya dipakai pada lencana stempel (`3px`) dan pill indikator (`999px`), serta kartu cetak KTA CR80 (`3.18mm`).
   3. **Tinta di atas kertas.** Kontras tinggi adalah identitas utama: tinta `#1B1712` di atas kertas `#FAF6EC` (`16,52:1` AAA). Warna aksen oranye stempel `#9A3412` digunakan hemat untuk aksi utama, penanda aktif, dan ring fokus.
   4. **Ornamen punya fungsi.** Garis kiri `5px` pada kartu antrean, stempel miring `-2deg`, dan pita atas `4px` menandai status atau hierarki kerja nyata, bukan dekorasi acak.
-  5. **Dua ruang kerja, satu keluarga.** Layanan Publik (`public/`, setara Mode Klien) memakai latar kertas bergaris buku tulis `28px`, sedangkan Portal Pengurus (`portal/`, setara Mode Pengembang `.dev-theme`) memakai dot-grid coklat arsitek `20px`.
+  5. **Portal kerja pengurus.** Portal memakai dot-grid coklat arsitek `20px`; website publik mengikuti spesifikasi visual terpisah di `public/DESIGN.md`.
   6. **Terang dan tenang.** Tema selalu terang (`color-scheme: light`), tanpa mode gelap paksa.
 
 ---
@@ -92,19 +92,15 @@ Aturan pakai:
 
 ---
 
-## 5. Pembedaan Dua Ruang Kerja & Isolasi Cetak
+## 5. Portal Pengurus & Isolasi Cetak
 
-1. **Layanan Publik (`public/`):**
-   - Header dan footer bersampul Kraft `#C49A6C` bertepi `3px double #A67C52` dengan teks tinta `#241A0E` / `#3A2A18`.
-   - Latar kertas `#FAF6EC` bergaris buku tulis biru `28px` (`--rule-line`).
-   - Kartu konten solid `#FAF6EC` dengan border `1.5px solid #1B1712` dan sudut `0px`.
-2. **Portal Pengurus (`portal/`, kelas `.dev-theme`):**
+1. **Portal Pengurus (`portal/`, kelas `.dev-theme`):**
    - Latar kertas `#FAF6EC` berpola dot-grid arsitek coklat `20px`.
    - Topbar bersampul Kraft `#C49A6C` dengan pita atas `4px solid #9A3412` dan border bawah `3px double #A67C52`.
    - Sidebar pengikat berlatar `#F2ECDC` dengan kepala/kaki `#C49A6C`; tombol workspace aktif memakai latar tinta `#1B1712` dan teks kertas `#FAF6EC`.
    - Lencana mode/otoritas memakai gaya stempel miring `-2deg`.
    - Kartu antrean tertunda di `#dashboard-action-inbox` memakai garis kiri `5px solid #9A3412` sebagai penanda tugas aktif.
-3. **Isolasi Dokumen Cetak Resmi (`@media print` & pratinjau dokumen):**
+2. **Isolasi Dokumen Cetak Resmi (`@media print` & pratinjau dokumen):**
    - `#printable-a4-sheet`, `#kta-print-surface`, `#kwitansi-print-surface`, `#syahadat-print-surface`, `#aset-qr-print-surface`, `.cr80-card`, dan `.stempel-badge` tetap terisolasi dengan latar putih `#FFFFFF` bersih, tanpa garis latar dan tanpa sampul Kraft saat dicetak.
 
 ---
@@ -116,16 +112,16 @@ Aturan pakai:
 3. **3-State UI (R-27):** Setiap workspace dan panel data menampilkan keadaan `loading`, `empty` (penyebab dan aksi lanjutan), dan `error` (tombol coba ulang).
 4. **Higiene Salinan & Identitas (R-02, R-23, R-36):**
    - Nol karakter em-dash (`U+2014`), nol `alert()`/`prompt()`/`confirm()` browser, nol animasi berulang tanpa pemicu (`heartBeat` / `animate-ping`), nol gambar stok eksternal.
-   - Cip merek `[SIAP] [APII]` dan `[Sistem Informasi Administrasi Pengurus] [Apologet Islam Indonesia]` tetap berbingkai tegas di header publik dan portal.
+   - Cip merek `[SIAP] [APII]` dan label sistem administrasi berlaku untuk header Portal Pengurus. Website publik memakai identitas Yayasan APII; lihat `public/DESIGN.md`.
    - Kunci identitas DPP APII: Ketua Umum **Ustadz Dio Pratama**, alamat **Gedung Pusat Dakwah APII, Jl. Kramat Raya No. 45, Senen, Jakarta Pusat 10450**, email `sekretariat@apologetislamindonesia.org`.
 
 ## 7. Kit Taktil Meja Kerja Kantor (v3.5.1)
-- **Kelas Utilitas Alat Tulis (`public/src.css` & `portal/src.css`):**
+- **Kelas Utilitas Alat Tulis (`portal/src.css`):**
   - `.fn-pinned` / `.fn-pinned-brass` / `.fn-pinned-dual`: Paku meja kerja 3D (`border-radius: 999px`) dengan animasi jatuh sekali pakai (`fnPinDrop`) dan ayunan pivot halus saat hover.
   - `.fn-taped` / `.fn-taped-corners`: Strip lakban/masking tape semi-transparan berujung robek tangan (`clip-path`) dengan animasi tempel sekali pakai (`fnTapeStick`) dan angkat halus saat hover.
   - `.fn-stapled`: Sepasang kawat staples logam miring `-34deg` di pojok kiri atas dengan efek kipas tumpukan kertas saat hover.
   - `.fn-glued`: Efek kertas menempel dengan lipatan sudut kanan bawah (*dog-ear peel*) yang terbuka sedikit saat hover.
   - `.fn-paperclip`: Klip kawat baja ganda di tepi kanan atas yang bergeser ringan saat hover.
-  - `.fn-clipboard`: Penjepit papan jalan kantor di tepi atas tengah (kartu login portal & formulir pendaftaran publik).
+  - `.fn-clipboard`: Penjepit papan jalan kantor di tepi atas tengah pada kartu login portal.
   - **Mikro-interaksi tombol & stempel:** `.fn-stamp-badge` dan `.dev-mode-pill` memakai animasi hentakan stempel sekali pakai (`fnStampThud`); `.shadow-btn` memberi rasa tekan mekanis (`translate(2px, 2px)` pada `:active`).
 - **Kepatuhan R-19 & Isolasi Cetak:** Nol animasi berulang (`infinite`), `pointer-events: none` pada semua pseudo-elemen alat tulis, dan seluruh dekorasi disembunyikan total di `@media print`.

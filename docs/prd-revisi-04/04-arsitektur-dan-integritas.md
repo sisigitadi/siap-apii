@@ -1,0 +1,179 @@
+# Arsitektur dan integritas
+
+## Kondisi yang menjadi dasar rancangan
+
+Tinjauan ini memakai kode kerja lokal. Daftar berikut tidak menyatakan versi mana yang sedang berjalan pada server produksi. Penunjuk menggunakan nama fungsi dan berkas agar mudah ditemukan kembali.
+
+| Bukti pada proyek | Kondisi yang dibaca | Perubahan sasaran |
+|---|---|---|
+| apps-script/Database.gs dan Setup.gs • handleRegisterNewWilayah_ | Sheet_Wilayah memakai satu is_active. Registrasi menyimpan TRUE. Kode pilot DPW_JABO. | Pertahankan ID, pisahkan status organisasi, situs dan portal. |
+| portal/workspaces/sistem.js • toggleWilayahActive | Superadmin mengubah status wilayah dari Sistem. | Pindahkan kontrol ke Jaringan Wilayah dan simpan riwayat keputusan. |
+| apps-script/Auth.gs • pemeriksaan hak baca dan tulis | Pemeriksaan wilayah mengenali beberapa jabatan nasional. | Periksa tindakan dan mandat lintas wilayah secara terpisah. |
+| apps-script/Setup.gs • getPublicPortalConfig_ | Pembaca publik tidak menerima wilayah. Kunci fitur publik dicatat sebagai pengaturan global. | Gabungkan kebijakan DPP dengan pilihan lokal secara eksplisit. |
+| public/app.js • detectCurrentTenant dan Setup.gs • resolvePublicWilayahId_ | Parameter wilayah didahulukan. Wilayah tidak dikenal dapat kembali ke pusat. | Gunakan daftar alamat resmi di sisi server dan tolak wilayah tidak dikenal. |
+| Sheet_EditorialHistory dan isPublicPublishedRow_ | Kolom ringkasan dan audiens belum terpisah. Status kosong dapat dianggap terbit. | Karantina entri ambigu, wajibkan status dan audiens eksplisit. |
+| public/app.js • parseAgendaServerItem dan vercel.json | Detail agenda dibaca dari teks. Tautan Warta memakai fragmen dan situs dilayani secara statis. | Tanggal terstruktur dan halaman detail dengan metadata pada respons pertama. |
+
+> **Dampak** • Perubahan frontend saja tidak cukup. Aplikasi publik, API Apps Script, portal, data lama, mode demo dan aturan hosting perlu mengikuti keputusan wilayah yang sama.
+
+## Alamat resmi dan jalur permintaan
+
+| Alamat sasaran | Perilaku |
+|---|---|
+| apologetislamindonesia.org | Situs DPP. www menuju alamat utama. |
+| jabodetabek.apologetislamindonesia.org | Situs DPW_JABO. Nama tampilan dan ID lama tetap. |
+| Jalur /berita/kajian-akbar dan /agenda/seminar-kristologi | Contoh alamat konten di subdomain Jabodetabek. Pola serupa untuk /galeri, /program dan /halaman. |
+| portal.apologetislamindonesia.org | Jalur /dpp atau /jabodetabek hanya pintasan. Server memeriksa sesi dan mandat sebelum membuka ruang kerja. |
+| /donasi, /qris dan /rekening | Daftar dan detail per ID. Validasi tujuan dan versi. |
+| /mualaf dan /jabo-mualaf | Kode pendek pada domain utama. Setelah rute resmi, cari satu kode aktif. Gunakan 302 dan no-store. |
+| Subdomain DPW diikuti /portal | Arahkan ke portal pusat dengan petunjuk wilayah tanpa meneruskan token. |
+| Subdomain yang tidak terdaftar | Tampilkan 404. Jangan menampilkan profil, formulir atau rekening pusat. |
+
+### Rancangan layanan web
+
+1. DNS dan sertifikat wildcard mengantar subdomain ke layanan web bersama. Domain utama dan portal dikonfigurasi tersendiri. Cadangkan www, portal, admin, api, media, cdn, mail, staging, verifikasi, siap dan public. Gunakan label huruf kecil, angka dan tanda hubung di bagian dalam.
+2. Layanan web mencocokkan alamat persis dengan daftar domain aktif. Parameter lama pada domain utama dapat diarahkan ke alamat resmi setelah pemeriksaan. Parameter tidak dapat mengganti wilayah pada subdomain. Simulasi wilayah hanya pada lingkungan uji.
+3. Lapisan server di hosting merender halaman detail dan meneruskan konteks situs yang terverifikasi ke Apps Script. Apps Script tetap memvalidasi kepemilikan data dan status layanan. Jalur langsung lama tidak boleh melewati aturan yang sama.
+4. URL konten unik per wilayah dan jenis. Pertahankan #/warta dan #/verifikasi. Jika URL konten berubah, alihkan alamat lama secara permanen tanpa rantai. Kode pendek tetap mengacu ke ID objek dan membuka URL terkini. Kode tidak dikenal menghasilkan 404.
+
+**Pilihan hosting** • Uji Cloudflare Workers dengan Static Assets, lalu bandingkan dengan Vercel. Netlify dan cPanel yang tersedia dapat menjadi pembanding tambahan. Bab 07 memuat batas biaya, skenario uji, dan syarat pemilihan. Hosting produksi masih terbuka.
+
+## Pemisahan akses dan sakelar fitur
+
+Setiap permintaan memeriksa sesi, identitas orang, mandat jabatan aktif, wilayah, operasi dan pemilik rekaman. Server menolak gabungan hak, persetujuan sendiri dan konteks yang kedaluwarsa. Pemilih wilayah tidak menambah hak. Pilihan semua wilayah hanya untuk laporan yang diizinkan.
+
+Untuk [Google Sign-In](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token), gunakan pustaka tepercaya di server. Verifikasi asal permintaan, cegah CSRF dan periksa tanda tangan, penerbit, penerima serta kedaluwarsa token. Tautkan identitas Google melalui penerbit dan atribut **sub** yang unik. Untuk [kata sandi](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), gunakan penyimpanan hash adaptif dengan salt melalui layanan tepercaya. Terbitkan sesi SIAP hanya setelah seluruh pemeriksaan berhasil.
+
+### Urutan keputusan untuk layanan publik
+
+| Kondisi | Hasil yang berlaku |
+|---|---|
+| Organisasi dibekukan atau alamat tidak dikenal | Tidak ada pembacaan layanan lokal atau pengiriman data baru. |
+| Situs mati atau sedang dirawat | Hanya pemberitahuan yang sesuai. Draf membutuhkan pratinjau privat. |
+| DPP melarang fitur | Pilihan lokal tidak dapat mengaktifkannya. Portal menampilkan alasan. |
+| DPP mengizinkan dan DPW memilih nonaktif | Menu, tautan langsung dan pengiriman API layanan itu ditutup. |
+| DPW memilih Ikuti DPP | Gunakan nilai nasional yang terverifikasi. Saat konfigurasi gagal dibaca, hentikan layanan terkait. |
+| Fitur aktif dan syarat operasional terpenuhi | Periksa status objek, jadwal, audiens, izin dan kapasitas saat transaksi. |
+
+**Tampilan dan layanan berbeda.** Menyembunyikan sorotan agenda di beranda masih mengizinkan tautan langsung jika kanal agenda aktif. Mematikan kanal agenda menutup detail dan RSVP. Untuk konten gabungan, periksa juga izin situs penyelenggara saat mendaftar.
+
+### Kendali yang harus dipertahankan
+
+Profil, peta, Warta, Agenda, KTA, donasi, transparansi, konsultasi, advokasi, verifikasi dan kontak tetap terpisah. Menu Infaq tampil jika salah satu dari donasi atau transparansi aktif. Verifikasi tetap mati secara bawaan. KTA menerima berkas hanya bila sakelar aktif dan status BUKA. PENDING dan TUTUP menampilkan pesan tanpa menerima unggahan.
+
+**Lokasi usulan** • DPP menetapkan izin kanal di Jaringan Wilayah → Hak Akses & Modul. DPW memilih fitur di Website Publik → Pengaturan Modul. Penutupan kanal donasi publik tidak menghentikan pembukuan lokal.
+
+## Model data dan kepemilikan
+
+Nama berikut adalah kelompok data logis yang diusulkan. Pemetaan fisik ke Sheets diputuskan setelah inventaris. Tabel lama dipertahankan bila sudah memenuhi kebutuhan.
+
+| Kelompok | Isi minimal dan hubungan |
+|---|---|
+| Wilayah, Domain, Cakupan | ID tetap, jenis, induk opsional, kode, zona waktu, status organisasi, portal, situs, alamat unik, kode administratif dan rentang berlaku. Satu wilayah dapat memiliki beberapa cakupan. |
+| Pengajuan, Persetujuan, Mandat | Satu ID orang dengan beberapa mandat. Tiap mandat mengikat jabatan, wilayah, masa tugas, status dan versi keputusan. Simpan bukti, pengaju, pengesah serta pelaksana. |
+| Kebijakan, PilihanFitur, Tema | Wilayah, kunci, nilai nasional, izin, pilihan lokal dan versi aktif. Tema merujuk aset logo, palet, font, pratinjau dan persetujuan awal. |
+| Halaman, TataLetak, Modul | Pemilik, halaman, urutan, jenis, sumber, konfigurasi dan versi. Referensi ke objek bisnis hanya memakai ID. |
+| Konten, Revisi, Acara | ID stabil, pemilik, jenis, alamat, audiens, versi terbit, jadwal dan penulis. Acara menambah penyelenggara, waktu, tempat, kuota dan batas masuk. |
+| Media, Pemakaian, AlihAlamat | Pemilik, izin, lokasi berkas, deskripsi, varian, daftar pemakai dan jalur lama ke objek permanen. |
+| SumberDana, Rekening, Program | Sumber dan rekening terikat ID wilayah. Program lokal hanya boleh memilih rekening atau QRIS aktif milik wilayahnya. Jurnal menyimpan sumber, rekening, versi tujuan dan kantong. |
+| Distribusi, Audit, Operasi | Penerbit, konten asal, wilayah tujuan, waktu, status proses, ID permintaan, pelaksana dan perubahan tersamarkan. |
+
+### Aturan integritas
+
+Cakupan aktif yang berbenturan harus diselesaikan DPP sebelum aktivasi. Simpan perubahan batas wilayah dengan tanggal berlaku. Jangan pindahkan anggota, dokumen atau saldo lama secara otomatis. Jenis induk dan anak memberi ruang bagi DPD/DPC di masa depan.
+
+Pertahankan format NIA nasional serta urutan surat per wilayah dan jenis sesuai ketentuan penomoran nasional yang berlaku. Gunakan penguncian saat alokasi nomor dan cek ulang sebelum menyimpan. Mengganti nama atau subdomain tidak menomori ulang arsip.
+
+## Integrasi dan konsistensi transaksi
+
+Nama operasi lama di bawah menjadi titik integrasi. Operasi baru bersifat usulan. Seluruh perubahan menyertakan identitas permintaan, wilayah terverifikasi dan versi yang diharapkan bila mengubah rekaman.
+
+| Alur | Kontrak yang diperlukan |
+|---|---|
+| Daftar dan aktivasi wilayah | registerNewWilayah membuat draf. Usulan ajukan, putuskan, aktifkan, bekukan dan pulihkan mengikat versi keputusan. Perubahan substansial membatalkan persetujuan lama. |
+| Baca situs | getPublicContent, getPublicAgenda dan getPublicCauses mengembalikan data publik sesuai situs, penerbit dan asal. Detail dapat diminta langsung dengan alamat meskipun tidak ada di daftar terbaru. |
+| Simpan dan terbitkan | savePublicContent menyimpan revisi. Perintah terbit memeriksa peran, versi, jadwal, audiens dan persetujuan. Konflik penyuntingan meminta pengguna membandingkan perubahan. |
+| RSVP | recordPublicAgendaRsvp memeriksa acara, status, kapasitas dan tenggat di bawah penguncian. Pengulangan permintaan yang sama mengembalikan referensi awal. getPublicAgendaRsvps hanya untuk petugas berwenang. |
+| Donasi lokal | Buat tautan berdasarkan ID tujuan yang disahkan. Periksa wilayah, program dan versi tujuan saat dibuka dan dikonfirmasi. Hentikan bila berubah atau nonaktif. Tanpa pengganti otomatis. |
+| Kas dan KTA | Persetujuan kas lokal tetap di DPW. KTA mengikuti penetapan wilayah dan alur penerbitan nasional. |
+| Distribusi nasional | Hubungkan konten asal ke wilayah tujuan. Catat berhasil atau gagal per wilayah. Pengulangan hanya memproses yang gagal tanpa duplikasi. Penarikan asal berlaku di semua situs. |
+
+### Jika proses terputus
+
+Simpan status menunggu, diproses, selesai atau gagal untuk operasi bertahap. Gunakan kunci permintaan unik, pemeriksaan ulang dan pemulihan langkah terakhir. Jangan menganggap penulisan beberapa lembar selesai bersamaan. Jika catatan persetujuan atau audit wajib gagal, tahan aktivasi sampai rekonsiliasi selesai.
+
+> **Waktu** • Simpan waktu absolut dengan zona asal. Tampilkan label WIB, WITA atau WIT sesuai acara. Petugas dapat melihat antrean terbit yang terlambat dan mengulangnya tanpa menimpa penarikan.
+
+## Privasi, kinerja dan pemulihan
+
+### Publikasi yang dapat ditarik kembali
+
+Hanya versi berstatus PUBLISHED, berlabel PUBLIC, dalam rentang waktu berlaku dan diizinkan situs yang boleh muncul di daftar, halaman detail, pencarian, peta situs dan gambar berbagi. Tautan pratinjau memerlukan sesi, tidak disimpan di cache publik dan tidak diindeks. Akses berkas privat diperiksa ulang saat dibuka.
+
+Respons awal menyediakan judul, ringkasan, URL utama, gambar absolut, metadata Open Graph serta data terstruktur Article atau Event yang sesuai. Daftar tersimpan dibedakan menurut alamat, wilayah, jenis, versi dan kebijakan. Perubahan tema, penarikan, pembekuan dan koreksi harus membersihkan salinan di hosting serta aplikasi. Pratinjau yang sudah disalin pihak luar dapat tertinggal.
+
+### Ketahanan layanan
+
+- Pisahkan media publik dari dokumen internal. Periksa isi, ukuran, tipe, izin dan tujuan berkas. Jangan menerima skrip atau gaya bebas di editor. Gunakan autentikasi tambahan untuk akun berwenang tinggi.
+- Batasi kiriman per layanan dan wilayah, disertai batas bersama. Pantau antrean, waktu respons, kegagalan publikasi dan pemakaian kuota. Jangan mencatat isi kasus, sandi, token atau nomor identitas dalam log.
+- Ukur kapasitas awal. Bila beban percontohan berulang kali melampaui sasaran setelah optimasi, evaluasi pemindahan penyimpanan melalui antarmuka data yang sama. Lakukan pembandingan hasil baca sebelum keputusan migrasi.
+- Cadangkan data serta referensi media per wilayah. Uji pemulihan terisolasi. Sasaran khusus jurnal, audit dan konten terdapat di bab 05. Uji kemampuan pemulihan sebelum memilih penyimpanan.
+
+### Rujukan teknis
+
+Validasi wilayah mengikuti [panduan OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Multi_Tenant_Security_Cheat_Sheet.html). Perencanaan kapasitas mengacu pada [kuota Apps Script](https://developers.google.com/apps-script/guides/services/quotas). Untuk opsi Vercel, periksa [persyaratan sertifikat wildcard](https://vercel.com/docs/domains/working-with-domains/add-a-domain). Pemeriksaan palet memakai [kontras minimum W3C](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html). Acuan pratinjau adalah [Open Graph](https://ogp.me/).
+
+## Satu antrean dari pekerjaan yang sudah ada
+
+Portal memiliki Kotak Masuk Tindakan di portal/workspaces/dashboard.js. Beberapa kartu sudah membuka rekaman terkait. Untuk anggota divisi, ringkasan program belum menunjukkan tugas pribadi. Rancangan **Tugas Saya** memakai data pekerjaan yang ada agar pengurus tidak perlu mengisi daftar tugas kedua.
+
+### Apa yang dilakukan sistem
+
+| Saat terjadi perubahan | Perilaku yang diharapkan |
+|---|---|
+| Penugasan baru | Tampilkan satu tugas per pekerjaan, tahapan, wilayah dan penerima yang sah. Tautan membuka objek yang tepat setelah pemeriksaan akses. |
+| Berpindah tangan | Selesainya satu langkah memindahkan tanggung jawab ke petugas berikutnya. Pemilik lama melihat status Menunggu tanpa tombol keputusan yang usang. |
+| Hasil perlu diperbaiki | Kembalikan ke pelaksana dengan catatan spesifik, isian terdahulu dan tenggat. Riwayat keputusan tetap terbaca. |
+| Sinyal putus | Bedakan isian belum terkirim dari kiriman yang masih diperiksa. Pertahankan isian selama sesi aman. Periksa status kiriman sebelum mencoba lagi agar tidak ganda. Jangan menyimpan dokumen pribadi di perangkat bersama. |
+| Sudah ditangani orang lain | Periksa versi terbaru saat tindakan dikirim. Sebutkan bahwa tugas sudah diproses, perbarui tampilan dan jangan mengulang tindakan. |
+| Pergantian pejabat | Alihkan tugas menurut mandat. Untuk kas DPW, pengganti harus memiliki kewenangan lokal yang sah. Admin membantu akses tanpa mengambil keputusan keuangan. |
+
+### Sedikit gangguan, informasi tetap cukup
+
+- Tampilkan **Perlu saya kerjakan**, **Menunggu** dan **Selesai** dengan kata dan jumlah. Bila gagal memuat data, tawarkan “Coba lagi”. Tampilkan “Tidak ada tugas” hanya setelah data berhasil dimuat.
+- Gabungkan pengingat biasa dalam satu ringkasan di portal. Prioritaskan perubahan mendesak dan hentikan pengingat setelah tugas selesai. Sembunyikan rincian kasus serta identitas pribadi dalam pratinjau notifikasi.
+- Pakai istilah sehari-hari, teks isi minimal 16 piksel dan area sentuh minimal 44 × 44 piksel. Sediakan bantuan singkat dekat isian. Keputusan berisiko menampilkan objek, dampak, serta pilihan batal sebelum dikonfirmasi.
+
+## Menjaga satu hasil untuk satu permintaan
+
+### Sebelum menyimpan
+
+Validasi bentuk dan panjang data, nilai pilihan, tanggal, nominal rupiah bulat positif dan relasi antarobjek di server. Cari pemilik sebenarnya. Periksa status akun, situs, objek dan versi di dalam bagian proses yang dikunci. Tolak perubahan basi dengan penjelasan yang dapat ditindaklanjuti.
+
+### Saat menyimpan
+
+1. Hubungkan referensi unik dengan operasi, wilayah, pemohon atau sesi pengajuan dan ringkasan muatan. Referensi sama dengan isi berbeda harus ditolak. Referensi sama dan isi sama mengembalikan status lama.
+2. Catat niat kerja secara tahan lama sebelum efek pertama. Simpan nomor urut lengkap dengan cakupan penerbit, seri dan periode. Kunci singkat melindungi pemeriksaan serta pencatatan. Jangan memegang kunci selama unggah atau menunggu jaringan.
+3. Simpan ID operasi pada semua baris terkait. Catat langkah yang sudah selesai, hasil dan audit. Periksa jumlah, nilai dan pemilik sebelum memberi tanda berhasil. Kegagalan sebagian masuk antrean pemulihan.
+4. Jika ada dua referensi berbeda tetapi bukti transfer tampak sama, tahan untuk pemeriksaan bendahara. Jangan menggabungkan dua donasi hanya karena nominalnya sama.
+
+### Setelah terputus
+
+Tampilkan status dengan pemeriksaan hak setara saat pengiriman. Ulangi hanya langkah yang belum terjadi. Batasi percobaan dan beri jeda. Jika meragukan, hentikan proses dan tampilkan tugas rekonsiliasi. Koreksi kas menggunakan jurnal pembalik yang disahkan dan ditautkan ke transaksi asal.
+
+> **Batas teknologi** • Jangan bergantung pada cache atau kunci sementara untuk membuktikan transaksi selesai. Bila penyimpanan awal gagal memenuhi sasaran keselamatan, tunda operasi terkait sampai ada penyimpanan yang teruji.
+
+## Integritas kode dan kesesuaian antarmuka
+
+| Titik kendali | Bukti sebelum menerima perubahan |
+|---|---|
+| Kontrak layanan | Catat operasi, versi, peran, wilayah, masukan, keluaran minimum, kode kesalahan dan aturan pengulangan di docs/API_CONTRACT.md. Sediakan contoh sintetis berhasil dan gagal. |
+| Aturan bersama | Satu sumber kebijakan di server. Uji perilaku identik untuk publik, portal, mode demo, simulasi Apps Script dan lingkungan uji terhubung. Bedakan respons kosong dari layanan gagal. |
+| Perubahan data | Inventaris kolom dan versi skema. Hentikan bila kolom wajib hilang. Simulasikan migrasi dua kali dan bandingkan ID, jumlah, total, relasi dan izin. |
+| Kualitas perubahan | Pisahkan perubahan kecil per kebutuhan. Kaitkan ID K, risiko S, kontrol UX dan SEC serta bukti uji. Peninjau kedua memeriksa otorisasi, efek samping, data pribadi dan prosedur pemulihan. |
+| Hasil distribusi | Bangun ulang dari sumber, jangan sunting berkas gabungan secara manual. Cocokkan versi frontend, Apps Script, konfigurasi dan cache. Periksa dependensi, rahasia dan perubahan tidak terkait. |
+| Penerimaan | Jalankan regresi lama serta skenario baru pada versi kandidat yang sama. Arsipkan bukti tersamarkan, peninjau, tanggal serta cara kembali ke versi stabil. |
+
+### Perilaku saat gagal
+
+Akses ditolak, data tidak ditemukan, konflik versi, formulir tidak valid, batas permintaan dan layanan tidak tersedia harus dapat dibedakan secara internal. Pesan publik tidak membocorkan keberadaan kasus privat. Sertakan rujukan bantuan yang aman. Jangan mengirim ulang transaksi otomatis tanpa pemeriksaan status.

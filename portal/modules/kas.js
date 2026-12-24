@@ -267,6 +267,25 @@
 
   // Register DemoBackend handlers for offline/demo mode
   if (typeof DemoBackend !== 'undefined' && typeof DemoBackend.register === 'function') {
+    function handlePayment(payload, session, readOnly) {
+      const user = session?.user;
+      if (!user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi berakhir.' };
+      const actor = { id: user.id, tenant: user.homeTenantId || user.tenantId, role: user.role };
+      const db = State.getDb();
+      const events = (db.paymentDecisions || []).filter(item => item.wilayah_id === actor.tenant);
+      const input = readOnly ? { wilayah_id: payload.wilayah_id, action_type: 'LIST' } : payload;
+      const result = PaymentDestinations.process(actor, input, events, 'PAY-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+      if (result.ok && result.data.event) {
+        const event = result.data.event;
+        (db.paymentDecisions ||= []).push(event);
+        State.saveDatabase();
+        State.logAudit('DESTINATION_' + event.status, 'PaymentDestination', event.id, { version: event.version });
+      }
+      return result;
+    }
+    DemoBackend.register('getPaymentRegistry', (payload, session) => handlePayment(payload, session, true));
+    DemoBackend.register('processPaymentDecision', (payload, session) => handlePayment(payload, session, false));
+
     function requireDemoSession(session) {
       if (!session || !session.user) {
         return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi demo tidak ditemukan. Silakan masuk kembali.' };
@@ -298,6 +317,18 @@
           ok: false,
           code: 'FORBIDDEN_ROLE',
           error: deniedMessage || 'Peran Anda tidak memiliki wewenang untuk tindakan keuangan ini.'
+        };
+      }
+      return { ok: true };
+    }
+
+    function assertDemoReadRoles(user) {
+      const allowedRoles = ['superadmin', 'ketua', 'bendahara', 'pembina', 'pengawas'];
+      if (!allowedRoles.includes(String(user && user.role || ''))) {
+        return {
+          ok: false,
+          code: 'FORBIDDEN_ROLE',
+          error: 'Peran Anda tidak berwenang membaca data kas.'
         };
       }
       return { ok: true };
@@ -392,6 +423,8 @@
     DemoBackend.register('getKeuanganList', (payload = {}, session, { getDb }) => {
       const auth = requireDemoSession(session);
       if (!auth.ok) return auth;
+      const roleGuard = assertDemoReadRoles(auth.user);
+      if (!roleGuard.ok) return roleGuard;
       const db = getDb();
       const kas = ensureKasBucket(db);
       const targetW = resolveDemoWilayah(auth.user, payload.wilayah_id);
@@ -399,7 +432,7 @@
       const list = targetW === 'ALL'
         ? kas.transactions.slice()
         : kas.transactions.filter(t => !t.tenantId || t.tenantId === targetW);
-      const bal = kas.balances[targetW] || kas.balances.DPP_PUSAT || {};
+      const bal = kas.balances[targetW] || {};
 
       return {
         ok: true,
@@ -414,6 +447,8 @@
     DemoBackend.register('getKasBalances', (payload = {}, session, { getDb }) => {
       const auth = requireDemoSession(session);
       if (!auth.ok) return auth;
+      const roleGuard = assertDemoReadRoles(auth.user);
+      if (!roleGuard.ok) return roleGuard;
       const db = getDb();
       const kas = ensureKasBucket(db);
       const targetW = resolveDemoWilayah(auth.user, payload.wilayah_id);
@@ -433,6 +468,32 @@
           by_wilayah: byWilayah
         }
       };
+    });
+
+    DemoBackend.register('getCausesList', (payload = {}, session, { getDb }) => {
+      const auth = requireDemoSession(session);
+      if (!auth.ok) return auth;
+      if (!['superadmin', 'ketua', 'bendahara', 'pembina', 'pengawas'].includes(auth.user.role)) {
+        return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Peran Anda tidak berwenang melihat daftar program donasi internal.' };
+      }
+      const db = getDb() || {};
+      const targetW = resolveDemoWilayah(auth.user, payload.wilayah_id);
+      const causes = Array.isArray(db.causes) ? db.causes : [];
+      const list = causes
+        .filter(cause => targetW === 'ALL' || !cause.tenantId || cause.tenantId === targetW)
+        .map(cause => ({
+          id: cause.id || '',
+          wilayah_id: cause.tenantId || 'DPP_PUSAT',
+          judul_program: cause.title || cause.judulProgram || '',
+          divisi_kode: cause.divisiKode || cause.kantongSyariah || '',
+          target_nominal: Number(cause.target || cause.targetNominal) || 0,
+          terkumpul_nominal: Number(cause.current || cause.terkumpulNominal) || 0,
+          deskripsi: cause.description || cause.deskripsi || '',
+          banner_url: cause.bannerUrl || cause.banner_url || '',
+          status: cause.status || (cause.isActive === false ? 'NONAKTIF' : 'AKTIF'),
+          expires_at: cause.expiresAt || cause.expires_at || ''
+        }));
+      return { ok: true, data: { list } };
     });
 
     DemoBackend.register('saveKasMasuk', (payload = {}, session, { getDb, saveDb }) => {
@@ -636,10 +697,19 @@
         String(trx.tipe || '').toUpperCase() === 'MASUK' &&
         (String(trx.createdBy || '').toUpperCase() === 'PUBLIK' ||
           String(trx.noVoucher || '').toUpperCase().startsWith('INV-') ||
-          payload.is_public_donation)
+          trx.isPublicDonation)
       );
 
+      if (isPublicDonation && (auth.user.role !== 'bendahara' || (auth.user.homeTenantId || auth.user.tenantId) !== trx.tenantId)) {
+        return { ok: false, code: 'FORBIDDEN_TENANT', error: 'Hanya Bendahara wilayah penerima yang dapat mencocokkan donasi.' };
+      }
       if (isVerified && isPublicDonation) {
+        if (trx.destinationId && !PaymentDestinations.published((db.paymentDecisions || []).filter(e => e.wilayah_id === trx.tenantId))
+          .some(a => a.id === trx.destinationId && a.tipe_akun === 'BANK')) {
+          return { ok: false, code: 'PAYMENT_DESTINATION_UNAVAILABLE', error: 'Rekening berubah. Periksa mutasi secara terpisah.' };
+        }
+        const cause = trx.causeId && (db.causes || []).find(c => c.id === trx.causeId && c.tenantId === trx.tenantId);
+        if (trx.causeId && (!cause || !['ACTIVE', 'AKTIF'].includes(String(cause.status || 'AKTIF').toUpperCase()))) return { ok: false, code: 'CAUSE_UNAVAILABLE', error: 'Program perlu ditinjau sebelum pencatatan.' };
         const ym = getCurrentYm();
         const seq = nextDemoVoucherSeq(kas.transactions.map(item => ({ noVoucher: item.noKwitansi || '' })), `KW/BKM/${ym}/`);
         const wilayahId = trx.tenantId || 'DPP_PUSAT';
@@ -649,7 +719,12 @@
         const kantong = normalizeKantong(trx.kantongSyariah);
         trx.statusApproval = 'APPROVED';
         trx.verifiedBendaharaBy = auth.user.fullName || auth.user.username;
-        trx.approvedKetuaBy = 'Otomatis BKM Terverifikasi';
+        trx.approvedAt = State.formatTanggal(new Date());
+        if (cause) {
+          cause.current = Number(cause.current || cause.terkumpulNominal || 0) + Number(trx.nominal);
+          cause.terkumpulNominal = cause.current;
+          cause.donorsCount = Number(cause.donorsCount || 0) + 1;
+        }
         trx.noKwitansi = `KW/BKM/${ym}/${seq}`;
         kas.balances[wilayahId][kantong] = (Number(kas.balances[wilayahId][kantong]) || 0) + Number(trx.nominal || 0);
 

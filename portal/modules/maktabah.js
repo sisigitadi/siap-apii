@@ -259,6 +259,7 @@ const MaktabahModule = (() => {
   function toSnakeConsultation(c) {
     return {
       id: c.id,
+      wilayah_id: c.tenantId || c.wilayahId || 'DPP_PUSAT',
       tiket_no: c.tiketNo || '',
       topik: c.topik || '',
       pertanyaan: c.pertanyaan || '',
@@ -309,7 +310,7 @@ const MaktabahModule = (() => {
       return { ok: true, data: { list } };
     });
 
-    DemoBackend.register('getConsultationsList', (_payload = {}, session, ctx) => {
+    DemoBackend.register('getConsultationsList', (payload = {}, session, ctx) => {
       const user = session && session.user;
       if (!user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak aktif.' };
       if (!canAccessConsultations(user)) {
@@ -323,7 +324,10 @@ const MaktabahModule = (() => {
         };
       }
       const db = ctx.getDb();
-      const list = (db.consultations || []).map(toSnakeConsultation);
+      const targetWilayah = resolveAuthorizedWilayah(session, payload.wilayah_id);
+      const list = (db.consultations || [])
+        .filter(c => targetWilayah === 'ALL' || (c.tenantId || c.wilayahId || 'DPP_PUSAT') === targetWilayah)
+        .map(toSnakeConsultation);
       return { ok: true, data: { list } };
     });
 
@@ -357,6 +361,9 @@ const MaktabahModule = (() => {
       if (!ticket) {
         return { ok: false, code: 'NOT_FOUND', error: 'Tiket konsultasi tidak ditemukan.' };
       }
+      if (!isNationalExec(user) && (ticket.tenantId || ticket.wilayahId || 'DPP_PUSAT') !== user.tenantId) {
+        return { ok: false, code: 'FORBIDDEN_TENANT', error: 'Anda tidak berwenang menjawab konsultasi wilayah lain.' };
+      }
 
       ticket.jawaban = jawaban;
       ticket.status = 'TERJAWAB';
@@ -381,6 +388,9 @@ const MaktabahModule = (() => {
     DemoBackend.register('getMeetingsList', (payload = {}, session, ctx) => {
       const user = session && session.user;
       if (!user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak aktif.' };
+      if (!['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas', 'ketua_divisi', 'anggota_divisi'].includes(user.role)) {
+        return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Peran Anda tidak berwenang melihat risalah rapat.' };
+      }
       const targetWilayah = resolveAuthorizedWilayah(session, payload.wilayah_id);
       const db = ctx.getDb();
       const list = (db.meetings || [])

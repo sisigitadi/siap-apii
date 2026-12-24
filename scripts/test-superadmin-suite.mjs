@@ -204,13 +204,13 @@ const overriddenSurat = State.getDb().surat.find(s => s.id === pendingSurat.id);
 assert.strictEqual(overriddenSurat.status, 'APPROVED', 'Surat status must become APPROVED');
 assert.ok(overriddenSurat.signedBy.includes('SUPERADMIN DEADLOCK OVERRIDE'), 'signedBy must reflect override');
 
-// Verify WORM audit trail logging
+// Verify application audit trail logging
 const latestAudit = State.getDb().auditLogs[0];
 assert.strictEqual(latestAudit.action, 'SUPERADMIN_OVERRIDE', 'Audit action must be SUPERADMIN_OVERRIDE');
 const details = JSON.parse(latestAudit.detailsJson);
 assert.strictEqual(details.risalahRef, 'SK-DPP/PLENO-DARURAT/XI/2026');
 assert.ok(details.reason.length >= 15, 'Reason must be recorded and >= 15 chars');
-console.log('[PASS] Deadlock Breaker override successfully transitioned document and logged permanent WORM audit record');
+console.log('[PASS] Deadlock Breaker override successfully transitioned document and appended an application audit record');
 
 // --- TEST 3: Master Settings & Settings Diff Audit ---
 console.log('\n--- TEST 3: Master Settings & Settings Diff Audit ---');
@@ -381,7 +381,7 @@ console.log('[PASS] Active regional scope verified: Only DPP Pusat & DPW Jabodet
 
 // --- TEST 10: Strict Segregation of Duties (SoD) & Role Workspace Authorization Matrix ---
 console.log('\n--- TEST 10: Strict Segregation of Duties (SoD) & Role Workspace Authorization Matrix ---');
-const allWorkspaces = ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'muallaf', 'maktabah', 'audit', 'sistem'];
+const allWorkspaces = ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'muallaf', 'maktabah', 'audit', 'sistem', 'publikasi'];
 
 // 10.1 Superadmin Nasional: Akses mutlak ke seluruh 11 workspace (termasuk audit & sistem)
 await Auth.loginAsUser('admin');
@@ -390,15 +390,16 @@ allWorkspaces.forEach(ws => {
 });
 console.log('[PASS] Superadmin: Full access to all workspaces (including audit & sistem) verified');
 
-// 10.2 Ketua Umum DPP: Fokus 8 workspace otorisasi eksekutif (F-35: termasuk advokasi & maktabah; bebas dari muallaf/audit/sistem)
+// 10.2 Ketua Umum DPP: 8 workspace eksekutif plus IAM mandat yang dibatasi (F-59)
 await Auth.loginAsUser('ketua');
 ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'maktabah'].forEach(ws => {
   assert.strictEqual(Auth.canAccessWorkspace(ws), true, `Ketua must access executive workspace ${ws}`);
 });
-['muallaf', 'audit', 'sistem'].forEach(ws => {
+['muallaf', 'audit'].forEach(ws => {
   assert.strictEqual(Auth.canAccessWorkspace(ws), false, `Ketua must NOT access operational/admin workspace ${ws}`);
 });
-console.log('[PASS] Ketua: 8 executive workspaces allowed (incl. advokasi & maktabah); muallaf/audit/sistem blocked');
+assert.strictEqual(Auth.canAccessWorkspace('sistem'), true, 'Ketua DPP must access the restricted IAM mandate panel');
+console.log('[PASS] Ketua: executive workspaces and restricted IAM mandate panel allowed; muallaf/audit blocked');
 
 // 10.2b Dewan Pengawas & Pembina: Akses #audit read-only, TANPA #sistem (F-02)
 await Auth.loginAsUser('pengawas');
@@ -411,7 +412,7 @@ assert.strictEqual(Auth.canAccessWorkspace('audit'), true, 'Pembina must access 
 assert.strictEqual(Auth.canAccessWorkspace('sistem'), false, 'Pembina must NOT access sistem');
 console.log('[PASS] Pengawas & Pembina: #audit read-only allowed; #sistem blocked (F-02)');
 
-// 10.3 Sekretaris Umum DPP: 5 workspace (SoD: Kas Syar\'i & Sistem terkunci)
+// 10.3 Sekretaris Umum DPP: 5 operational workspaces plus restricted IAM mandate panel
 await Auth.loginAsUser('sekretaris');
 assert.strictEqual(Auth.canAccessWorkspace('surat'), true, 'Sekretaris must access surat');
 assert.strictEqual(Auth.canAccessWorkspace('disposisi'), true, 'Sekretaris must access disposisi');
@@ -421,8 +422,8 @@ assert.strictEqual(Auth.canAccessWorkspace('kas'), false, 'Sekretaris must NOT a
 assert.strictEqual(Auth.canAccessWorkspace('proker'), false, 'Sekretaris must NOT access proker');
 assert.strictEqual(Auth.canAccessWorkspace('advokasi'), false, 'Sekretaris must NOT access advokasi');
 assert.strictEqual(Auth.canAccessWorkspace('muallaf'), false, 'Sekretaris must NOT access muallaf');
-assert.strictEqual(Auth.canAccessWorkspace('sistem'), false, 'Sekretaris must NOT access sistem');
-console.log('[PASS] Sekretaris: Exactly 5 workspaces allowed; kas strictly blocked by SoD');
+assert.strictEqual(Auth.canAccessWorkspace('sistem'), true, 'Sekretaris DPP must access the restricted IAM mandate panel');
+console.log('[PASS] Sekretaris: five operational workspaces and restricted IAM mandate panel allowed; kas blocked by SoD');
 
 // 10.4 Bendahara Umum DPP: 3 workspace (SoD: Persuratan, Disposisi & Keanggotaan terkunci)
 await Auth.loginAsUser('bendahara');
@@ -479,31 +480,34 @@ function simulateSidebarNav(user) {
   return { visibleCount, hiddenCount, visibilityMap };
 }
 
-// Bendahara: 3 Visible, 8 Hidden
+// Bendahara: 3 Visible, 9 Hidden
 await Auth.loginAsUser('bendahara');
 const bendaharaNav = simulateSidebarNav(Auth.getCurrentUser());
 assert.strictEqual(bendaharaNav.visibleCount, 3, 'Bendahara must have exactly 3 visible sidebar items');
-assert.strictEqual(bendaharaNav.hiddenCount, 8, 'Bendahara must have 8 hidden sidebar items');
+assert.strictEqual(bendaharaNav.hiddenCount, 9, 'Bendahara must have 9 hidden sidebar items');
 assert.strictEqual(bendaharaNav.visibilityMap['kas'], 'VISIBLE');
 assert.strictEqual(bendaharaNav.visibilityMap['surat'], 'HIDDEN');
 assert.strictEqual(bendaharaNav.visibilityMap['disposisi'], 'HIDDEN');
 assert.strictEqual(bendaharaNav.visibilityMap['keanggotaan'], 'HIDDEN');
 
-// Sekretaris: 5 Visible, 6 Hidden
+// Sekretaris: 7 Visible, 5 Hidden (termasuk Sistem yang dibatasi ke IAM mandat)
 await Auth.loginAsUser('sekretaris');
 const sekretarisNav = simulateSidebarNav(Auth.getCurrentUser());
-assert.strictEqual(sekretarisNav.visibleCount, 5, 'Sekretaris must have exactly 5 visible sidebar items');
-assert.strictEqual(sekretarisNav.hiddenCount, 6, 'Sekretaris must have 6 hidden sidebar items');
+assert.strictEqual(sekretarisNav.visibleCount, 7, 'Sekretaris must have exactly 7 visible sidebar items including restricted IAM');
+assert.strictEqual(sekretarisNav.hiddenCount, 5, 'Sekretaris must have 5 hidden sidebar items');
+assert.strictEqual(sekretarisNav.visibilityMap['publikasi'], 'VISIBLE');
 assert.strictEqual(sekretarisNav.visibilityMap['surat'], 'VISIBLE');
 assert.strictEqual(sekretarisNav.visibilityMap['disposisi'], 'VISIBLE');
 assert.strictEqual(sekretarisNav.visibilityMap['keanggotaan'], 'VISIBLE');
 assert.strictEqual(sekretarisNav.visibilityMap['kas'], 'HIDDEN');
+assert.strictEqual(sekretarisNav.visibilityMap['sistem'], 'VISIBLE');
 
-// Kadiv Humas: 4 Visible, 7 Hidden
+// Kadiv Humas: 6 Visible, 6 Hidden
 await Auth.loginAsUser('kadiv_humas');
 const humasNav = simulateSidebarNav(Auth.getCurrentUser());
-assert.strictEqual(humasNav.visibleCount, 4, 'Kadiv Humas must have 4 visible sidebar items');
-assert.strictEqual(humasNav.hiddenCount, 7, 'Kadiv Humas must have 7 hidden sidebar items');
+assert.strictEqual(humasNav.visibleCount, 6, 'Kadiv Humas must have 6 visible sidebar items');
+assert.strictEqual(humasNav.hiddenCount, 6, 'Kadiv Humas must have 6 hidden sidebar items');
+assert.strictEqual(humasNav.visibilityMap['publikasi'], 'VISIBLE');
 assert.strictEqual(humasNav.visibilityMap['advokasi'], 'HIDDEN');
 assert.strictEqual(humasNav.visibilityMap['muallaf'], 'HIDDEN');
 
@@ -1298,6 +1302,7 @@ function createGasVmRuntime() {
 
   vm.createContext(sandbox);
   vm.runInContext(gsCode, sandbox, { filename: 'build/dist_Code.gs' });
+  vm.runInContext('this.__testVaultMetadataAccess = isVaultFileMetadataAccessible_;', sandbox);
   const setupResult = sandbox.setup();
   if (typeof sandbox.seedDevFixtures_ === 'function') {
     sandbox.seedDevFixtures_();
@@ -1406,6 +1411,50 @@ console.log('\n--- TEST 18: GAS Backend VM Execution — Core Bug Fixes [B-01..B
 
   // [B-05] handleGetActiveSessions_ roles: superadmin, ketua, sekretaris
   const sekToken = login('sekretaris');
+  assert.ok(post('getKeuanganList', adminToken, {}).ok && post('getKasBalances', adminToken, {}).ok, '[SEC-KAS] Superadmin can read finance list and balances');
+  assert.ok(post('getKeuanganList', ketumToken, {}).ok && post('getKasBalances', ketumToken, {}).ok, '[SEC-KAS] Ketua can read finance list and balances');
+  assert.ok(post('getKeuanganList', bendaharaToken, {}).ok && post('getKasBalances', bendaharaToken, {}).ok, '[SEC-KAS] Bendahara can read finance list and balances');
+  assert.strictEqual(post('getKeuanganList', sekToken, {}).code, 'FORBIDDEN_ROLE', '[SEC-KAS] Sekretaris cannot read finance transactions through direct API calls');
+  assert.strictEqual(post('getKasBalances', sekToken, {}).code, 'FORBIDDEN_ROLE', '[SEC-KAS] Sekretaris cannot read cash balances through direct API calls');
+  assert.strictEqual(post('getKeuanganList', login('anggota'), {}).code, 'FORBIDDEN_ROLE', '[SEC-KAS] Anggota cannot read finance transactions through direct API calls');
+  assert.strictEqual(post('getKasBalances', login('anggota'), {}).code, 'FORBIDDEN_ROLE', '[SEC-KAS] Anggota cannot read cash balances through direct API calls');
+  assert.ok(post('getPendaftarList', sekToken, {}).ok && post('getKtaList', sekToken, {}).ok, '[SEC-KTA] Sekretaris may read tenant membership records');
+  assert.strictEqual(post('getCausesList', login('anggota'), {}).code, 'FORBIDDEN_ROLE', '[SEC-CAUSES] Anggota cannot inspect inactive or draft fundraising causes through direct API calls');
+  assert.ok(post('getCausesList', bendaharaToken, {}).ok, '[SEC-CAUSES] Bendahara can inspect fundraising causes in scope');
+  assert.strictEqual(post('getPendaftarList', bendaharaToken, {}).code, 'FORBIDDEN_ROLE', '[SEC-KTA] Bendahara cannot read pendaftar records');
+  assert.strictEqual(post('getKtaList', bendaharaToken, {}).code, 'FORBIDDEN_ROLE', '[SEC-KTA] Bendahara cannot read KTA records');
+  const anggotaTokenForKta = login('anggota');
+  const anggotaSessionForKta = sandbox.validateSession_(anggotaTokenForKta);
+  const ownPendaftarList = post('getPendaftarList', anggotaTokenForKta, {});
+  assert.ok(ownPendaftarList.ok && ownPendaftarList.data.list.every(row => sandbox.isPendaftarOwnedBySession_(sandbox.dbFindOne('Sheet_Pendaftar', { id: row.id }), anggotaSessionForKta)), '[SEC-KTA] Anggota can read only its owned pendaftar row(s)');
+  const ownKtaList = post('getKtaList', anggotaTokenForKta, {});
+  const ownPendaftarIds = new Set(ownPendaftarList.data.list.map(row => row.id));
+  assert.ok(ownKtaList.ok && ownKtaList.data.list.every(row => ownPendaftarIds.has(row.pendaftar_id)), '[SEC-KTA] Anggota can read only KTA records linked to its own pendaftar row(s)');
+  assert.strictEqual(post('getAdvokasiList', sekToken, {}).code, 'FORBIDDEN_ROLE', '[SEC-ADV] Sekretaris cannot read legal case records through direct API calls');
+  assert.strictEqual(post('getAdvokasiList', dakwahToken, {}).code, 'DIVISION_FORBIDDEN', '[SEC-ADV] Non-Hukum Ketua Divisi cannot read legal case records');
+  assert.ok(post('getAdvokasiList', ketumToken, {}).ok, '[SEC-ADV] Ketua can review legal case records');
+  assert.strictEqual(post('getMuallafList', sekToken, {}).code, 'FORBIDDEN_ROLE', '[SEC-MUALLAF] Sekretaris cannot read protected Muallaf records');
+  assert.strictEqual(post('getMuallafList', login('bendahara'), {}).code, 'FORBIDDEN_ROLE', '[SEC-MUALLAF] Bendahara cannot read protected Muallaf records');
+  assert.ok(post('getMuallafList', dakwahToken, {}).ok, '[SEC-MUALLAF] Ketua Divisi Dakwah can access Muallaf records in scope');
+  assert.strictEqual(post('getTabayyunList', dakwahToken, {}).code, 'DIVISION_FORBIDDEN', '[SEC-TABAYYUN] Ketua Divisi Dakwah cannot read editorial clarification records');
+  assert.ok(post('getTabayyunList', sekToken, {}).ok, '[SEC-TABAYYUN] Sekretaris can read clarification records in scope');
+  assert.strictEqual(post('getDivisiPrograms', login('anggota'), {}).code, 'FORBIDDEN_ROLE', '[SEC-PROKER] Anggota cannot read divisional program records through direct API calls');
+  assert.ok(post('getDivisiPrograms', dakwahToken, {}).ok, '[SEC-PROKER] Ketua Divisi Dakwah can read programs within assigned division');
+  assert.strictEqual(post('getAttendanceList', login('bendahara'), {}).code, 'FORBIDDEN_ROLE', '[SEC-ATTENDANCE] Bendahara cannot read attendance records through direct API calls');
+  assert.ok(post('getAttendanceList', dakwahToken, {}).ok, '[SEC-ATTENDANCE] Ketua Divisi Dakwah can read attendance in tenant scope');
+  assert.strictEqual(post('getAssetsList', login('bendahara'), {}).code, 'FORBIDDEN_ROLE', '[SEC-ASSET] Bendahara cannot read asset and borrower records through direct API calls');
+  assert.ok(post('getAssetsList', dakwahToken, {}).ok, '[SEC-ASSET] Ketua Divisi Dakwah can read assets in tenant scope to support loan workflow');
+  assert.strictEqual(post('getMeetingsList', '', {}).code, 'AUTH_EXPIRED', '[SEC-MEETINGS] Missing session cannot read meeting minutes');
+  const redactedDisposisi = sandbox.mapDisposisiSummaryForSession_({
+    [sandbox.COL_DISPOSISI.TUJUAN_DIVISI_PEJABAT]: 'dakwah,hukum',
+    [sandbox.COL_DISPOSISI.LAPORAN_PER_DIVISI]: JSON.stringify({ dakwah: { text: 'Laporan Dakwah' }, hukum: { text: 'Laporan Hukum Rahasia' } })
+  }, { role: 'ketua_divisi', divisi: 'dakwah' });
+  assert.deepStrictEqual(Object.keys(redactedDisposisi.laporan_per_divisi), ['dakwah'], '[SEC-DISPOSISI] Ketua Divisi receives only its own report');
+  assert.strictEqual(redactedDisposisi.laporan_tindak_lanjut, 'Laporan Dakwah', '[SEC-DISPOSISI] Legacy report field is also limited to the assigned division');
+  assert.strictEqual(sandbox.mapDisposisiSummaryForSession_({
+    [sandbox.COL_DISPOSISI.TUJUAN_DIVISI_PEJABAT]: 'hukum',
+    [sandbox.COL_DISPOSISI.LAPORAN_PER_DIVISI]: JSON.stringify({ hukum: { text: 'Laporan Hukum Rahasia' } })
+  }, { role: 'ketua_divisi', divisi: 'dakwah' }), null, '[SEC-DISPOSISI] Ketua Divisi cannot receive a record assigned only to another division');
   assert.ok(post('getActiveSessions', adminToken, {}).ok, '[B-05] superadmin can view active sessions');
   assert.ok(post('getActiveSessions', ketumToken, {}).ok, '[B-05] ketua can view active sessions');
   assert.ok(post('getActiveSessions', sekToken, {}).ok, '[B-05] sekretaris can view active sessions');
@@ -1425,6 +1474,7 @@ console.log('\n--- TEST 18: GAS Backend VM Execution — Core Bug Fixes [B-01..B
   const ketJaboToken = login('ketua_jabo');
   const crossSekVer = post('verifyPendaftarSekretaris', sekToken, { pendaftar_id: pendaftarId, is_lolos: true });
   assert.strictEqual(crossSekVer.ok, false, '[F-11] DPP Sekretaris must be blocked from verifying DPW_JABO pendaftar');
+  assert.strictEqual(crossSekVer.code, 'NOT_FOUND', '[F-11] Foreign pendaftar IDs must be hidden as missing');
   const sekVerKta = post('verifyPendaftarSekretaris', sekJaboToken, { pendaftar_id: pendaftarId, is_lolos: true });
   assert.ok(sekVerKta.ok, `[B-06] verifyPendaftarSekretaris (DPW_JABO) must succeed: ${sekVerKta.error}`);
   const ketAppKta = post('approveAnggotaKetua', ketJaboToken, { pendaftar_id: pendaftarId, tingkat_lisensi: '1' });
@@ -1461,6 +1511,26 @@ console.log('\n--- TEST 18: GAS Backend VM Execution — Core Bug Fixes [B-01..B
     wilayah_id: 'DPP_PUSAT', category: '03_BUKTI_KAS', file_name: 'bukti_rahasia.png', mime_type: 'image/png', base64_data: smallPngB64Sec
   });
   assert.ok(kasVaultUp.ok && kasVaultUp.data?.file?.file_id, '[SEC-4] Setup private 03_BUKTI_KAS file');
+  const ktaVaultUp = post('uploadDriveFile', adminToken, {
+    wilayah_id: 'DPP_PUSAT', category: '05_BERKAS_KTA', file_name: 'ktp_test.png', mime_type: 'image/png', base64_data: smallPngB64Sec
+  });
+  assert.ok(ktaVaultUp.ok && ktaVaultUp.data?.file?.file_id, '[SEC-4] Setup private 05_BERKAS_KTA file');
+  const anggotaToken = login('anggota');
+  const anggotaVaultList = post('listDriveFiles', anggotaToken, { wilayah_id: 'DPP_PUSAT' });
+  assert.ok(anggotaVaultList.ok, '[SEC-4] Same-tenant anggota may list files allowed by its role');
+  assert.ok(!anggotaVaultList.data.files.some(f => [kasVaultUp.data.file.file_id, ktaVaultUp.data.file.file_id].includes(f.file_id)), '[SEC-4] listDriveFiles must hide private Kas and KTA metadata from a same-tenant anggota');
+  assert.strictEqual(anggotaVaultList.data.folder_counts['03_BUKTI_KAS'], 0, '[SEC-4] folder counts must not reveal hidden Kas files');
+  assert.strictEqual(anggotaVaultList.data.folder_counts['05_BERKAS_KTA'], 0, '[SEC-4] folder counts must not reveal hidden KTA files');
+  const anggotaVaultSummary = post('getDriveVaultSummary', anggotaToken, { wilayah_id: 'DPP_PUSAT' });
+  assert.ok(anggotaVaultSummary.ok && !anggotaVaultSummary.data.files.some(f => [kasVaultUp.data.file.file_id, ktaVaultUp.data.file.file_id].includes(f.file_id)), '[SEC-4] getDriveVaultSummary must use the same category and applicant-owner filter');
+  const ketuaVaultList = post('listDriveFiles', ketumToken, { wilayah_id: 'DPP_PUSAT' });
+  assert.ok(ketuaVaultList.ok, '[SEC-4] Same-tenant BPH may call the scoped Drive list');
+  const ketuaSession = sandbox.validateSession_(ketumToken);
+  assert.ok(sandbox.__testVaultMetadataAccess({ file_id: kasVaultUp.data.file.file_id, wilayah_id: 'DPP_PUSAT', category: '03_BUKTI_KAS', name: 'bukti_rahasia.png' }, ketuaSession), '[SEC-4] Same-tenant BPH can see authorized Kas metadata');
+  assert.ok(sandbox.__testVaultMetadataAccess({ file_id: ktaVaultUp.data.file.file_id, wilayah_id: 'DPP_PUSAT', category: '05_BERKAS_KTA', name: 'kta_test.png' }, ketuaSession), '[SEC-4] Same-tenant BPH can see same-tenant KTA metadata');
+  assert.strictEqual(sandbox.__testVaultMetadataAccess({ file_id: kasVaultUp.data.file.file_id, wilayah_id: 'DPP_PUSAT', category: '03_BUKTI_KAS', name: 'bukti_rahasia.png' }, sandbox.validateSession_(anggotaToken)), false, '[SEC-4] Same-tenant anggota cannot see Kas metadata');
+  assert.strictEqual(sandbox.__testVaultMetadataAccess({ file_id: ktaVaultUp.data.file.file_id, wilayah_id: 'DPW_JABO', category: '05_BERKAS_KTA', name: 'kta_test.png' }, ketuaSession), false, '[SEC-4] BPH cannot see KTA metadata from another tenant');
+  assert.strictEqual(post('getDriveFile', anggotaToken, { file_id: kasVaultUp.data.file.file_id }).ok, false, '[SEC-4] Same-tenant anggota cannot fetch private Kas bytes');
   const dakReadKas = post('getDriveFile', dakwahToken, { file_id: kasVaultUp.data.file.file_id });
   assert.strictEqual(dakReadKas.ok, false, '[SEC-4] Non-BPH kadiv_dakwah must be denied 03_BUKTI_KAS Drive file');
 
@@ -1501,16 +1571,23 @@ console.log('\n--- TEST 19: GAS Backend VM Execution — Security & Concurrency 
   const sekToken = login('sekretaris');
   const dakwahToken = login('kadiv_dakwah');
 
-  // Create pembina, pengawas, and DPW_JABO ketua for security matrix testing
-  assert.ok(post('saveUser', adminToken, {
-    user_id: 'USR-QA-PEMBINA', username: 'pembina_qa', fullname: 'KH Pembina QA', role: 'pembina', wilayah_id: 'DPP_PUSAT', password: 'Demo123', is_active: true
-  }).ok, 'Create pembina_qa');
-  assert.ok(post('saveUser', adminToken, {
-    user_id: 'USR-QA-PENGAWAS', username: 'pengawas_qa', fullname: 'Ir Pengawas QA', role: 'pengawas', wilayah_id: 'DPP_PUSAT', password: 'Demo123', is_active: true
-  }).ok, 'Create pengawas_qa');
-  assert.ok(post('saveUser', adminToken, {
-    user_id: 'USR-QA-KETUA-JABO', username: 'ketua_jabo_qa', fullname: 'Ketua DPW Jabo QA', role: 'ketua', wilayah_id: 'DPW_JABO', password: 'Demo123', is_active: true
-  }).ok, 'Create ketua_jabo_qa');
+  // New accounts must use the mandate workflow. Keep QA identities synthetic and in-memory.
+  const blockedQaAccount = post('saveUser', adminToken, {
+    user_id: 'USR-QA-UNAPPROVED', username: 'qa_unapproved', fullname: 'QA Unapproved', role: 'pembina', wilayah_id: 'DPP_PUSAT', password: 'Demo123', is_active: true
+  });
+  assert.strictEqual(blockedQaAccount.ok, false, 'saveUser must not create an account outside the mandate workflow');
+  assert.strictEqual(blockedQaAccount.code, 'MANDATE_APPROVAL_REQUIRED');
+  const qaNow = new Date().toISOString();
+  [
+    ['USR-QA-PEMBINA', 'pembina_qa', 'KH Pembina QA', 'pembina', 'DPP_PUSAT', ''],
+    ['USR-QA-PENGAWAS', 'pengawas_qa', 'Ir Pengawas QA', 'pengawas', 'DPP_PUSAT', ''],
+    ['USR-QA-KETUA-JABO', 'ketua_jabo_qa', 'Ketua DPW Jabo QA', 'ketua', 'DPW_JABO', '']
+  ].forEach(([userId, username, fullname, role, wilayahId, divisi]) => {
+    sandbox.dbInsert('Sheet_Users', [
+      userId, wilayahId, username, fullname, '', '', sandbox.hashPassword_('Demo123'),
+      role, 'SYNTHETIC_QA', 'TRUE', qaNow, divisi, 'FALSE'
+    ]);
+  });
 
   function loginAndActivate(username) {
     const tok = login(username, 'Demo123');
@@ -1543,7 +1620,7 @@ console.log('\n--- TEST 19: GAS Backend VM Execution — Security & Concurrency 
   const jaboKetuaToken = loginAndActivate('ketua_jabo_qa');
   const crossApprove = post('approveSurat', jaboKetuaToken, { surat_id: pusSuratId, is_approved: true });
   assert.strictEqual(crossApprove.ok, false, '[S-02] DPW_JABO ketua cannot approve DPP_PUSAT surat');
-  assert.strictEqual(crossApprove.code, 'FORBIDDEN_TENANT', '[S-02] Cross-tenant approval must return FORBIDDEN_TENANT');
+  assert.strictEqual(crossApprove.code, 'NOT_FOUND', '[S-02] Cross-tenant approval hides foreign surat IDs as missing');
 
   const jaboSpoofCreate = post('saveSurat', jaboKetuaToken, {
     wilayah_id: 'DPP_PUSAT', perihal: 'Spoof Tenant Attempt'
@@ -1616,13 +1693,15 @@ console.log('\n--- TEST 19: GAS Backend VM Execution — Security & Concurrency 
   const dup2 = post('registerMember', '', { nama: 'Pendaftar Duplikat', nik: '3174999900001111', no_wa: '6282222222222', pdp_consent_accepted: true, pdp_consent_version: 'v1.0' });
   assert.strictEqual(dup2.ok, false, '[C-02] Duplicate NIK registration must be rejected atomically');
 
-  // [#27 GAS Fixes] Unique UUID user_id on rapid saveUser + rejectSurat endpoint
+  // Account creation is locked behind approved mandate workflow; reject saveUser bypass.
   const fastU1 = post('saveUser', adminToken, { username: 'rapid_u1', fullname: 'Rapid User 1', role: 'anggota_divisi', wilayah_id: 'DPW_JABO' });
   const fastU2 = post('saveUser', adminToken, { username: 'rapid_u2', fullname: 'Rapid User 2', role: 'anggota_divisi', wilayah_id: 'DPW_JABO' });
-  const fastU1Id = fastU1.data && fastU1.data.user && fastU1.data.user.user_id;
-  const fastU2Id = fastU2.data && fastU2.data.user && fastU2.data.user.user_id;
-  assert.ok(fastU1.ok && fastU2.ok && fastU1Id !== fastU2Id, `Rapid saveUser without user_id must yield unique IDs (${fastU1Id} vs ${fastU2Id})`);
-  assert.ok(/^USR-\d+-[A-F0-9]{6}$/.test(fastU1Id), `Auto user_id must include 6-hex suffix, got ${fastU1Id}`);
+  assert.strictEqual(fastU1.ok, false, 'saveUser must not create an unapproved rapid_u1 account');
+  assert.strictEqual(fastU1.code, 'MANDATE_APPROVAL_REQUIRED');
+  assert.strictEqual(fastU2.ok, false, 'saveUser must not create an unapproved rapid_u2 account');
+  assert.strictEqual(fastU2.code, 'MANDATE_APPROVAL_REQUIRED');
+  assert.strictEqual(sandbox.dbFindOne('Sheet_Users', { username: 'rapid_u1' }), null, 'Rejected saveUser must not write rapid_u1');
+  assert.strictEqual(sandbox.dbFindOne('Sheet_Users', { username: 'rapid_u2' }), null, 'Rejected saveUser must not write rapid_u2');
 
   const rejDraft = post('saveSurat', sekToken, {
     wilayah_id: 'DPP_PUSAT', tipe: 'Surat Tugas', perihal: 'Surat Uji Tolak', tujuan: 'Internal', status: 'AJUKAN'
@@ -1634,7 +1713,7 @@ console.log('\n--- TEST 19: GAS Backend VM Execution — Security & Concurrency 
   const rejRow = sandbox.dbFindOne('Sheet_Surat', { id: rejDraftId });
   assert.strictEqual(rejRow[sandbox.COL_SURAT_KELUAR.STATUS], 'REJECTED', 'rejectSurat must store REJECTED status');
   assert.strictEqual(rejRow[sandbox.COL_SURAT_KELUAR.CATATAN_REVISI], 'Perbaiki konsideran hukum', 'rejectSurat must persist catatanRevisi');
-  console.log('[PASS] Test 19: GAS VM verified [S-01..S-06, C-01/C-02] + rapid saveUser & rejectSurat');
+  console.log('[PASS] Test 19: GAS VM verified [S-01..S-06, C-01/C-02] + mandate-gated account creation & rejectSurat');
 }
 
 // =========================================================================
@@ -1672,7 +1751,12 @@ function createMockDom(initialLocation = {}) {
       innerHTML: '',
       checked: false,
       disabled: false,
-      style: {},
+      style: {
+        _properties: Object.create(null),
+        setProperty(name, value) { this._properties[String(name)] = String(value); },
+        getPropertyValue(name) { return this._properties[String(name)] || ''; },
+        removeProperty(name) { const key = String(name); const old = this._properties[key] || ''; delete this._properties[key]; return old; }
+      },
       dataset: {},
       classList: makeClassList(),
       children: [],
@@ -1798,6 +1882,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     hash: '#dashboard'
   });
   vm.createContext(dom.winObj);
+  vm.runInContext(fs.readFileSync('public/module-catalog.js', 'utf8'), dom.winObj);
   vm.runInContext(fs.readFileSync('portal/config.js', 'utf8') + '\n;window.CONFIG=CONFIG;window.Config=Config;window.ApiClient=ApiClient;', dom.winObj);
   vm.runInContext(fs.readFileSync('portal/state.js', 'utf8') + '\n;window.State=State;', dom.winObj);
   vm.runInContext(fs.readFileSync('portal/repo.js', 'utf8') + '\n;window.Repo=Repo;', dom.winObj);
@@ -1974,7 +2059,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.strictEqual(dom.getEl('readonly-role-banner').classList.contains('hidden'), true, 'Bendahara login must immediately hide read-only banner');
     assert.strictEqual(dom.getEl('header-user-name').textContent, swBend.session.user.fullName, 'Header user name must match Bendahara immediately');
 
-    // Switch to Ketua -> executive workspaces including advokasi & maktabah (F-35); hides muallaf/audit/sistem
+    // Switch to Ketua -> executive workspaces and restricted IAM; hides muallaf/audit
     const swKetua = await PAuth.login('ketua', 'Demo123');
     assert.ok(swKetua.ok && swKetua.session.username === 'ketua', 'Login as ketua must succeed with Demo123');
     assert.strictEqual(swKetua.session.user.fullName, 'Ustadz Dio Pratama', 'Ketua Umum DPP name must be Ustadz Dio Pratama (G-01)');
@@ -1985,7 +2070,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.strictEqual(PAuth.canAccessWorkspace('maktabah'), true, 'Ketua MUST access Maktabah & Risalah paraf (F-35)');
     assert.strictEqual(PAuth.canAccessWorkspace('muallaf'), false, 'Ketua must not see Divisi Dakwah Muallaf');
     assert.strictEqual(PAuth.canAccessWorkspace('audit'), false, 'Ketua must not see audit workspace');
-    assert.strictEqual(PAuth.canAccessWorkspace('sistem'), false, 'Ketua must not see sistem workspace');
+    assert.strictEqual(PAuth.canAccessWorkspace('sistem'), true, 'Ketua DPP must see Sistem only for restricted IAM mandate review');
   });
 
   await runCheck('Test 20A.7: Every App.<name> referenced in portal/index.html & portal/workspaces/*.js exists on window.App', () => {
@@ -2003,6 +2088,151 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     const missing = allRefs.filter(name => PApp[name] === undefined);
     assert.strictEqual(missing.length, 0, `Missing window.App exports: ${missing.join(', ')}`);
   });
+
+  await runCheck('Test 20A.8: Demo Humas can save tenant public switches but cannot reopen DPP-locked features or change system settings', async () => {
+    const humas = PAuth.getAllAccounts().find(a => a.role === 'ketua_divisi' && String(a.divisi || '').toLowerCase() === 'humas' && a.tenantId === 'DPP_PUSAT');
+    assert.ok(humas, 'DPP Humas demo account must exist');
+    await PAuth.loginAsUser(humas.username);
+    const localHide = await dom.winObj.Repo.call('saveSettings', { wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_SHOW_WARTA: 'FALSE' } });
+    assert.strictEqual(localHide.ok, true, `Demo Humas may set assigned-site public feature flags: ${localHide.error}`);
+    assert.strictEqual(PState.getPublicControls('DPP_PUSAT').show_warta, false, 'Demo public controls should reflect the saved switch');
+    const lockedEnable = await dom.winObj.Repo.call('saveSettings', { wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_SHOW_VERIFIKASI: 'TRUE' } });
+    assert.strictEqual(lockedEnable.ok, false, 'Demo Humas must not enable a DPP-disabled feature');
+    assert.strictEqual(lockedEnable.code, 'FEATURE_LOCKED_BY_DPP');
+    const unrelatedSetting = await dom.winObj.Repo.call('saveSettings', { wilayah_id: 'DPP_PUSAT', settings: { KOP_TELEPON: 'blocked' } });
+    assert.strictEqual(unrelatedSetting.ok, false, 'Demo Humas must not modify unrelated system settings');
+    assert.strictEqual(unrelatedSetting.code, 'FORBIDDEN_ROLE');
+    const moduleDraft = dom.winObj.PublicModuleLayoutDefaults().map((row, index) => ({ ...row, order: index }));
+    const photoIndex = moduleDraft.findIndex(row => row.id === 'foto_utama');
+    moduleDraft[photoIndex] = { ...moduleDraft[photoIndex], visible: true, title: 'Foto kegiatan DPP' };
+    const submitModuleDraft = await dom.winObj.Repo.call('saveSettings', { wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_MODULE_LAYOUT_DRAFT: JSON.stringify(moduleDraft) } });
+    assert.strictEqual(submitModuleDraft.ok, true, `Demo Humas can submit module draft for review: ${submitModuleDraft.error}`);
+    assert.strictEqual(PState.getPublicControls('DPP_PUSAT').module_layout[photoIndex].visible, false, 'Demo module draft must not be published before approval');
+    assert.strictEqual(PState.getPublicControls('DPP_PUSAT').module_layout_draft[photoIndex].title, 'Foto kegiatan DPP', 'Demo module draft is retained for review');
+    const directModulePublish = await dom.winObj.Repo.call('saveSettings', { wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_MODULE_LAYOUT: JSON.stringify(moduleDraft) } });
+    assert.strictEqual(directModulePublish.ok, false, 'Demo Humas cannot publish module layout directly');
+    assert.strictEqual(directModulePublish.code, 'FORBIDDEN_ROLE');
+    await PAuth.loginAsUser('admin');
+    const approveModuleDraft = await dom.winObj.Repo.call('saveSettings', { wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_MODULE_LAYOUT: JSON.stringify(moduleDraft), PUBLIC_MODULE_LAYOUT_DRAFT: '' } });
+    assert.strictEqual(approveModuleDraft.ok, true, `Demo Superadmin can approve and publish module draft: ${approveModuleDraft.error}`);
+    assert.strictEqual(PState.getPublicControls('DPP_PUSAT').module_layout[photoIndex].visible, true, 'Approved demo module becomes active');
+  });
+
+  await runCheck('Test 20A.9: Demo Drive metadata and byte access follow category, tenant, and KTA-owner rules', async () => {
+    const canSee = dom.winObj.DemoBackend.isVaultFileMetadataAccessible;
+    const kasFile = { id: 'DEMO-KAS-1', tenantId: 'DPP_PUSAT', folder: '03_BUKTI_KAS', nama: 'bukti-kas.pdf' };
+    const ktaFile = { id: 'DEMO-KTA-1', tenantId: 'DPP_PUSAT', folder: '05_BERKAS_KTA', nama: 'ktp-pendaftar.pdf' };
+    const ketua = { role: 'ketua', tenantId: 'DPP_PUSAT' };
+    const anggota = { role: 'anggota_divisi', tenantId: 'DPP_PUSAT', email: 'pemilik@example.test' };
+    assert.strictEqual(canSee(kasFile, ketua, {}), true, 'Same-tenant Ketua may see Kas metadata');
+    assert.strictEqual(canSee(kasFile, anggota, {}), false, 'Anggota may not see Kas metadata');
+    assert.strictEqual(canSee({ ...ktaFile, tenantId: 'DPW_JABO' }, ketua, {}), false, 'BPH may not see another tenant KTA metadata');
+    assert.strictEqual(canSee(ktaFile, anggota, { anggota: [{ tenantId: 'DPP_PUSAT', ktpFileId: 'DEMO-KTA-1', email: 'pemilik@example.test' }] }), true, 'Applicant owner may see own KTA metadata');
+    assert.strictEqual(canSee({ ...ktaFile, id: 'DEMO-KTA-OTHER' }, anggota, { anggota: [{ tenantId: 'DPP_PUSAT', ktpFileId: 'DEMO-KTA-1', email: 'pemilik@example.test' }] }), false, 'Matching identity cannot expose another KTA file');
+
+    const demoAnggota = PAuth.getAllAccounts().find(a => a.role === 'anggota_divisi' && a.tenantId === 'DPP_PUSAT');
+    assert.ok(demoAnggota, 'DPP anggota demo account must exist');
+    const db = PState.getDb();
+    db.suratMasuk = (db.suratMasuk || []).filter(sm => !['DEMO-DISP-MULTI', 'DEMO-DISP-HUKUM'].includes(sm.id));
+    db.suratMasuk.push(
+      {
+        id: 'DEMO-DISP-MULTI', tenantId: 'DPP_PUSAT', noAgenda: 'AGD-DEMO-01', asalSurat: 'Uji Sintetis', perihal: 'Disposisi multi divisi',
+        targetDivisi: ['dakwah', 'hukum'], laporanPerDivisi: { dakwah: { text: 'Laporan Dakwah internal' }, hukum: { text: 'Laporan Hukum rahasia' } },
+        statusDisposisi: 'IN_PROGRESS', laporanTindakLanjut: 'Teks legacy gabungan'
+      },
+      {
+        id: 'DEMO-DISP-HUKUM', tenantId: 'DPP_PUSAT', noAgenda: 'AGD-DEMO-02', asalSurat: 'Uji Sintetis', perihal: 'Khusus Hukum',
+        targetDivisi: ['hukum'], laporanPerDivisi: { hukum: { text: 'Laporan Hukum lain' } }, statusDisposisi: 'IN_PROGRESS'
+      }
+    );
+    db.drive = (db.drive || []).filter(f => !['DEMO-KAS-1', 'DEMO-KTA-1'].includes(f.id));
+    db.drive.push(
+      { id: 'DEMO-KAS-1', fileId: 'DEMO-KAS-1', tenantId: 'DPP_PUSAT', folder: '03_BUKTI_KAS', nama: 'bukti-kas.pdf', mimeType: 'application/pdf', dataUrl: 'data:application/pdf;base64,JVBERg==' },
+      { id: 'DEMO-KTA-1', fileId: 'DEMO-KTA-1', tenantId: 'DPP_PUSAT', folder: '05_BERKAS_KTA', nama: 'ktp-pendaftar.pdf', mimeType: 'application/pdf', dataUrl: 'data:application/pdf;base64,JVBERg==' }
+    );
+    db.anggota = db.anggota || [];
+    db.anggota.push({ id: 'DEMO-FOREIGN-OWNED', tenantId: 'DPW_JABO', status: 'APPROVED', email: demoAnggota.email, namaLengkap: 'Cross tenant synthetic record' });
+    PState.saveDatabase();
+    await PAuth.loginAsUser(demoAnggota.username);
+    const applicants = await dom.winObj.Repo.call('getPendaftarList', { wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(applicants.ok, true, 'Demo anggota can read the applicant area for owned records');
+    assert.ok(!applicants.data.list.some(a => a.id === 'DEMO-FOREIGN-OWNED'), 'Demo anggota cannot read an owned-identity record from another tenant');
+    const ktaList = await dom.winObj.Repo.call('getKtaList', { wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(ktaList.ok, true, 'Demo anggota can read the KTA area for owned records');
+    assert.ok(!ktaList.data.list.some(a => a.pendaftar_id === 'DEMO-FOREIGN-OWNED'), 'Demo anggota cannot read another tenant KTA');
+    const listed = await dom.winObj.Repo.call('listDriveFiles', { wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(listed.ok, true, 'Demo anggota can call Drive list');
+    assert.ok(!listed.data.files.some(f => ['DEMO-KAS-1', 'DEMO-KTA-1'].includes(f.file_id)), 'Demo anggota list must hide private Kas and KTA metadata');
+    const summary = await dom.winObj.Repo.call('getDriveVaultSummary', { wilayah_id: 'DPP_PUSAT' });
+    assert.ok(summary.ok && !summary.data.files.some(f => ['DEMO-KAS-1', 'DEMO-KTA-1'].includes(f.file_id)), 'Demo summary must hide the same private metadata');
+    assert.strictEqual(summary.data.folder_counts['03_BUKTI_KAS'], 0, 'Demo folder counts must not reveal hidden Kas files');
+    const bytes = await dom.winObj.Repo.call('getDriveFile', { file_id: 'DEMO-KAS-1' });
+    assert.strictEqual(bytes.ok, false, 'Demo anggota cannot fetch private Kas bytes');
+    const scopedDashboard = await dom.winObj.Repo.call('getDashboardStats', { wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(scopedDashboard.ok, true, 'Demo anggota can load dashboard summary for own tenant');
+    assert.strictEqual(scopedDashboard.data.stats.surat_keluar_count, (db.surat || []).filter(row => (row.tenantId || 'DPP_PUSAT') === 'DPP_PUSAT').length, 'Demo dashboard scopes outgoing letter count to current tenant');
+    assert.strictEqual(scopedDashboard.data.stats.pendaftar_count, (db.anggota || []).filter(row => (row.tenantId || 'DPP_PUSAT') === 'DPP_PUSAT').length, 'Demo dashboard scopes applicant count to current tenant');
+    const visibleDashboardFiles = (db.drive || []).filter(file => (file.tenantId || 'DPP_PUSAT') === 'DPP_PUSAT' && canSee(file, demoAnggota, db));
+    assert.strictEqual(scopedDashboard.data.stats.drive_files_count, visibleDashboardFiles.length, 'Demo dashboard file count excludes private categories hidden from the current role');
+    assert.strictEqual((await dom.winObj.Repo.call('getDashboardStats', { wilayah_id: 'DPW_JABO' })).code, 'FORBIDDEN_TENANT', 'Demo anggota cannot request another tenant dashboard summary');
+    assert.strictEqual((await dom.winObj.Repo.call('getKeuanganList', {})).code, 'FORBIDDEN_ROLE', 'Demo anggota cannot read finance transactions');
+    assert.strictEqual((await dom.winObj.Repo.call('getKasBalances', {})).code, 'FORBIDDEN_ROLE', 'Demo anggota cannot read cash balances');
+    assert.strictEqual((await dom.winObj.Repo.call('getDivisiPrograms', {})).code, 'FORBIDDEN_ROLE', 'Demo anggota cannot read divisional programs');
+    assert.strictEqual((await dom.winObj.Repo.call('getAttendanceList', {})).code, 'FORBIDDEN_ROLE', 'Demo anggota cannot read attendance records');
+    assert.strictEqual((await dom.winObj.Repo.call('getAssetsList', {})).code, 'FORBIDDEN_ROLE', 'Demo anggota cannot read asset borrower records');
+    assert.strictEqual((await dom.winObj.Repo.call('getCausesList', {})).code, 'FORBIDDEN_ROLE', 'Demo anggota cannot inspect inactive or draft fundraising causes');
+    assert.strictEqual((await dom.winObj.Repo.call('getDisposisiList', {})).code, 'FORBIDDEN_ROLE', 'Demo anggota cannot read incoming correspondence or dispositions');
+    assert.strictEqual((await dom.winObj.Repo.call('getSuratMasukList', {})).code, 'FORBIDDEN_ROLE', 'Demo anggota cannot read incoming correspondence');
+    const demoSekretaris = PAuth.getAllAccounts().find(a => a.role === 'sekretaris' && a.tenantId === 'DPP_PUSAT');
+    assert.ok(demoSekretaris, 'DPP Sekretaris demo account must exist');
+    await PAuth.loginAsUser(demoSekretaris.username);
+    assert.strictEqual((await dom.winObj.Repo.call('getPendaftarList', {})).ok, true, 'Demo Sekretaris can read pendaftar in scope');
+    assert.strictEqual((await dom.winObj.Repo.call('getKtaList', {})).ok, true, 'Demo Sekretaris can read KTA in scope');
+    assert.strictEqual((await dom.winObj.Repo.call('getKeuanganList', {})).code, 'FORBIDDEN_ROLE', 'Demo Sekretaris cannot read finance transactions');
+    assert.strictEqual((await dom.winObj.Repo.call('getKasBalances', {})).code, 'FORBIDDEN_ROLE', 'Demo Sekretaris cannot read cash balances');
+    assert.strictEqual((await dom.winObj.Repo.call('getAttendanceList', {})).ok, true, 'Demo Sekretaris can read attendance in scope');
+    assert.strictEqual((await dom.winObj.Repo.call('getAssetsList', {})).ok, true, 'Demo Sekretaris can read assets in scope');
+    assert.strictEqual((await dom.winObj.Repo.call('getAdvokasiList', {})).code, 'FORBIDDEN_ROLE', 'Demo Sekretaris cannot read legal case records');
+    assert.strictEqual((await dom.winObj.Repo.call('getMuallafList', {})).code, 'FORBIDDEN_ROLE', 'Demo Sekretaris cannot read protected Muallaf records');
+    const demoBendahara = PAuth.getAllAccounts().find(a => a.role === 'bendahara' && a.tenantId === 'DPP_PUSAT');
+    assert.ok(demoBendahara, 'DPP Bendahara demo account must exist');
+    await PAuth.loginAsUser(demoBendahara.username);
+    assert.strictEqual((await dom.winObj.Repo.call('getPendaftarList', {})).code, 'FORBIDDEN_ROLE', 'Demo Bendahara cannot read pendaftar records');
+    assert.strictEqual((await dom.winObj.Repo.call('getKtaList', {})).code, 'FORBIDDEN_ROLE', 'Demo Bendahara cannot read KTA records');
+    assert.strictEqual((await dom.winObj.Repo.call('getKeuanganList', {})).ok, true, 'Demo Bendahara can read finance transactions');
+    assert.strictEqual((await dom.winObj.Repo.call('getKasBalances', {})).ok, true, 'Demo Bendahara can read cash balances');
+    assert.strictEqual((await dom.winObj.Repo.call('getCausesList', {})).ok, true, 'Demo Bendahara can inspect fundraising causes in scope');
+    assert.strictEqual((await dom.winObj.Repo.call('getAttendanceList', {})).code, 'FORBIDDEN_ROLE', 'Demo Bendahara cannot read attendance records');
+    assert.strictEqual((await dom.winObj.Repo.call('getAssetsList', {})).code, 'FORBIDDEN_ROLE', 'Demo Bendahara cannot read asset borrower records');
+    const demoHukum = PAuth.getAllAccounts().find(a => a.role === 'ketua_divisi' && a.divisi === 'hukum' && a.tenantId === 'DPP_PUSAT');
+    assert.ok(demoHukum, 'DPP Hukum demo account must exist');
+    await PAuth.loginAsUser(demoHukum.username);
+    assert.strictEqual((await dom.winObj.Repo.call('getAdvokasiList', {})).ok, true, 'Demo Hukum can read legal case records');
+    assert.strictEqual((await dom.winObj.Repo.call('getMuallafList', {})).code, 'DIVISION_FORBIDDEN', 'Demo Hukum cannot read Muallaf records');
+    const hukumDispositions = await dom.winObj.Repo.call('getDisposisiList', {});
+    assert.ok(hukumDispositions.ok && hukumDispositions.data.list.some(d => d.surat_masuk_id === 'DEMO-DISP-HUKUM'), 'Demo Hukum can read its assigned disposition');
+    assert.ok(!hukumDispositions.data.list.some(d => d.surat_masuk_id === 'DEMO-DISP-MULTI' && Object.keys(d.laporan_per_divisi || {}).includes('dakwah')), 'Demo Hukum response does not contain Dakwah report');
+    const demoDakwah = PAuth.getAllAccounts().find(a => a.role === 'ketua_divisi' && a.divisi === 'dakwah' && a.tenantId === 'DPP_PUSAT');
+    assert.ok(demoDakwah, 'DPP Dakwah demo account must exist');
+    await PAuth.loginAsUser(demoDakwah.username);
+    assert.strictEqual((await dom.winObj.Repo.call('getMuallafList', {})).ok, true, 'Demo Dakwah can read Muallaf records');
+    assert.strictEqual((await dom.winObj.Repo.call('getAdvokasiList', {})).code, 'DIVISION_FORBIDDEN', 'Demo Dakwah cannot read legal case records');
+    assert.strictEqual((await dom.winObj.Repo.call('getTabayyunList', {})).code, 'DIVISION_FORBIDDEN', 'Demo Dakwah cannot read Tabayyun records');
+    const dakwahDispositions = await dom.winObj.Repo.call('getDisposisiList', {});
+    assert.ok(dakwahDispositions.ok && dakwahDispositions.data.list.some(d => d.surat_masuk_id === 'DEMO-DISP-MULTI'), 'Demo Dakwah can read a disposition assigned to it');
+    assert.ok(!dakwahDispositions.data.list.some(d => d.surat_masuk_id === 'DEMO-DISP-HUKUM'), 'Demo Dakwah cannot read a disposition assigned only to Hukum');
+    const dakwahMulti = dakwahDispositions.data.list.find(d => d.surat_masuk_id === 'DEMO-DISP-MULTI');
+    assert.deepStrictEqual(Object.keys(dakwahMulti.laporan_per_divisi), ['dakwah'], 'Demo Dakwah receives only its report in a multi-division disposition');
+    assert.strictEqual(dakwahMulti.laporan_tindak_lanjut, 'Laporan Dakwah internal', 'Demo Dakwah legacy report field is redacted to its own report');
+    const dakwahIncoming = await dom.winObj.Repo.call('getSuratMasukList', {});
+    const incomingMulti = dakwahIncoming.data.list.find(sm => sm.id === 'DEMO-DISP-MULTI');
+    assert.deepStrictEqual(Object.keys(incomingMulti.disposisi.laporan_per_divisi), ['dakwah'], 'Demo incoming correspondence also redacts reports from other divisions');
+    const dakwahWorkspaceLoad = await dom.winObj.Repo.loadWorkspace('disposisi', { tenant: 'DPP_PUSAT' });
+    assert.strictEqual(dakwahWorkspaceLoad.ok, true, 'Demo Dakwah disposisi workspace can load its scoped records');
+    const renderedIncoming = dom.winObj.AppModules.disposisi.getSuratMasukList();
+    assert.ok(renderedIncoming.some(sm => sm.id === 'DEMO-DISP-MULTI'), 'Demo UI module exposes the assigned incoming letter');
+    assert.ok(!renderedIncoming.some(sm => sm.id === 'DEMO-DISP-HUKUM'), 'Demo UI module does not bypass backend division filtering');
+  });
 }
 
 // 20B: Public Real VM Execution (fresh empty localStorage, demo host / ?demo=1)
@@ -2015,6 +2245,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     hash: '#/'
   });
   vm.createContext(dom.winObj);
+  vm.runInContext(fs.readFileSync('public/module-catalog.js', 'utf8'), dom.winObj);
   vm.runInContext(fs.readFileSync('public/config.js', 'utf8') + '\n;window.CONFIG=CONFIG;window.ApiClient=ApiClient;', dom.winObj);
   vm.runInContext(fs.readFileSync('public/app.js', 'utf8') + '\n;window.PublicApp=PublicApp;', dom.winObj);
 
@@ -2089,7 +2320,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     assert.strictEqual(PPub.getPublicConfig().show_verifikasi, false, 'Restoring show_verifikasi=false must disable Verification Hub again');
   });
 
-  await runCheck('Test 20B.3: QRIS Donation syncs sharedDb.kas.balances & sharedDb.causes', () => {
+  await runCheck('Test 20B.3: Public confirmation waits for the treasurer without crediting cash or program', () => {
     const beforeBal = Number(PPub.getSharedDb().kas.balances.DPP_PUSAT.INFAQ_DAKWAH || 0);
     const beforeCause = Number(PPub.getSharedDb().causes[0].current || 0);
     dom.getEl('infaq-custom-input').value = '200000';
@@ -2102,10 +2333,13 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     const afterDb = PPub.getSharedDb();
     const addedTrx = afterDb.kas.transactions[0];
     assert.strictEqual(addedTrx.metode, 'QRIS_ONLINE', 'QRIS donation must record QRIS_ONLINE transaction');
-    assert.strictEqual(addedTrx.statusApproval, 'APPROVED', 'QRIS gateway donation must be APPROVED');
-    assert.ok(addedTrx.nominal >= 200100 && addedTrx.nominal <= 200999, 'QRIS total must include 3-digit unique code');
-    assert.strictEqual(afterDb.kas.balances.DPP_PUSAT.INFAQ_DAKWAH, beforeBal + addedTrx.nominal, 'sharedDb.kas.balances.DPP_PUSAT.INFAQ_DAKWAH must increase by exact nominal');
-    assert.strictEqual(afterDb.causes[0].current, beforeCause + addedTrx.nominal, 'sharedDb.causes[0].current must live-sync with QRIS donation');
+    assert.strictEqual(addedTrx.statusApproval, 'VERIFIKASI_BENDAHARA');
+    assert.strictEqual(addedTrx.noKwitansi, '');
+    assert.ok(addedTrx.nominal >= 200100 && addedTrx.nominal <= 200999);
+    assert.strictEqual(afterDb.kas.balances.DPP_PUSAT.INFAQ_DAKWAH, beforeBal);
+    assert.strictEqual(afterDb.causes[0].current, beforeCause);
+    PPub.confirmQrisDonation();
+    assert.strictEqual(PPub.getSharedDb().kas.transactions.filter(row => row.noVoucher === addedTrx.noVoucher).length, 1);
   });
 
   await runCheck('Test 20B.4: Public site clean of Portal Pengurus links & uses Google Maps Geospatial Hub', () => {

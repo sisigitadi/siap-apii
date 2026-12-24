@@ -179,6 +179,12 @@ function getFilePath(pathname) {
   if (pathname === '/portal/') {
     return path.join(ROOT_DIR, 'portal', 'index.html');
   }
+  if (pathname === '/pengurus/') {
+    return path.join(ROOT_DIR, 'portal', 'index.html');
+  }
+  if (pathname.startsWith('/pengurus/')) {
+    return getFilePath('/portal/' + pathname.slice('/pengurus/'.length));
+  }
   if (pathname === '/public/') {
     return path.join(ROOT_DIR, 'public', 'index.html');
   }
@@ -205,6 +211,9 @@ function getFilePath(pathname) {
     return path.join(publicRoot, 'index.html');
   }
   if (pathname.startsWith('/portal/') && !path.extname(pathname)) {
+    return path.join(portalRoot, 'index.html');
+  }
+  if (pathname.startsWith('/pengurus/') && !path.extname(pathname)) {
     return path.join(portalRoot, 'index.html');
   }
 
@@ -254,7 +263,7 @@ const server = http.createServer((req, res) => {
   }
 
   // [T-03] Trailing-slash 302 redirect so relative ./assets resolve properly
-  if (pathname === '/portal' || pathname === '/public') {
+  if (pathname === '/portal' || pathname === '/public' || pathname === '/pengurus') {
     const location = `${pathname}/${parsedUrl.search}`;
     res.writeHead(302, { Location: location });
     res.end();
@@ -327,7 +336,7 @@ function startServer(port) {
     console.log('  Yayasan Apologet Islam Indonesia');
     console.log('=============================================================');
     console.log(`  -> Portal Publik          : http://localhost:${port}/`);
-    console.log(`  -> Portal Pengurus (SPA)  : http://localhost:${port}/portal/`);
+    console.log(`  -> Portal Pengurus (SPA)  : http://localhost:${port}/pengurus/`);
     console.log(`  -> Dynamic DPW Route      : http://localhost:${port}/?dpw=jabo (dan slug DPW dinamis lainnya)`);
     console.log(`  -> Local GAS VM Bridge    : http://localhost:${port}/api`);
     console.log('-------------------------------------------------------------');

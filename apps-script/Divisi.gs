@@ -31,6 +31,9 @@ function mapDivisiProgramRow_(row) {
 }
 
 function handleGetDivisiPrograms_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'bendahara', 'pembina', 'pengawas', 'ketua_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -38,6 +41,11 @@ function handleGetDivisiPrograms_(session, payload) {
 
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
   var rawList = dbFind('Sheet_Divisi', filter);
+  if (session.role === 'ketua_divisi') {
+    var requestedDivisi = String(session.divisi || '').toLowerCase();
+    if (!requestedDivisi) return apiErr_('DIVISION_FORBIDDEN', 'Akun Ketua Divisi belum terikat ke divisi kerja.');
+    rawList = rawList.filter(function(row) { return String(row[COL_DIVISI.DIVISI_KODE] || '').toLowerCase() === requestedDivisi; });
+  }
   return apiOk_({ list: rawList.map(mapDivisiProgramRow_) });
 }
 
@@ -63,7 +71,7 @@ function handleSaveDivisiProgram_(session, payload) {
     var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
     var existing = dbFindOne('Sheet_Divisi', { id: programId });
     if (existing) {
-      var tenantGuard = assertRecordTenantAccess_(session, existing[COL_DIVISI.WILAYAH_ID]);
+      var tenantGuard = assertExistingRecordTenantAccess_(session, existing[COL_DIVISI.WILAYAH_ID], 'Program kerja tidak ditemukan.');
       if (!tenantGuard.ok) return tenantGuard;
 
       if (session.role === 'ketua_divisi' && (!session.divisi || String(existing[COL_DIVISI.DIVISI_KODE]).toLowerCase() !== String(session.divisi).toLowerCase())) {
@@ -122,7 +130,7 @@ function handleApproveDivisiProgram_(session, payload) {
     var row = dbFindOne('Sheet_Divisi', { id: programId });
     if (!row) return apiErr_('NOT_FOUND', 'Program kerja tidak ditemukan.');
 
-    var tenantGuard = assertRecordTenantAccess_(session, row[COL_DIVISI.WILAYAH_ID]);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, row[COL_DIVISI.WILAYAH_ID], 'Program kerja tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     var isApproved = payload.is_approved !== false;
@@ -159,7 +167,7 @@ function handleRequestProkerDisbursement_(session, payload) {
     if (!row) return apiErr_('NOT_FOUND', 'Program kerja tidak ditemukan.');
 
     var wilayahId = row[COL_DIVISI.WILAYAH_ID];
-    var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, wilayahId, 'Program kerja tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     if (session.role === 'ketua_divisi' && (!session.divisi || String(row[COL_DIVISI.DIVISI_KODE]).toLowerCase() !== String(session.divisi).toLowerCase())) {
@@ -256,7 +264,7 @@ function handleSubmitDivisiLPJ_(session, payload) {
   if (!preRow) return apiErr_('NOT_FOUND', 'Program kerja tidak ditemukan.');
 
   var preWilayahId = preRow[COL_DIVISI.WILAYAH_ID];
-  var preTenantGuard = assertRecordTenantAccess_(session, preWilayahId);
+  var preTenantGuard = assertExistingRecordTenantAccess_(session, preWilayahId, 'Program kerja tidak ditemukan.');
   if (!preTenantGuard.ok) return preTenantGuard;
 
   if (session.role === 'ketua_divisi' && (!session.divisi || String(preRow[COL_DIVISI.DIVISI_KODE]).toLowerCase() !== String(session.divisi).toLowerCase())) {
@@ -293,7 +301,7 @@ function handleSubmitDivisiLPJ_(session, payload) {
     if (!row) return apiErr_('NOT_FOUND', 'Program kerja tidak ditemukan.');
 
     var wilayahId = row[COL_DIVISI.WILAYAH_ID];
-    var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, wilayahId, 'Program kerja tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     if (session.role === 'ketua_divisi' && (!session.divisi || String(row[COL_DIVISI.DIVISI_KODE]).toLowerCase() !== String(session.divisi).toLowerCase())) {

@@ -263,18 +263,49 @@
         if (!isDemoMode() || typeof State === 'undefined') {
           return { ok: false, code: 'FORBIDDEN_DEMO', error: 'Hanya tersedia pada Mode Demo.' };
         }
+        const user = session && session.user;
+        if (!user || user.isPengurus === false || user.role === 'kader_biasa') {
+          return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak aktif.' };
+        }
         const db = State.getDb();
-        const tenant = payload.target_wilayah || payload.wilayah_id || (session && session.user && session.user.tenantId) || 'DPP_PUSAT';
-        const bal = (db.kas && db.kas.balances && (db.kas.balances[tenant] || db.kas.balances.DPP_PUSAT)) || {};
-        const totalKas = (Number(bal.AMIL_OPERASIONAL) || 0) + (Number(bal.ZAKAT) || 0) + (Number(bal.INFAQ_DAKWAH) || 0) + (Number(bal.WAKAF) || 0);
-        const quota = typeof State.computeDriveQuota === 'function' ? State.computeDriveQuota(db) : (db.driveQuota || {});
+        const requestedTenant = String(payload.target_wilayah || payload.wilayah_id || '').trim();
+        const isNational = typeof DemoBackend.isNationalExec === 'function' && DemoBackend.isNationalExec(user);
+        if (!isNational && requestedTenant && requestedTenant !== String(user.tenantId || 'DPP_PUSAT')) {
+          return { ok: false, code: 'FORBIDDEN_TENANT', error: 'Akses Tenant Ditolak: Dashboard hanya menampilkan data wilayah tugas Anda.' };
+        }
+        const tenant = isNational ? (requestedTenant || user.tenantId || 'DPP_PUSAT') : (user.tenantId || 'DPP_PUSAT');
+        const inScope = (record) => {
+          const recordTenant = String(record && (record.tenantId || record.wilayahId || record.wilayah_id) || 'DPP_PUSAT');
+          return tenant === 'ALL' || recordTenant === tenant;
+        };
+        const bal = (db.kas && db.kas.balances && db.kas.balances[tenant]) || {};
+        const canReadFinance = ['superadmin', 'ketua', 'bendahara', 'pembina', 'pengawas'].includes(user.role);
+        const balances = tenant === 'ALL' && db.kas && db.kas.balances
+          ? Object.entries(db.kas.balances).reduce((sum, [code, item]) => {
+            if (code === 'ALL') return sum;
+            ['AMIL_OPERASIONAL', 'ZAKAT', 'INFAQ_DAKWAH', 'WAKAF'].forEach((key) => { sum[key] = (sum[key] || 0) + (Number(item && item[key]) || 0); });
+            return sum;
+          }, {})
+          : bal;
+        const totalKas = canReadFinance
+          ? (Number(balances.AMIL_OPERASIONAL) || 0) + (Number(balances.ZAKAT) || 0) + (Number(balances.INFAQ_DAKWAH) || 0) + (Number(balances.WAKAF) || 0)
+          : 0;
+        const visibleFiles = (Array.isArray(db.drive) ? db.drive : []).filter((file) => {
+          if (tenant !== 'ALL' && String(file.tenantId || file.wilayah_id || 'DPP_PUSAT') !== tenant) return false;
+          return typeof DemoBackend.isVaultFileMetadataAccessible !== 'function' || DemoBackend.isVaultFileMetadataAccessible(file, user, db);
+        });
+        const quotaInput = Object.assign({}, db, { drive: visibleFiles });
+        const quota = typeof State.computeDriveQuota === 'function' ? State.computeDriveQuota(quotaInput) : (db.driveQuota || {});
+        const surat = (Array.isArray(db.surat) ? db.surat : []).filter(inScope);
+        const suratMasuk = (Array.isArray(db.suratMasuk) ? db.suratMasuk : []).filter(inScope);
+        const applicants = (Array.isArray(db.anggota) ? db.anggota : []).filter(inScope);
         return {
           ok: true,
           data: {
             stats: {
-              surat_keluar_count: Array.isArray(db.surat) ? db.surat.length : 0,
-              surat_masuk_count: Array.isArray(db.suratMasuk) ? db.suratMasuk.length : 0,
-              pendaftar_count: Array.isArray(db.anggota) ? db.anggota.length : 0,
+              surat_keluar_count: surat.length,
+              surat_masuk_count: suratMasuk.length,
+              pendaftar_count: applicants.length,
               saldo_kas: totalKas,
               drive_quota: {
                 used_bytes: quota.usedBytes || 0,
@@ -282,8 +313,10 @@
                 used_gb: quota.usedGb || 0,
                 limit_mb: quota.limitMb || 15360,
                 limit_gb: quota.limitGb || 15,
-                pct: quota.pct || 0
-              }
+                pct: quota.pct || 0,
+                total_files: quota.fileCount || 0
+              },
+              drive_files_count: quota.fileCount || 0
             }
           }
         };
@@ -299,7 +332,7 @@
         return {
           ok: true,
           data: {
-            list: Array.isArray(db.wilayah) ? db.wilayah : []
+            list: (db.wilayah || []).filter(w => w.isActive !== false && (!w.decision || ['LIVE', 'PAUSED'].includes(w.decision.phase))).map(({ decision, ...item }) => item)
           }
         };
       });

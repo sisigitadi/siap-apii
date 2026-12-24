@@ -16,7 +16,10 @@ import { createGasVmRuntime } from './lib/gas-vm.mjs';
 console.log('=== E2E TEST SUITE: SIAP APII v3.2.0 FULLSTACK (PORTAL VM <-> GAS VM) ===\n');
 
 const PORTAL_SCRIPTS = [
+  'public/module-catalog.js',
   'portal/config.js',
+  'portal/lib/wilayah.js',
+  'portal/lib/payment-destinations.js',
   'portal/state.js',
   'portal/repo.js',
   'portal/adapters.js',
@@ -32,6 +35,7 @@ const PORTAL_SCRIPTS = [
   'portal/modules/maktabah.js',
   'portal/modules/dashboard.js',
   'portal/modules/sistem.js',
+  'portal/workspaces/dashboard.js',
   'portal/auth.js'
 ];
 
@@ -315,6 +319,13 @@ async function test(name, fn) {
   const gas = createGasVmRuntime({ runSetup: true, seedFixtures: false });
   const fetchShim = gas.createFetchShim();
   const capturedAdminPass = (gas.setupResult && gas.setupResult.data && gas.setupResult.data.temp_password) || '';
+  let syntheticUserSequence = 0;
+  function seedSyntheticUser({ username, fullname, role, wilayah_id = 'DPP_PUSAT', divisi = '', password = 'Demo123', must_change_password = false }) {
+    syntheticUserSequence++;
+    const row = [`USR-E2E-${syntheticUserSequence}`, wilayah_id, username, fullname, `${username}@apii.test`, '', gas.context.hashPassword_(password), role, 'SYNTHETIC_E2E', 'TRUE', new Date().toISOString(), divisi, must_change_password ? 'TRUE' : 'FALSE'];
+    gas.context.dbInsert('Sheet_Users', row);
+    return { user_id: row[0], username, fullname, role, wilayah_id, password, must_change_password };
+  }
 
   await test('E2E-1: setup() generates random superadmin password without logging it & guards seedDevFixtures_()', async () => {
     assert.ok(capturedAdminPass && capturedAdminPass.length >= 12, 'setup() must return random superadmin temp_password');
@@ -333,6 +344,44 @@ async function test(name, fn) {
     assert.strictEqual(demoLoginAttempt.ok, false, 'Demo123 login MUST fail when only setup() ran');
     assert.strictEqual(portal.Auth.isAuthenticated(), false, 'Failed Demo123 login must not authenticate');
     assertNoSharedDbLocalStorage(portal.localStorage, 'E2E-1');
+  });
+
+  await test('E2E-1A: setup() rejects a legacy/reordered schema before mutating any workbook sheet', async () => {
+    const legacy = createGasVmRuntime({ runSetup: false, seedFixtures: false });
+    const originalRows = [
+      ['key', 'value', 'description', 'updated_by', 'updated_at'],
+      ['PLAFON_KAS_TUNAI', '2000000', 'Referensi lama', 'SYSTEM', '01-01-2026 00:00:00']
+    ];
+    const settingsSheet = legacy.addMockSheet('Sheet_Settings', originalRows);
+
+    assert.throws(
+      () => legacy.context.setup(),
+      /SETUP_SCHEMA_MISMATCH.*Sheet_Settings kolom 3.*wilayah_id.*description/i,
+      'setup() must explain why the legacy Settings schema is incompatible'
+    );
+    assert.strictEqual(legacy.sheetsMap.size, 1, 'schema preflight must stop setup before creating any other sheets');
+    assert.deepStrictEqual(settingsSheet._dumpRows(), originalRows, 'schema preflight must leave all original rows unchanged');
+  });
+
+  await test('E2E-1B: consultation tenant migration is header-guarded, data-preserving and repeatable in synthetic sheets', async () => {
+    const migration = createGasVmRuntime({ runSetup: false, seedFixtures: false });
+    const legacyHeaders = ['id', 'token_hash', 'tiket_no', 'topik', 'pertanyaan', 'jawaban', 'status', 'created_at', 'answered_at'];
+    const sample = ['CNS-SYN-01', 'hash-only', 'TKT-SYN-01', 'Kajian', 'Pertanyaan sintetis', '', 'OPEN', '01-01-2026 10:00:00', ''];
+    const consultations = migration.addMockSheet('Sheet_Consultations', [legacyHeaders, sample]);
+
+    const firstRun = migration.context.migrateConsultationTenantColumn_();
+    assert.strictEqual(firstRun.changed, true, 'first migration should append wilayah_id');
+    assert.strictEqual(consultations._dumpRows()[0][9], 'wilayah_id', 'tenant header should be appended at index 9');
+    assert.deepStrictEqual(consultations._dumpRows()[1].slice(0, 9), sample, 'migration must preserve all legacy values');
+    assert.strictEqual(consultations._dumpRows()[1][9] || '', '', 'legacy consultation rows remain unmapped for explicit reconciliation');
+
+    const secondRun = migration.context.migrateConsultationTenantColumn_();
+    assert.strictEqual(secondRun.changed, false, 'repeated migration should be a no-op');
+    assert.strictEqual(consultations._dumpRows().length, 2, 'repeated migration must not duplicate records');
+
+    const malformed = createGasVmRuntime({ runSetup: false, seedFixtures: false });
+    malformed.addMockSheet('Sheet_Consultations', [['id', 'wrong_header']]);
+    assert.throws(() => malformed.context.migrateConsultationTenantColumn_(), /Migrasi dibatalkan/i, 'unexpected legacy headers must be rejected');
   });
 
   let adminNewPass = 'SuperAdmin#V32026!';
@@ -381,7 +430,7 @@ async function test(name, fn) {
   });
 
   const createdUsers = {};
-  await test('E2E-3: saveUser creates ketua/sekretaris/bendahara with one-time temp_password -> first login hits PASSWORD_CHANGE_REQUIRED', async () => {
+  await test('E2E-3: account creation requires a mandate while synthetic officers hit PASSWORD_CHANGE_REQUIRED', async () => {
     const adminPortal = createPortalVm({
       fetchImpl: fetchShim,
       initialLocalStorage: { siap_apii_api_url: '/api' }
@@ -389,6 +438,9 @@ async function test(name, fn) {
     const adminLogin = await adminPortal.Auth.login('admin', adminNewPass);
     assert.strictEqual(adminLogin.ok, true, 'Admin re-login with new password must succeed');
     assert.strictEqual(adminLogin.mustChangePassword, false, 'Admin mustChangePassword must now be false');
+    const blockedCreate = await adminPortal.Repo.call('saveUser', { username: 'ketua_creation_blocked_e2e', fullname: 'Ketua tanpa mandat', role: 'ketua', wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(blockedCreate.ok, false, 'Direct account creation without an approved mandate must be blocked');
+    assert.strictEqual(blockedCreate.code, 'MANDATE_APPROVAL_REQUIRED');
 
     const rolesToCreate = [
       { username: 'ketua_e2e', fullname: 'Ketua Umum E2E', role: 'ketua', wilayah_id: 'DPP_PUSAT', testAction: 'getSuratList' },
@@ -397,19 +449,11 @@ async function test(name, fn) {
     ];
 
     for (const spec of rolesToCreate) {
-      const saveRes = await adminPortal.Repo.call('saveUser', {
-        username: spec.username,
-        fullname: spec.fullname,
-        role: spec.role,
-        wilayah_id: spec.wilayah_id
-      });
-      assert.strictEqual(saveRes.ok, true, `saveUser for ${spec.role} must succeed: ${saveRes.error}`);
-      assert.ok(saveRes.data && typeof saveRes.data.temp_password === 'string' && saveRes.data.temp_password.length >= 8, `saveUser must return temp_password once for ${spec.role}`);
-      assert.strictEqual(saveRes.data.user.must_change_password, true, `Created ${spec.role} must have must_change_password = true`);
+      const saveRes = seedSyntheticUser({ ...spec, password: 'E2ETemp#2026', must_change_password: true });
       createdUsers[spec.username] = {
-        tempPassword: saveRes.data.temp_password,
+        tempPassword: saveRes.password,
         newPassword: `${spec.role}_SandiBaru#2026`,
-        userId: saveRes.data.user.user_id
+        userId: saveRes.user_id
       };
     }
 
@@ -453,20 +497,19 @@ async function test(name, fn) {
       initialLocalStorage: { siap_apii_api_url: '/api' }
     });
     await adminPortal.Auth.login('admin', adminNewPass);
-    const savePembina = await adminPortal.Repo.call('saveUser', {
+    const savePembina = seedSyntheticUser({
       username: 'pembina_e2e',
       fullname: 'Dewan Pembina E2E',
       role: 'pembina',
       wilayah_id: 'DPP_PUSAT'
     });
-    assert.strictEqual(savePembina.ok, true, 'Create pembina_e2e');
 
     const pembinaPortal = createPortalVm({
       fetchImpl: fetchShim,
       initialLocalStorage: { siap_apii_api_url: '/api' }
     });
-    await pembinaPortal.Auth.login('pembina_e2e', savePembina.data.temp_password);
-    await pembinaPortal.Auth.changePassword(savePembina.data.temp_password, 'PembinaBaru#2026');
+    await pembinaPortal.Auth.login('pembina_e2e', savePembina.password);
+    await pembinaPortal.Auth.changePassword(savePembina.password, 'PembinaBaru#2026');
 
     const readOk = await pembinaPortal.Repo.call('getDashboardStats', {});
     assert.strictEqual(readOk.ok, true, 'pembina must be allowed to read getDashboardStats');
@@ -485,13 +528,12 @@ async function test(name, fn) {
     });
     await adminPortal.Auth.login('admin', adminNewPass);
 
-    const saveDpwKetua = await adminPortal.Repo.call('saveUser', {
+    const saveDpwKetua = seedSyntheticUser({
       username: 'ketua_dpw_e2e',
       fullname: 'Ketua DPW Jabo E2E',
       role: 'ketua',
       wilayah_id: 'DPW_JABO'
     });
-    assert.strictEqual(saveDpwKetua.ok, true, 'Create ketua_dpw_e2e');
 
     // DPP Sekretaris creates DPP surat and uploads private DPP KTP file
     const sekPortal = createPortalVm({
@@ -537,8 +579,8 @@ async function test(name, fn) {
       fetchImpl: fetchShim,
       initialLocalStorage: { siap_apii_api_url: '/api' }
     });
-    await dpwPortal.Auth.login('ketua_dpw_e2e', saveDpwKetua.data.temp_password);
-    await dpwPortal.Auth.changePassword(saveDpwKetua.data.temp_password, 'KetuaDpwBaru#2026');
+    await dpwPortal.Auth.login('ketua_dpw_e2e', saveDpwKetua.password);
+    await dpwPortal.Auth.changePassword(saveDpwKetua.password, 'KetuaDpwBaru#2026');
 
     const switchAttempt = await dpwPortal.Auth.onTenantChanged('DPP_PUSAT', 'surat');
     assert.strictEqual(switchAttempt.ok, false, 'DPW user Auth.onTenantChanged("DPP_PUSAT") must be rejected');
@@ -549,8 +591,10 @@ async function test(name, fn) {
     assert.strictEqual(dpwSuratRead.code, 'FORBIDDEN_TENANT', 'DPW user requesting DPP_PUSAT must return FORBIDDEN_TENANT');
 
     const crossApprove = await dpwPortal.Repo.call('approveSurat', { surat_id: dppSuratId, is_approved: true });
+    const missingApprove = await dpwPortal.Repo.call('approveSurat', { surat_id: 'SRT-ID-NOT-REAL-E2E5', is_approved: true });
     assert.strictEqual(crossApprove.ok, false, 'DPW Ketua approving DPP surat must fail');
-    assert.strictEqual(crossApprove.code, 'FORBIDDEN_TENANT', 'Cross-tenant approveSurat must return FORBIDDEN_TENANT');
+    assert.strictEqual(crossApprove.code, 'NOT_FOUND', 'Cross-tenant approveSurat must hide foreign IDs as missing');
+    assert.strictEqual(missingApprove.code, crossApprove.code, 'Foreign and missing surat IDs must return the same approval status');
 
     const crossFile = await dpwPortal.Repo.call('getDriveFile', { file_id: dppFileId });
     assert.strictEqual(crossFile.ok, false, 'DPW Ketua requesting DPP Drive file must fail');
@@ -773,21 +817,20 @@ async function test(name, fn) {
     });
     await adminPortal.Auth.login('admin', adminNewPass);
 
-    const saveDakwah = await adminPortal.Repo.call('saveUser', {
+    const saveDakwah = seedSyntheticUser({
       username: 'kadiv_dakwah_e2e',
       fullname: 'Kadiv Dakwah E2E',
       role: 'ketua_divisi',
       divisi: 'dakwah',
       wilayah_id: 'DPP_PUSAT'
     });
-    assert.strictEqual(saveDakwah.ok, true, 'Create kadiv_dakwah_e2e');
 
     const dakPortal = createPortalVm({
       fetchImpl: fetchShim,
       initialLocalStorage: { siap_apii_api_url: '/api' }
     });
-    await dakPortal.Auth.login('kadiv_dakwah_e2e', saveDakwah.data.temp_password);
-    await dakPortal.Auth.changePassword(saveDakwah.data.temp_password, 'DakwahBaru#2026');
+    await dakPortal.Auth.login('kadiv_dakwah_e2e', saveDakwah.password);
+    await dakPortal.Auth.changePassword(saveDakwah.password, 'DakwahBaru#2026');
 
     const bendPortal = createPortalVm({
       fetchImpl: fetchShim,
@@ -872,13 +915,12 @@ async function test(name, fn) {
       initialLocalStorage: { siap_apii_api_url: '/api' }
     });
     await adminPortal.Auth.login('admin', adminNewPass);
-    const saveDpwSek = await adminPortal.Repo.call('saveUser', {
+    const saveDpwSek = seedSyntheticUser({
       username: 'sekretaris_dpw_e2e',
       fullname: 'Sekretaris DPW Jabo E2E',
       role: 'sekretaris',
       wilayah_id: 'DPW_JABO'
     });
-    assert.strictEqual(saveDpwSek.ok, true, 'Create sekretaris_dpw_e2e');
 
     const publicClient = createPortalVm({
       fetchImpl: fetchShim,
@@ -939,16 +981,18 @@ async function test(name, fn) {
     });
     await dppSekPortal.Auth.login('sekretaris_e2e', createdUsers.sekretaris_e2e.newPassword);
     const crossSekVer = await dppSekPortal.Repo.call('verifyPendaftarSekretaris', { pendaftar_id: pendaftarId, is_lolos: true });
+    const missingSekVer = await dppSekPortal.Repo.call('verifyPendaftarSekretaris', { pendaftar_id: 'PEN-ID-NOT-REAL-E11', is_lolos: true });
     assert.strictEqual(crossSekVer.ok, false, 'F-11: DPP Sekretaris must be blocked from verifying DPW_JABO pendaftar');
-    assert.strictEqual(crossSekVer.code, 'FORBIDDEN_TENANT', 'F-11: Cross-tenant verifyPendaftarSekretaris must return FORBIDDEN_TENANT');
+    assert.strictEqual(crossSekVer.code, 'NOT_FOUND', 'F-11: Cross-tenant pendaftar ID is hidden as missing');
+    assert.strictEqual(missingSekVer.code, crossSekVer.code, 'Foreign and missing pendaftar IDs return the same verification status');
 
     // DPW Sekretaris loads keanggotaan workspace, reads private KTP via getDriveFile, and verifies pendaftar
     const sekPortal = createPortalVm({
       fetchImpl: fetchShim,
       initialLocalStorage: { siap_apii_api_url: '/api' }
     });
-    await sekPortal.Auth.login('sekretaris_dpw_e2e', saveDpwSek.data.temp_password);
-    await sekPortal.Auth.changePassword(saveDpwSek.data.temp_password, 'SekDpwBaru#2026');
+    await sekPortal.Auth.login('sekretaris_dpw_e2e', saveDpwSek.password);
+    await sekPortal.Auth.changePassword(saveDpwSek.password, 'SekDpwBaru#2026');
     const loadRes = await sekPortal.Repo.loadWorkspace('keanggotaan', { tenant: 'DPW_JABO' });
     assert.strictEqual(loadRes.ok, true, 'Repo.loadWorkspace("keanggotaan") must succeed');
     const cachedPendaftar = sekPortal.State.getDb().anggota.find(a => a.id === pendaftarId);
@@ -971,8 +1015,10 @@ async function test(name, fn) {
     });
     await dppKetPortal.Auth.login('ketua_e2e', createdUsers.ketua_e2e.newPassword);
     const crossAppRes = await dppKetPortal.Repo.call('approveAnggotaKetua', { pendaftar_id: pendaftarId, tingkat_lisensi: 'Tingkat 2 (Dai Madya)' });
+    const missingAppRes = await dppKetPortal.Repo.call('approveAnggotaKetua', { pendaftar_id: 'PEN-ID-NOT-REAL-E11', tingkat_lisensi: 'Tingkat 2 (Dai Madya)' });
     assert.strictEqual(crossAppRes.ok, false, 'F-11: DPP Ketua must be blocked from approving DPW_JABO KTA');
-    assert.strictEqual(crossAppRes.code, 'FORBIDDEN_TENANT', 'F-11: Cross-tenant approveAnggotaKetua must return FORBIDDEN_TENANT');
+    assert.strictEqual(crossAppRes.code, 'NOT_FOUND', 'F-11: Cross-tenant pendaftar ID is hidden as missing');
+    assert.strictEqual(missingAppRes.code, crossAppRes.code, 'Foreign and missing pendaftar IDs return the same approval status');
 
     const ketPortal = createPortalVm({
       fetchImpl: fetchShim,
@@ -1015,21 +1061,20 @@ async function test(name, fn) {
       initialLocalStorage: { siap_apii_api_url: '/api' }
     });
     await adminPortal.Auth.login('admin', adminNewPass);
-    const saveHukum = await adminPortal.Repo.call('saveUser', {
+    const saveHukum = seedSyntheticUser({
       username: 'kadiv_hukum_e2e',
       fullname: 'Kadiv Hukum E2E',
       role: 'ketua_divisi',
       divisi: 'hukum',
       wilayah_id: 'DPP_PUSAT'
     });
-    assert.strictEqual(saveHukum.ok, true, 'Create kadiv_hukum_e2e');
 
     const hukPortal = createPortalVm({
       fetchImpl: fetchShim,
       initialLocalStorage: { siap_apii_api_url: '/api' }
     });
-    await hukPortal.Auth.login('kadiv_hukum_e2e', saveHukum.data.temp_password);
-    await hukPortal.Auth.changePassword(saveHukum.data.temp_password, 'HukumBaru#2026');
+    await hukPortal.Auth.login('kadiv_hukum_e2e', saveHukum.password);
+    await hukPortal.Auth.changePassword(saveHukum.password, 'HukumBaru#2026');
 
     const dakPortal = createPortalVm({
       fetchImpl: fetchShim,
@@ -1174,7 +1219,12 @@ async function test(name, fn) {
         href: '',
         disabled: false,
         hidden: false,
-        style: {},
+        style: {
+          _properties: Object.create(null),
+          setProperty(name, value) { this._properties[String(name)] = String(value); },
+          getPropertyValue(name) { return this._properties[String(name)] || ''; },
+          removeProperty(name) { const key = String(name); const old = this._properties[key] || ''; delete this._properties[key]; return old; }
+        },
         dataset: {},
         children: [],
         files: [],
@@ -1233,6 +1283,7 @@ async function test(name, fn) {
     pubWin.self = pubWin;
 
     const pubCtx = vm.createContext(pubWin);
+    vm.runInContext(fs.readFileSync('public/module-catalog.js', 'utf8'), pubCtx);
     vm.runInContext(fs.readFileSync('public/config.js', 'utf8') + '\n;window.CONFIG=CONFIG;window.Config=Config;window.ApiClient=ApiClient;', pubCtx);
     vm.runInContext(fs.readFileSync('public/app.js', 'utf8') + '\n;window.PublicApp=PublicApp;', pubCtx);
     assert.strictEqual(pubWin.Config.isDemoMode(), false, 'Public server host must run in server mode');
@@ -1422,6 +1473,7 @@ async function test(name, fn) {
     assert.strictEqual(attRes.ok, true, `recordEventAttendance must succeed: ${attRes.error}`);
     assert.strictEqual(attRes.data.is_valid_kta, true, 'recordEventAttendance with approved NIA must validate KTA');
 
+    gas.context.dbInsert('Sheet_Assets', ['AST-E2E-01', 'DPP_PUSAT', 'AST-E2E-01', 'Aset sintetis uji', 'PERLENGKAPAN', 'BAIK', 'Gudang DPP', '', new Date().toISOString()]);
     const loanRes = await dakPortal.Repo.call('saveAssetLoan', {
       wilayah_id: 'DPP_PUSAT',
       aset_id: 'AST-E2E-01',
@@ -1433,7 +1485,7 @@ async function test(name, fn) {
     assert.strictEqual(loanRes.data.loan.status, 'DIPINJAM');
 
     const mlfLoad = await dakPortal.Repo.loadWorkspace('muallaf', { tenant: 'DPP_PUSAT' });
-    assert.strictEqual(mlfLoad.ok, true, 'Repo.loadWorkspace("muallaf") must succeed');
+    assert.strictEqual(mlfLoad.ok, true, `Repo.loadWorkspace("muallaf") must succeed: ${mlfLoad.error || mlfLoad.code || JSON.stringify(mlfLoad)}`);
     assert.ok(dakPortal.State.getDb().muallaf.some(m => m.id === mlfId && m.statusZakat === 'TERIMA_SANTUNAN_ZAKAT'), 'MuallafModule must hydrate muallaf');
     assert.ok(dakPortal.State.getDb().attendance.some(a => a.nia === validNia), 'MuallafModule must hydrate attendance');
     assertNoSharedDbLocalStorage(dakPortal.localStorage, 'E2E-17');
@@ -1525,20 +1577,19 @@ async function test(name, fn) {
     assert.strictEqual(cmsRes.ok, true, `savePublicContent must succeed: ${cmsRes.error}`);
 
     // Create throwaway user -> log in -> revoke session -> reset password
-    const tempUserRes = await adminPortal.Repo.call('saveUser', {
+    const tempUserRes = seedSyntheticUser({
       username: 'revoke_e2e',
       fullname: 'User Revoke E2E',
       role: 'anggota_divisi',
       wilayah_id: 'DPP_PUSAT'
     });
-    assert.strictEqual(tempUserRes.ok, true, 'Create revoke_e2e');
 
     const tempPortal = createPortalVm({
       fetchImpl: fetchShim,
       initialLocalStorage: { siap_apii_api_url: '/api' }
     });
-    await tempPortal.Auth.login('revoke_e2e', tempUserRes.data.temp_password);
-    await tempPortal.Auth.changePassword(tempUserRes.data.temp_password, 'RevokeBaru#2026');
+    await tempPortal.Auth.login('revoke_e2e', tempUserRes.password);
+    await tempPortal.Auth.changePassword(tempUserRes.password, 'RevokeBaru#2026');
     const tempToken = tempPortal.Auth.getToken();
 
     const activeSessRes = await adminPortal.Repo.call('getActiveSessions', {});
@@ -1554,7 +1605,7 @@ async function test(name, fn) {
     assert.strictEqual(afterRevoke.ok, false);
     assert.strictEqual(afterRevoke.code, 'AUTH_EXPIRED', 'Revoked token must immediately fail with AUTH_EXPIRED');
 
-    const rstRes = await adminPortal.Repo.call('resetUserPassword', { target_user_id: tempUserRes.data.user.user_id });
+    const rstRes = await adminPortal.Repo.call('resetUserPassword', { target_user_id: tempUserRes.user_id });
     assert.strictEqual(rstRes.ok, true, `resetUserPassword must succeed: ${rstRes.error}`);
     assert.ok(rstRes.data.temp_password && rstRes.data.user.must_change_password === true, 'resetUserPassword must return one-time temp_password and flag must_change_password');
 
@@ -1624,6 +1675,147 @@ async function test(name, fn) {
       wilayah_id: 'DPP_PUSAT', settings: { kopTelepon: '+62 21 5550000' }
     });
     assert.strictEqual(dSet.ok, true, 'Demo saveSettings');
+
+    const demoCms = await demoPortal.Repo.call('savePublicContent', {
+      wilayah_id: 'DPP_PUSAT', kategori: 'WARTA', judul: 'Versi awal demo tahap 07', konten: 'Isi awal untuk riwayat demo.', status: 'DRAFT'
+    });
+    assert.strictEqual(demoCms.ok, true, 'Demo savePublicContent for revision history');
+    const demoCmsId = demoCms.data.content.id;
+    const demoCmsUpdate = await demoPortal.Repo.call('updatePublicContent', { id: demoCmsId, judul: 'Versi kedua demo tahap 07', konten: 'Isi revisi kedua.' });
+    assert.strictEqual(demoCmsUpdate.ok, true, 'Demo updatePublicContent for revision history');
+    const demoHistory = await demoPortal.Repo.call('getPublicContentRevisions', { id: demoCmsId });
+    assert.strictEqual(demoHistory.ok, true, 'Demo getPublicContentRevisions');
+    assert.strictEqual(demoHistory.data.revisions.length, 1, 'Demo must preserve one previous content snapshot');
+    const demoRestore = await demoPortal.Repo.call('restorePublicContentRevision', { revision_id: demoHistory.data.revisions[0].revision_id, reason: 'Pulihkan versi awal demo' });
+    assert.strictEqual(demoRestore.ok, true, 'Demo restorePublicContentRevision');
+    assert.strictEqual(demoRestore.data.content.konten, 'Isi awal untuk riwayat demo.');
+    assert.strictEqual(demoRestore.data.content.status, 'DRAFT', 'Demo restore must remain a draft');
+    const demoScheduled = await demoPortal.Repo.call('savePublicContent', { wilayah_id: 'DPP_PUSAT', kategori: 'WARTA', judul: 'Konten jadwal demo', konten: 'Tersembunyi hingga jadwal.', status: 'PUBLISHED', publish_at: '2099-01-01T10:00', expire_at: '', timezone: 'Asia/Jakarta' });
+    assert.strictEqual(demoScheduled.ok, true, 'Demo scheduled content save');
+    const demoPublic = await demoPortal.Repo.call('getPublicContent', { wilayah: 'pusat' });
+    assert.ok(!demoPublic.data.warta_maklumat.some(item => item.id === demoScheduled.data.content.id), 'Demo public content must honor the future publication window');
+    const demoInvalidSchedule = await demoPortal.Repo.call('savePublicContent', { wilayah_id: 'DPP_PUSAT', kategori: 'WARTA', judul: 'Jadwal invalid demo', konten: 'Akhir sebelum mulai.', status: 'PUBLISHED', publish_at: '2099-01-01T10:00', expire_at: '2099-01-01T09:00', timezone: 'Asia/Jakarta' });
+    assert.strictEqual(demoInvalidSchedule.ok, false, 'Demo schedule must reject an end time before its start');
+    const demoReview = await demoPortal.Repo.call('savePublicContent', { wilayah_id: 'DPP_PUSAT', kategori: 'WARTA', judul: 'Tinjau konten demo', konten: 'Uji pengingat internal demo.', status: 'PUBLISHED', review_at: new Date(Date.now() - 86400000).toISOString() });
+    assert.strictEqual(demoReview.ok, true, 'Demo content review schedule save');
+    const demoReviewList = await demoPortal.Repo.call('getPublicContentList', { wilayah_id: 'DPP_PUSAT' });
+    const demoReviewTask = demoReviewList.data.list.find(row => row.id === demoReview.data.content.id);
+    assert.strictEqual(demoReviewTask.review_due, true, 'Demo portal must show a due review task');
+    const demoReviewAck = await demoPortal.Repo.call('acknowledgeEditorialReview', { content_id: demoReview.data.content.id, next_review_at: new Date(Date.now() + 90 * 86400000).toISOString() });
+    assert.strictEqual(demoReviewAck.ok, true, 'Demo review acknowledgement should schedule the next cycle');
+    const demoAgenda = await demoPortal.Repo.call('savePublicContent', { wilayah_id: 'DPP_PUSAT', kategori: 'AGENDA', judul: 'Perubahan agenda demo sintetis', konten: 'Uji pengumuman perubahan.', status: 'PUBLISHED' });
+    assert.strictEqual(demoAgenda.ok, true, 'Demo change agenda must save');
+    const demoRsvp = await demoPortal.Repo.call('recordPublicAgendaRsvp', { wilayah_id: 'DPP_PUSAT', agenda_id: demoAgenda.data.content.id, nama: 'Peserta Demo', whatsapp: '6281234567001' });
+    assert.strictEqual(demoRsvp.ok, true, `Demo RSVP must save: ${demoRsvp.error}`);
+    const demoPostponed = await demoPortal.Repo.call('updatePublicAgendaRegistrationSettings', { agenda_id: demoAgenda.data.content.id, wilayah_id: 'DPP_PUSAT', capacity: 0, waitlist_capacity: 0, registration_closes_at: '', promotion_window_hours: 24, event_start_at: '2098-04-03T10:30', event_state: 'POSTPONED', event_change_note: 'Agenda ditunda; tanggal baru akan diumumkan.' });
+    assert.strictEqual(demoPostponed.ok, true, `Demo agenda postponement must save: ${demoPostponed.error}`);
+    assert.strictEqual(demoPostponed.data.settings.notice_cycle, 1);
+    const demoBlockedRsvp = await demoPortal.Repo.call('recordPublicAgendaRsvp', { wilayah_id: 'DPP_PUSAT', agenda_id: demoAgenda.data.content.id, nama: 'Peserta Baru', whatsapp: '6281234567002' });
+    assert.strictEqual(demoBlockedRsvp.ok, false, 'Demo postponed agenda rejects new RSVP');
+    assert.strictEqual(demoBlockedRsvp.code, 'AGENDA_NOT_OPEN');
+    const demoNotice = await demoPortal.Repo.call('completeAgendaChangeNotice', { agenda_id: demoAgenda.data.content.id, notice_cycle: 1, wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(demoNotice.ok, true, 'Demo notice handoff can be recorded');
+    const demoDb = demoPortal.State.getDb();
+    demoDb.drive.push(
+      { fileId: 'DEMO_MEDIA_SOURCE', tenantId: 'DPP_PUSAT', folder: '06_ASSET_CMS', access: 'ANYONE_WITH_LINK', mimeType: 'image/jpeg', name: 'Foto demo lama.jpg' },
+      { fileId: 'DEMO_MEDIA_TARGET', tenantId: 'DPP_PUSAT', folder: '06_ASSET_CMS', access: 'ANYONE_WITH_LINK', mimeType: 'image/jpeg', name: 'Foto demo baru.jpg' }
+    );
+    demoDb.settings.tenants.DPP_PUSAT.module_layout = [{ id: 'foto_utama', image_url: 'https://drive.google.com/uc?export=view&id=DEMO_MEDIA_SOURCE' }];
+    const demoMediaList = await demoPortal.Repo.call('getCmsMediaLibrary', { wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(demoMediaList.data.files.find(file => file.file_id === 'DEMO_MEDIA_SOURCE').usage_count, 1, 'Demo media library identifies module usage');
+    const demoMediaReplace = await demoPortal.Repo.call('replaceCmsMediaReferences', { wilayah_id: 'DPP_PUSAT', source_file_id: 'DEMO_MEDIA_SOURCE', target_file_id: 'DEMO_MEDIA_TARGET' });
+    assert.strictEqual(demoMediaReplace.ok, true, 'Demo replaces CMS media references');
+    assert.ok(demoDb.settings.tenants.DPP_PUSAT.module_layout[0].image_url.includes('DEMO_MEDIA_TARGET'));
+    const demoMediaRevoke = await demoPortal.Repo.call('revokeCmsMediaPublicAccess', { wilayah_id: 'DPP_PUSAT', file_id: 'DEMO_MEDIA_SOURCE' });
+    assert.strictEqual(demoMediaRevoke.ok, true, 'Demo revokes unused CMS media access');
+    const blockedDemoCreate = await demoPortal.Repo.call('saveUser', { username: 'humas_cms_isolation_e2e', fullname: 'Humas CMS Isolation E2E', role: 'ketua_divisi', divisi: 'humas', wilayah_id: 'DPW_JABO' });
+    assert.strictEqual(blockedDemoCreate.code, 'MANDATE_APPROVAL_REQUIRED', 'Demo account creation without mandate must remain blocked');
+    demoPortal.DemoAccounts.saveUser({ id: 'USR-E2E-DEMO-HUMAS', username: 'humas_cms_isolation_e2e', password: 'Demo123', fullName: 'Humas CMS Isolation E2E', role: 'ketua_divisi', divisi: 'humas', tenantId: 'DPW_JABO', mustChangePassword: false });
+    assert.strictEqual((await demoPortal.Auth.login('humas_cms_isolation_e2e', 'Demo123')).ok, true, 'Seeded demo Humas fixture login for CMS ID isolation');
+    const demoForeignHistory = await demoPortal.Repo.call('getPublicContentRevisions', { id: demoCmsId });
+    const demoMissingHistory = await demoPortal.Repo.call('getPublicContentRevisions', { id: 'CMS-DEMO-NOT-REAL' });
+    assert.strictEqual(demoForeignHistory.code, 'NOT_FOUND', 'Demo must hide foreign DPP content history IDs');
+    assert.strictEqual(demoMissingHistory.code, demoForeignHistory.code, 'Demo foreign and missing history IDs must be indistinguishable');
+    const demoForeignUpdate = await demoPortal.Repo.call('updatePublicContent', { id: demoCmsId, judul: 'Tidak boleh diubah' });
+    const demoMissingUpdate = await demoPortal.Repo.call('updatePublicContent', { id: 'CMS-DEMO-NOT-REAL', judul: 'Tidak boleh diubah' });
+    assert.strictEqual(demoForeignUpdate.code, 'NOT_FOUND', 'Demo must hide foreign DPP content update IDs');
+    assert.strictEqual(demoMissingUpdate.code, demoForeignUpdate.code, 'Demo foreign and missing update IDs must be indistinguishable');
+    const demoForeignSave = await demoPortal.Repo.call('savePublicContent', { id: demoCmsId, wilayah_id: 'DPW_JABO', kategori: 'WARTA', judul: 'Tidak boleh digandakan', konten: 'Uji tenant silang.', status: 'DRAFT' });
+    assert.strictEqual(demoForeignSave.code, 'NOT_FOUND', 'Demo save must not report success or duplicate foreign content IDs');
+    const demoForeignRevision = await demoPortal.Repo.call('restorePublicContentRevision', { revision_id: demoHistory.data.revisions[0].revision_id, reason: 'Uji isolasi lintas wilayah' });
+    const demoMissingRevision = await demoPortal.Repo.call('restorePublicContentRevision', { revision_id: 'EDR-DEMO-NOT-REAL', reason: 'Uji isolasi lintas wilayah' });
+    assert.strictEqual(demoForeignRevision.code, 'NOT_FOUND', 'Demo must hide foreign DPP revision IDs');
+    assert.strictEqual(demoMissingRevision.code, demoForeignRevision.code, 'Demo foreign and missing revision IDs must be indistinguishable');
+    const demoForeignReview = await demoPortal.Repo.call('acknowledgeEditorialReview', { content_id: demoReview.data.content.id });
+    const demoMissingReview = await demoPortal.Repo.call('acknowledgeEditorialReview', { content_id: 'CMS-REVIEW-DEMO-NOT-REAL' });
+    assert.strictEqual(demoForeignReview.code, 'NOT_FOUND', 'Demo must hide foreign DPP review task IDs');
+    assert.strictEqual(demoMissingReview.code, demoForeignReview.code, 'Demo foreign and missing review IDs must be indistinguishable');
+  });
+
+  await test('E2E-42: DPP officers can find and decide DPW requests in the demo portal', async () => {
+    const portal = createPortalVm({ location: { hostname: 'localhost', href: 'http://localhost/portal/?demo=1', search: '?demo=1' } });
+    const login = async name => assert.ok((await portal.Auth.login(name, 'Demo123')).ok, name);
+    const call = (action, payload) => portal.Repo.call(action, payload);
+    await login('ketua_jabo');
+    assert.equal(portal.Auth.canAccessWorkspace('sistem'), false);
+    assert.equal((await call('getWilayahRegistry', {})).ok, false);
+    await login('admin');
+    const reg = await call('registerNewWilayah', { kode: 'DPW_LATIHAN', nama: 'Wilayah Latihan', slug: 'latihan' });
+    assert.ok(reg.ok, reg.error);
+    for (const [user, action, version] of [['sekretaris', 'PROPOSE', 0], ['ketua', 'APPROVE', 1], ['admin', 'EXECUTE', 2]]) {
+      await login(user);
+      assert.equal(portal.Auth.canAccessWorkspace('sistem'), true);
+      const list = await call('getWilayahRegistry', {});
+      assert.ok(list.ok, list.error);
+      const row = list.data.list.find(region => region.code === 'DPW_LATIHAN' || region.id === 'DPW_LATIHAN');
+      assert.ok(row, user + ' can find pending DPW');
+      const decision = await call('processWilayahDecision', { id: 'DPW_LATIHAN', action_type: action, version, note: 'Simulasi R07' });
+      assert.ok(decision.ok, decision.error);
+    }
+  });
+
+  await test('E2E-41: demo account review, public confirmation and one ledger credit', async () => {
+    const portal = createPortalVm({ location: { hostname: 'localhost', href: 'http://localhost/portal/?demo=1', search: '?demo=1' } });
+    const login = async name => assert.ok((await portal.Auth.login(name, 'Demo123')).ok, name);
+    const call = (action, payload) => portal.Repo.call(action, { wilayah_id: 'DPW_JABO', ...payload });
+    await login('bendahara_jabo');
+    const proposal = await call('processPaymentDecision', { action_type: 'PROPOSE', nama_akun: 'Bank Uji',
+      no_rekening: '000012345', atas_nama: 'Unit Simulasi', tipe_akun: 'BANK', note: 'Uji lokal' });
+    assert.ok(proposal.ok, proposal.error);
+    const id = proposal.data.event.id;
+    await login('ketua_jabo');
+    const approval = await call('processPaymentDecision', { action_type: 'APPROVE', id, version: 1, note: 'Uji ketua' });
+    assert.ok(approval.ok, approval.error);
+    await login('bendahara_jabo');
+    const balance = () => Number(portal.State.getDb().kas.balances.DPW_JABO?.INFAQ_DAKWAH || 0);
+    const before = balance();
+    const intent = { inv_id: 'INV-TEST-41', nominal: 152000, donor_name: 'Uji', destination_id: id };
+    const receipt = await call('submitPublicDonationIntent', intent);
+    assert.ok(receipt.ok, receipt.error);
+    const transaction = receipt.data.transaction;
+    assert.equal((await call('submitPublicDonationIntent', intent)).data.transaction.id, transaction.id);
+    assert.equal(balance(), before);
+    const verify = () => call('verifyKasBendahara', { keuangan_id: transaction.id, is_verified: true });
+    const first = await verify();
+    assert.ok(first.ok, first.error);
+    assert.equal(balance(), before + intent.nominal);
+    assert.equal((await verify()).ok, false);
+    assert.equal(balance(), before + intent.nominal);
+    const kas = portal.State.getDb().kas;
+    const pusat = JSON.stringify(kas.balances.DPP_PUSAT);
+    delete kas.balances.DPW_JABO;
+    const stats = await call('getDashboardStats', {});
+    assert.equal(stats.data.stats.saldo_kas, 0);
+    const out = { id: 'TEST-OUT', tenantId: 'DPW_JABO', tipe: 'KELUAR', statusApproval: 'DRAFT', nominal: 1000, kantongSyariah: 'INFAQ_DAKWAH' };
+    kas.transactions.push(out);
+    const emergency = () => portal.State.executeDeadlockOverride('kas', out.id, 'Uji sintetis', 'SIM-41', { fullName: 'Uji', username: 'admin' });
+    assert.equal(emergency().ok, false);
+    assert.equal(out.statusApproval, 'DRAFT');
+    assert.equal(JSON.stringify(kas.balances.DPP_PUSAT), pusat);
+    kas.balances.DPW_JABO = { INFAQ_DAKWAH: 1500 };
+    assert.ok(emergency().ok);
+    assert.equal(emergency().ok, false);
+    assert.equal(balance(), 500);
   });
 
   await test('E2E-21 (v3.3.0 Security Negatives): localStorage API allowlist, DriveVault magic bytes & login rate limiter', async () => {
@@ -1695,6 +1887,29 @@ async function test(name, fn) {
     assert.strictEqual(trx.tipe, 'MASUK');
     assert.strictEqual(trx.status_approval, 'VERIFIKASI_BENDAHARA');
     assert.strictEqual(trx.created_by, 'PUBLIK');
+
+    const duplicateIntent = await (await fetchShim('/api', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'submitPublicDonationIntent', token: '',
+        payload: { wilayah_id: 'DPP_PUSAT', nominal: 350123, kantong_syariah: 'INFAQ_DAKWAH', donor_name: 'Hamba Allah E2E22', inv_id: 'INV-E2E-22', catatan: 'Transfer Bank Syariah E2E-22' }
+      })
+    })).json();
+    assert.strictEqual(duplicateIntent.ok, true, 'Retrying identical donation intent must return the saved result');
+    assert.strictEqual(duplicateIntent.data.transaction.id, trx.id, 'Retry must not create a second pending transaction');
+    assert.strictEqual(duplicateIntent.data.no_voucher, intentRes.data.no_voucher, 'Retry must retain the original tracking voucher');
+
+    const conflictingIntent = await (await fetchShim('/api', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'submitPublicDonationIntent', token: '',
+        payload: { wilayah_id: 'DPP_PUSAT', nominal: 350124, kantong_syariah: 'INFAQ_DAKWAH', donor_name: 'Hamba Allah E2E22', inv_id: 'INV-E2E-22' }
+      })
+    })).json();
+    assert.strictEqual(conflictingIntent.ok, false, 'Reusing the same reference with changed content must be rejected');
+    assert.strictEqual(conflictingIntent.code, 'IDEMPOTENCY_CONFLICT');
 
     const kasMidRes = await fetchShim('/api?action=getKasTransparency', { method: 'GET' });
     const kasMid = (await kasMidRes.json()).data.balances.total;
@@ -1788,6 +2003,12 @@ async function test(name, fn) {
 
     const dpwSekPortal = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
     assert.strictEqual((await dpwSekPortal.Auth.login('sekretaris_dpw_e2e', 'SekDpwBaru#2026')).ok, true, 'sekretaris_dpw_e2e login');
+    const dppSuratForEscalation = await sekDppPortal.Repo.call('saveSurat', { wilayah_id: 'DPP_PUSAT', tipe: 'Surat Tugas', perihal: 'Surat privat untuk uji enumerasi', tujuan: 'Internal DPP' });
+    assert.strictEqual(dppSuratForEscalation.ok, true, `Create DPP-only surat for escalation tenant test: ${dppSuratForEscalation.error}`);
+    const foreignEscalation = await dpwKetPortal.Repo.call('escalateToDpp', { entity: 'surat', record_id: dppSuratForEscalation.data.surat.id, alasan: 'Uji penyamaran ID lintas tenant' });
+    const missingEscalation = await dpwKetPortal.Repo.call('escalateToDpp', { entity: 'surat', record_id: 'SRT-ID-NOT-REAL-E22', alasan: 'Uji penyamaran ID lintas tenant' });
+    assert.strictEqual(foreignEscalation.code, 'NOT_FOUND', 'Escalation by foreign record ID must hide its existence');
+    assert.strictEqual(missingEscalation.code, foreignEscalation.code, 'Foreign and missing escalation IDs must return the same status');
     const dpwSurat = await dpwSekPortal.Repo.call('saveSurat', {
       wilayah_id: 'DPW_JABO',
       tipe: 'Surat Tugas',
@@ -1806,6 +2027,351 @@ async function test(name, fn) {
 
     const dppDispRes = await ketPortal.Repo.call('getDisposisiList', {});
     assert.ok(dppDispRes.ok && dppDispRes.data.list.some(d => d.id === escRes.data.disposisi_id && String(d.asal_surat || '').includes('[ESKALASI DPW_JABO]')), 'DPP must receive [ESKALASI DPW_JABO] disposisi');
+  });
+
+  await test('E2E-25 (Phase 00): withdrawn cause, long sequence numbers & agenda filtering beyond 100 mixed records', async () => {
+    const tenant = 'DPW_JABO';
+    const causeId = 'CAUSE-PHASE00-INACTIVE';
+    gas.context.dbInsert('Sheet_Causes', [causeId, tenant, 'Program ditarik Phase 00', 'dakwah', 100000, 0, 'Fixture uji', '', 'NONAKTIF', '']);
+    const before = gas.context.dbFind('Sheet_Keuangan', { wilayah_id: tenant }).length;
+    const inactiveCause = await (await fetchShim('/api', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'submitPublicDonationIntent', token: '', payload: {
+        wilayah_id: tenant, nominal: 100000, kantong_syariah: 'INFAQ_DAKWAH', donor_name: 'Uji Phase00', inv_id: 'INV-PHASE00-CAUSE', cause_id: causeId
+      } })
+    })).json();
+    assert.strictEqual(inactiveCause.ok, false, 'Donation to an inactive cause must be rejected');
+    assert.strictEqual(inactiveCause.code, 'CAUSE_UNAVAILABLE');
+    assert.strictEqual(gas.context.dbFind('Sheet_Keuangan', { wilayah_id: tenant }).length, before, 'Rejected inactive cause must not create a general donation');
+
+    for (let i = 0; i < 201; i++) {
+      gas.context.dbInsert('Sheet_Causes', [`PHASE00-DPP-CAUSE-${String(i).padStart(3, '0')}`, 'DPP_PUSAT', `Program DPP ${i}`, 'dakwah', 100000, 0, 'Fixture uji', '', 'AKTIF', '']);
+    }
+    gas.context.dbInsert('Sheet_Causes', ['PHASE00-DPW-CAUSE-001', tenant, 'Program Jabodetabek', 'dakwah', 100000, 0, 'Fixture uji', '', 'AKTIF', '']);
+    const localCauses = await (await fetchShim('/api?action=getPublicCauses&wilayah=jabodetabek', { method: 'GET' })).json();
+    assert.strictEqual(localCauses.ok, true, 'Tenant-specific public cause listing must succeed');
+    assert.ok(localCauses.data.list.some(item => item.id === 'PHASE00-DPW-CAUSE-001'), 'Tenant filter must run before the 200-row limit');
+    assert.ok(localCauses.data.list.every(item => item.wilayah_id === tenant), 'Tenant-specific cause listing must not include another region');
+
+    const seqTenant = 'PHASE00_SEQUENCE_TEST';
+    gas.context.dbInsert('Sheet_Sequences', [seqTenant, 'SURAT_TEST', 998, '01-01-2026 00:00:00']);
+    const sequence = [gas.context.getNextSequence(seqTenant, 'SURAT_TEST'), gas.context.getNextSequence(seqTenant, 'SURAT_TEST'), gas.context.getNextSequence(seqTenant, 'SURAT_TEST')];
+    assert.deepStrictEqual(sequence, [999, 1000, 1001], 'Sequence must preserve transitions across 3 and 4 digits');
+    assert.strictEqual(new Set(sequence).size, 3, 'Sequence numbers must remain unique across the boundary');
+
+    for (let i = 0; i < 101; i++) {
+      const year = 2000 + i;
+      gas.context.dbInsert('Sheet_EditorialHistory', [`PHASE00-W-${String(i).padStart(3, '0')}`, tenant, 'WARTA', `Berita uji ${i}`, 'Konten uji', 'sekretaris_jabo', `01-01-${year} 10:00:00`, 'PUBLISHED', `berita-uji-${i}`]);
+    }
+    gas.context.dbInsert('Sheet_EditorialHistory', ['PHASE00-AGENDA-001', tenant, 'AGENDA', 'Agenda setelah berita ke-101', 'Agenda uji', 'sekretaris_jabo', '01-12-2026 10:00:00', 'PUBLISHED', 'agenda-phase00-001']);
+    gas.context.dbInsert('Sheet_EditorialHistory', ['PHASE00-AGENDA-2027-B', tenant, 'AGENDA', 'Agenda Februari 2027', 'Acara dilaksanakan 15 Februari 2027.', 'sekretaris_jabo', '02-01-2027 10:00:00', 'PUBLISHED', 'agenda-phase00-2027-b']);
+    gas.context.dbInsert('Sheet_EditorialHistory', ['PHASE00-AGENDA-2027-A', tenant, 'AGENDA', 'Agenda Januari 2027', 'Acara dilaksanakan 10 Januari 2027.', 'sekretaris_jabo', '03-01-2027 10:00:00', 'PUBLISHED', 'agenda-phase00-2027-a']);
+    const localAgenda = await (await fetchShim('/api?action=getPublicAgenda&wilayah=jabodetabek', { method: 'GET' })).json();
+    assert.strictEqual(localAgenda.ok, true, 'Local agenda endpoint must succeed after more than 100 preceding news items');
+    assert.ok(localAgenda.data.list.some(item => item.id === 'PHASE00-AGENDA-001'), 'Agenda must remain visible after category filtering and pagination');
+    assert.ok(localAgenda.data.list.every(item => item.wilayah_id === tenant), 'Empty/fallback behavior must not replace local agenda with DPP records');
+    assert.strictEqual(localAgenda.data.list[0].id, 'PHASE00-AGENDA-2027-A', 'Agendas with dates must be sorted chronologically before undated items');
+    assert.strictEqual(localAgenda.data.list.find(item => item.id === 'PHASE00-AGENDA-001').event_date, '', 'An agenda without an explicit event date must not inherit its edit timestamp');
+
+    const localWarta = await (await fetchShim('/api?action=getPublicContent&wilayah=jabodetabek', { method: 'GET' })).json();
+    assert.strictEqual(localWarta.ok, true, 'Tenant-specific published news endpoint must succeed');
+    assert.strictEqual(localWarta.data.warta_maklumat[0].id, 'PHASE00-W-100', 'Newest published content must remain inside the 100-row public window');
+    assert.ok(localWarta.data.warta_maklumat.length <= 100, 'Public news response must respect the existing 100-item cap');
+  });
+
+  await test('E2E-26 (Stage 07): editorial revision history, draft-only restore & tenant isolation', async () => {
+    const adminPortal = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    assert.strictEqual((await adminPortal.Auth.login('admin', adminNewPass)).ok, true, 'Superadmin login for editorial revision test');
+    gas.context.dbInsert('Sheet_Vault_Files', ['VLT-MEDIA-DPP-1', 'MEDIA_DPP_PUBLIC', 'DPP_PUSAT', '06_ASSET_CMS', 'Foto DPP.jpg', 'image/jpeg', 120000, 'ANYONE_WITH_LINK', 'https://drive.google.com/file/d/MEDIA_DPP_PUBLIC/view', 'admin', '23-12-2026 10:00:00']);
+    gas.context.dbInsert('Sheet_Vault_Files', ['VLT-MEDIA-DPP-2', 'MEDIA_DPP_PRIVATE', 'DPP_PUSAT', '06_ASSET_CMS', 'Foto privat.png', 'image/png', 120000, 'PRIVATE', 'https://drive.google.com/file/d/MEDIA_DPP_PRIVATE/view', 'admin', '23-12-2026 11:00:00']);
+    gas.context.dbInsert('Sheet_Vault_Files', ['VLT-MEDIA-DPP-3', 'MEDIA_DPP_DOC', 'DPP_PUSAT', '01_SURAT_KELUAR', 'Surat publik.pdf', 'application/pdf', 120000, 'ANYONE_WITH_LINK', 'https://drive.google.com/file/d/MEDIA_DPP_DOC/view', 'admin', '23-12-2026 12:00:00']);
+    gas.context.dbInsert('Sheet_Vault_Files', ['VLT-MEDIA-DPW-1', 'MEDIA_DPW_PUBLIC', 'DPW_JABO', '06_ASSET_CMS', 'Foto DPW.webp', 'image/webp', 90000, 'ANYONE_WITH_LINK', 'https://drive.google.com/file/d/MEDIA_DPW_PUBLIC/view', 'admin', '23-12-2026 13:00:00']);
+    gas.context.dbInsert('Sheet_Settings', ['PUBLIC_MODULE_LAYOUT', JSON.stringify([{ id: 'foto_utama', image_url: 'https://drive.google.com/uc?export=view&id=MEDIA_DPP_PUBLIC' }]), 'DPP_PUSAT', 'admin', '23-12-2026 14:00:00']);
+    const dppMedia = await adminPortal.Repo.call('getCmsMediaLibrary', { wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(dppMedia.ok, true, `Superadmin CMS media list must succeed: ${dppMedia.error}`);
+    assert.deepStrictEqual(dppMedia.data.files.map(file => file.file_id), ['MEDIA_DPP_PUBLIC'], 'CMS media list must exclude private and non-CMS files');
+    assert.strictEqual(dppMedia.data.files[0].url, 'https://drive.google.com/uc?export=view&id=MEDIA_DPP_PUBLIC', 'CMS media URL must be generated from a validated Drive file ID');
+    assert.strictEqual(dppMedia.data.files[0].usage_count, 1, 'CMS media inventory must show controlled module references');
+    assert.strictEqual(dppMedia.data.files[0].usages[0].module_id, 'foto_utama', 'Usage inventory must identify the module that references the asset');
+    const dpwMedia = await adminPortal.Repo.call('getCmsMediaLibrary', { wilayah_id: 'DPW_JABO' });
+    assert.deepStrictEqual(dpwMedia.data.files.map(file => file.file_id), ['MEDIA_DPW_PUBLIC'], 'Superadmin must receive only the selected tenant assets');
+    const allMedia = await adminPortal.Repo.call('getCmsMediaLibrary', { wilayah_id: 'ALL' });
+    assert.strictEqual(allMedia.ok, false, 'CMS media list must reject cross-tenant ALL scope');
+    assert.strictEqual(allMedia.code, 'VALIDATION');
+    const secretaryMediaPortal = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    assert.strictEqual((await secretaryMediaPortal.Auth.login('sekretaris_e2e', createdUsers.sekretaris_e2e.newPassword)).ok, true, 'Secretary login for CMS media role boundary');
+    const blockedMedia = await secretaryMediaPortal.Repo.call('getCmsMediaLibrary', { wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(blockedMedia.ok, false, 'Routine secretary cannot use the CMS media library');
+    assert.strictEqual(blockedMedia.code, 'FORBIDDEN_ROLE');
+    const mediaEditorUser = seedSyntheticUser({ username: 'humas_media_e2e', fullname: 'Humas Media E2E', role: 'ketua_divisi', divisi: 'humas', wilayah_id: 'DPW_JABO' });
+    const humasMediaPortal = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    assert.strictEqual((await humasMediaPortal.Auth.login('humas_media_e2e', mediaEditorUser.password)).ok, true, 'Tenant Humas login for media tenant boundary');
+    assert.strictEqual((await humasMediaPortal.Auth.changePassword(mediaEditorUser.password, 'HumasMedia#2026')).ok, true, 'Tenant Humas must pass first-login password gate');
+    const ownMedia = await humasMediaPortal.Repo.call('getCmsMediaLibrary', { wilayah_id: 'DPW_JABO' });
+    assert.deepStrictEqual(ownMedia.data.files.map(file => file.file_id), ['MEDIA_DPW_PUBLIC'], 'Humas receives public images from its own tenant only');
+    const crossTenantMedia = await humasMediaPortal.Repo.call('getCmsMediaLibrary', { wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(crossTenantMedia.ok, false, 'Tenant Humas cannot request DPP media');
+    assert.strictEqual(crossTenantMedia.code, 'FORBIDDEN_TENANT');
+    gas.context.dbInsert('Sheet_Vault_Files', ['VLT-MEDIA-DPP-4', 'MEDIA_DPP_REPLACEMENT', 'DPP_PUSAT', '06_ASSET_CMS', 'Foto pengganti.jpg', 'image/jpeg', 110000, 'ANYONE_WITH_LINK', 'https://drive.google.com/file/d/MEDIA_DPP_REPLACEMENT/view', 'admin', '23-12-2026 14:00:00']);
+    const blockedRevokeInUse = await adminPortal.Repo.call('revokeCmsMediaPublicAccess', { wilayah_id: 'DPP_PUSAT', file_id: 'MEDIA_DPP_PUBLIC' });
+    assert.strictEqual(blockedRevokeInUse.ok, false, 'Public access cannot be revoked while an active module uses the asset');
+    assert.strictEqual(blockedRevokeInUse.code, 'MEDIA_IN_USE');
+    const replacedMedia = await adminPortal.Repo.call('replaceCmsMediaReferences', { wilayah_id: 'DPP_PUSAT', source_file_id: 'MEDIA_DPP_PUBLIC', target_file_id: 'MEDIA_DPP_REPLACEMENT' });
+    assert.strictEqual(replacedMedia.ok, true, `Superadmin may replace all DPP references: ${replacedMedia.error}`);
+    assert.strictEqual(replacedMedia.data.changed_settings, 1, 'Replacement updates the active module layout in one tenant');
+    const mediaSettingAfterReplace = gas.context.dbFind('Sheet_Settings', { key: 'PUBLIC_MODULE_LAYOUT', wilayah_id: 'DPP_PUSAT' })[0];
+    assert.ok(String(mediaSettingAfterReplace[1]).includes('MEDIA_DPP_REPLACEMENT'), 'Module layout must point at the replacement asset');
+    const mockSourceDriveFile = { id: 'MEDIA_DPP_PUBLIC', access: 'ANYONE_WITH_LINK', permission: 'VIEW' };
+    mockSourceDriveFile._api = { setSharing: (access, permission) => { mockSourceDriveFile.access = access; mockSourceDriveFile.permission = permission; } };
+    gas.driveFiles.set(mockSourceDriveFile.id, mockSourceDriveFile);
+    const revokedMedia = await adminPortal.Repo.call('revokeCmsMediaPublicAccess', { wilayah_id: 'DPP_PUSAT', file_id: 'MEDIA_DPP_PUBLIC' });
+    assert.strictEqual(revokedMedia.ok, true, `Unused public media can be revoked: ${revokedMedia.error}`);
+    assert.strictEqual(mockSourceDriveFile.access, gas.context.DriveApp.Access.PRIVATE, 'Revocation must update the Drive link-sharing permission');
+    assert.strictEqual(gas.context.dbFind('Sheet_Vault_Files', { file_id: 'MEDIA_DPP_PUBLIC', wilayah_id: 'DPP_PUSAT' })[0][7], 'PRIVATE', 'Revocation must update Drive and Vault access metadata');
+    const blockedReplacement = await humasMediaPortal.Repo.call('replaceCmsMediaReferences', { wilayah_id: 'DPP_PUSAT', source_file_id: 'MEDIA_DPW_PUBLIC', target_file_id: 'MEDIA_DPP_REPLACEMENT' });
+    assert.strictEqual(blockedReplacement.ok, false, 'Tenant Humas cannot replace media across tenant boundaries');
+    assert.strictEqual(blockedReplacement.code, 'FORBIDDEN_TENANT');
+    const created = await adminPortal.Repo.call('savePublicContent', {
+      wilayah_id: 'DPP_PUSAT', kategori: 'WARTA', judul: 'Revisi sintetis tahap 07', konten: 'Versi awal yang perlu dapat dipulihkan kembali.', status: 'DRAFT', slug: 'revisi-sintetis-tahap-07', publish_at: '2099-01-01T10:00', expire_at: '', timezone: 'Asia/Jakarta'
+    });
+    assert.strictEqual(created.ok, true, `Synthetic editorial record must be created: ${created.error}`);
+    const contentId = created.data.content.id;
+    const update = await adminPortal.Repo.call('updatePublicContent', {
+      id: contentId, wilayah_id: 'DPP_PUSAT', judul: 'Revisi sintetis tahap 07 diperbarui', konten: 'Versi kedua mengganti isi awal.', change_reason: 'Perbaikan isi untuk uji', publish_at: '2099-02-01T10:00', expire_at: '', timezone: 'Asia/Jakarta'
+    });
+    assert.strictEqual(update.ok, true, `Editorial update must succeed: ${update.error}`);
+    const history = await adminPortal.Repo.call('getPublicContentRevisions', { id: contentId });
+    assert.strictEqual(history.ok, true, `Editorial revision list must succeed: ${history.error}`);
+    assert.strictEqual(history.data.revisions.length, 1, 'First update must preserve exactly one prior version');
+    assert.strictEqual(history.data.revisions[0].konten, 'Versi awal yang perlu dapat dipulihkan kembali.');
+    assert.strictEqual(history.data.revisions[0].publish_at, new Date('2099-01-01T03:00:00Z').toISOString(), 'Revision snapshot must preserve the earlier publication window');
+
+    const dpwPortal = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    assert.strictEqual((await dpwPortal.Auth.login('sekretaris_dpw_e2e', 'SekDpwBaru#2026')).ok, true, 'DPW secretary login for cross-tenant check');
+    const blockedHistory = await dpwPortal.Repo.call('getPublicContentRevisions', { id: contentId });
+    assert.strictEqual(blockedHistory.ok, false, 'DPW must not read DPP editorial revisions');
+    const missingHistory = await dpwPortal.Repo.call('getPublicContentRevisions', { id: 'CMS-ID-NOT-REAL-E2E26' });
+    assert.strictEqual(blockedHistory.code, 'NOT_FOUND', 'Foreign content history IDs are hidden as missing');
+    assert.strictEqual(missingHistory.code, blockedHistory.code, 'Foreign and missing content IDs return the same history response');
+    const blockedUpdate = await dpwPortal.Repo.call('updatePublicContent', { id: contentId, judul: 'Jangan disimpan', change_reason: 'Uji isolasi tenant' });
+    const missingUpdate = await dpwPortal.Repo.call('updatePublicContent', { id: 'CMS-ID-NOT-REAL-E2E26', judul: 'Jangan disimpan', change_reason: 'Uji isolasi tenant' });
+    assert.strictEqual(blockedUpdate.code, 'NOT_FOUND', 'Foreign content update IDs are hidden as missing');
+    assert.strictEqual(missingUpdate.code, blockedUpdate.code, 'Foreign and missing content IDs return the same update response');
+    const blockedRestore = await dpwPortal.Repo.call('restorePublicContentRevision', { revision_id: history.data.revisions[0].revision_id, reason: 'Uji pemulihan lintas tenant' });
+    const missingRestore = await dpwPortal.Repo.call('restorePublicContentRevision', { revision_id: 'EDR-ID-NOT-REAL-E2E26', reason: 'Uji pemulihan lintas tenant' });
+    assert.strictEqual(blockedRestore.code, 'NOT_FOUND', 'Foreign revision IDs are hidden as missing');
+    assert.strictEqual(missingRestore.code, blockedRestore.code, 'Foreign and missing revision IDs return the same restore response');
+    const blockedSave = await dpwPortal.Repo.call('savePublicContent', { id: contentId, wilayah_id: 'DPW_JABO', kategori: 'WARTA', judul: 'Jangan digandakan', konten: 'Percobaan tenant silang.', status: 'DRAFT' });
+    assert.strictEqual(blockedSave.code, 'NOT_FOUND', 'Foreign IDs supplied to save must not be duplicated into another tenant');
+    assert.strictEqual(gas.context.dbFind('Sheet_EditorialHistory', { id: contentId }).length, 1, 'Blocked cross-tenant actions must not create a duplicate content ID');
+
+    const restored = await adminPortal.Repo.call('restorePublicContentRevision', { revision_id: history.data.revisions[0].revision_id, reason: 'Pulihkan isi yang disetujui' });
+    assert.strictEqual(restored.ok, true, `Editorial revision restore must succeed: ${restored.error}`);
+    assert.strictEqual(restored.data.content.konten, 'Versi awal yang perlu dapat dipulihkan kembali.');
+    assert.strictEqual(restored.data.content.status, 'DRAFT', 'Restoring an old revision must never republish it automatically');
+    assert.strictEqual(gas.context.dbFind('Sheet_EditorialRevisions', { content_id: contentId }).length, 2, 'Restore must preserve the current version before replacing it');
+    const restoredScheduleList = await adminPortal.Repo.call('getPublicContentList', { wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(restoredScheduleList.data.list.find(item => item.id === contentId).publish_at, new Date('2099-01-01T03:00:00Z').toISOString(), 'Restored revision must restore its publication schedule as well as its text');
+
+    const internal = await adminPortal.Repo.call('savePublicContent', { wilayah_id: 'DPP_PUSAT', kategori: 'INTERNAL', judul: 'Konten internal sintetis', konten: 'Isi internal yang tidak boleh dibaca editor rutin.', status: 'DRAFT', slug: 'konten-internal-sintetis' });
+    assert.strictEqual(internal.ok, true, `Superadmin may create an internal category: ${internal.error}`);
+    await adminPortal.Repo.call('updatePublicContent', { id: internal.data.content.id, konten: 'Isi internal versi berikutnya.' });
+    const sekretarisPortal = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    assert.strictEqual((await sekretarisPortal.Auth.login('sekretaris_e2e', createdUsers.sekretaris_e2e.newPassword)).ok, true, 'DPP secretary login for category access check');
+    const routineList = await sekretarisPortal.Repo.call('getPublicContentList', { wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(routineList.ok, true, 'DPP secretary can list routine publication content');
+    assert.ok(!routineList.data.list.some(item => item.id === internal.data.content.id), 'Internal editorial categories must be hidden from routine editors');
+    const internalHistory = await sekretarisPortal.Repo.call('getPublicContentRevisions', { id: internal.data.content.id });
+    assert.strictEqual(internalHistory.ok, false, 'Routine editors must not read revisions of internal categories');
+    assert.strictEqual(internalHistory.code, 'FORBIDDEN_ROLE');
+
+    const scheduled = await adminPortal.Repo.call('savePublicContent', { wilayah_id: 'DPP_PUSAT', kategori: 'WARTA', judul: 'Terbit terjadwal sintetis', konten: 'Belum boleh tampil sebelum jadwal.', status: 'PUBLISHED', slug: 'terbit-terjadwal-sintetis', publish_at: '2099-01-01T10:00', expire_at: '', timezone: 'Asia/Jakarta' });
+    assert.strictEqual(scheduled.ok, true, `Future publication schedule must save: ${scheduled.error}`);
+    const expired = await adminPortal.Repo.call('savePublicContent', { wilayah_id: 'DPP_PUSAT', kategori: 'WARTA', judul: 'Konten kedaluwarsa sintetis', konten: 'Sudah melewati batas tampil.', status: 'PUBLISHED', slug: 'konten-kedaluwarsa-sintetis', publish_at: '2000-01-01T10:00', expire_at: '2000-01-02T10:00', timezone: 'Asia/Jakarta' });
+    assert.strictEqual(expired.ok, true, `Expired publication schedule must save: ${expired.error}`);
+    const invalidSchedule = await adminPortal.Repo.call('savePublicContent', { wilayah_id: 'DPP_PUSAT', kategori: 'WARTA', judul: 'Jadwal salah sintetis', konten: 'Tanggal akhir mendahului mulai.', status: 'PUBLISHED', slug: 'jadwal-salah-sintetis', publish_at: '2099-02-01T10:00', expire_at: '2099-02-01T09:00', timezone: 'Asia/Jakarta' });
+    assert.strictEqual(invalidSchedule.ok, false, 'An expiry earlier than publication start must be rejected');
+    const publicDpp = await (await fetchShim('/api?action=getPublicContent&wilayah=pusat', { method: 'GET' })).json();
+    assert.ok(!publicDpp.data.warta_maklumat.some(item => item.id === scheduled.data.content.id), 'Future scheduled content must stay hidden from public reads');
+    assert.ok(!publicDpp.data.warta_maklumat.some(item => item.id === expired.data.content.id), 'Expired content must stay hidden from public reads');
+    const scheduleMeta = await adminPortal.Repo.call('getPublicContentList', { wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(scheduleMeta.data.list.find(item => item.id === scheduled.data.content.id).publish_at, new Date('2099-01-01T03:00:00Z').toISOString(), 'Schedule API must preserve Asia/Jakarta local time as an explicit instant');
+    const scheduledAgenda = await adminPortal.Repo.call('savePublicContent', { wilayah_id: 'DPP_PUSAT', kategori: 'AGENDA', judul: 'RSVP tertutup sampai jadwal', konten: 'Kegiatan 1 Januari 2099.', status: 'PUBLISHED', slug: 'rsvp-terjadwal-sintetis', publish_at: '2099-01-01T10:00', expire_at: '', timezone: 'Asia/Jakarta' });
+    assert.strictEqual(scheduledAgenda.ok, true, `Scheduled agenda must save: ${scheduledAgenda.error}`);
+    const scheduledRsvp = await (await fetchShim('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'recordPublicAgendaRsvp', token: '', payload: { wilayah_id: 'DPP_PUSAT', agenda_id: scheduledAgenda.data.content.id, nama: 'Peserta Uji Jadwal', no_wa: '6281234567000', jumlah_peserta: 1 } }) })).json();
+    assert.strictEqual(scheduledRsvp.ok, false, 'RSVP must stay closed before the agenda publication window begins');
+
+    const quotaAgenda = await adminPortal.Repo.call('savePublicContent', { wilayah_id: 'DPP_PUSAT', kategori: 'AGENDA', judul: 'Agenda kuota dan daftar tunggu sintetis', konten: 'Kegiatan berlangsung 1 Januari 2098.', status: 'PUBLISHED', slug: 'agenda-kuota-daftar-tunggu-sintetis' });
+    assert.strictEqual(quotaAgenda.ok, true, `Synthetic quota agenda must save: ${quotaAgenda.error}`);
+    const quotaSettings = await adminPortal.Repo.call('updatePublicAgendaRegistrationSettings', { agenda_id: quotaAgenda.data.content.id, wilayah_id: 'DPP_PUSAT', capacity: 2, waitlist_capacity: 3, registration_closes_at: '', promotion_window_hours: 24 });
+    assert.strictEqual(quotaSettings.ok, true, `Agenda quota configuration must save: ${quotaSettings.error}`);
+    const crossTenantQuota = await dpwPortal.Repo.call('updatePublicAgendaRegistrationSettings', { agenda_id: quotaAgenda.data.content.id, wilayah_id: 'DPP_PUSAT', capacity: 100, waitlist_capacity: 0 });
+    assert.strictEqual(crossTenantQuota.ok, false, 'DPW officers must not edit DPP agenda capacity');
+    assert.strictEqual(crossTenantQuota.code, 'FORBIDDEN_TENANT');
+    const submitRsvp = async (nama, whatsapp, jumlah_peserta) => (await fetchShim('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'recordPublicAgendaRsvp', token: '', payload: { agenda_id: quotaAgenda.data.content.id, nama, whatsapp, jumlah_peserta } }) })).json();
+    const confirmedRsvp = await submitRsvp('Peserta Kapasitas', '6281234567810', 2);
+    assert.strictEqual(confirmedRsvp.ok, true, `First RSVP should reserve the last two seats: ${confirmedRsvp.error}`);
+    assert.strictEqual(confirmedRsvp.data.registration_status, 'CONFIRMED');
+    const duplicateRsvp = await submitRsvp('Peserta Kapasitas Duplikat', '6281234567810', 2);
+    assert.strictEqual(duplicateRsvp.ok, true, 'Repeated phone and agenda pair must return the prior RSVP idempotently');
+    assert.strictEqual(duplicateRsvp.data.duplicate, true);
+    const waitlistedRsvp = await submitRsvp('Peserta Daftar Tunggu', '6281234567811', 1);
+    assert.strictEqual(waitlistedRsvp.ok, true, `RSVP should enter the bounded waitlist: ${waitlistedRsvp.error}`);
+    assert.strictEqual(waitlistedRsvp.data.registration_status, 'WAITLISTED');
+    const secondWaitlistedRsvp = await submitRsvp('Peserta Daftar Tunggu Kedua', '6281234567813', 1);
+    assert.strictEqual(secondWaitlistedRsvp.ok, true, `Second RSVP should enter remaining waitlist: ${secondWaitlistedRsvp.error}`);
+    assert.strictEqual(secondWaitlistedRsvp.data.registration_status, 'WAITLISTED');
+    const thirdWaitlistedRsvp = await submitRsvp('Peserta Daftar Tunggu Ketiga', '6281234567814', 1);
+    assert.strictEqual(thirdWaitlistedRsvp.ok, true, `Third RSVP should fit in expanded waitlist: ${thirdWaitlistedRsvp.error}`);
+    assert.strictEqual(thirdWaitlistedRsvp.data.registration_status, 'WAITLISTED');
+    const fullRsvp = await submitRsvp('Peserta Kuota Penuh', '6281234567812', 1);
+    assert.strictEqual(fullRsvp.ok, false, 'RSVP must reject when both seats and waitlist are full');
+    assert.strictEqual(fullRsvp.code, 'REGISTRATION_FULL');
+    const tooSmallQuota = await adminPortal.Repo.call('updatePublicAgendaRegistrationSettings', { agenda_id: quotaAgenda.data.content.id, capacity: 1, waitlist_capacity: 0, registration_closes_at: '' });
+    assert.strictEqual(tooSmallQuota.ok, false, 'Capacity must not be reduced below confirmed attendance');
+    const crossTenantCancel = await dpwPortal.Repo.call('cancelPublicAgendaRsvp', { rsvp_id: confirmedRsvp.data.rsvp.id, wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(crossTenantCancel.ok, false, 'DPW officers must not cancel registrations for a DPP-owned agenda');
+    assert.strictEqual(crossTenantCancel.code, 'FORBIDDEN_TENANT');
+    const cancelConfirmed = await adminPortal.Repo.call('cancelPublicAgendaRsvp', { rsvp_id: confirmedRsvp.data.rsvp.id, wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(cancelConfirmed.ok, true, `Confirmed RSVP cancellation must succeed: ${cancelConfirmed.error}`);
+    assert.deepStrictEqual(cancelConfirmed.data.promoted_rsvp_ids, [waitlistedRsvp.data.rsvp.id, secondWaitlistedRsvp.data.rsvp.id], 'Waitlisted parties must be promoted in registration order without exceeding capacity');
+    const confirmWrongPhone = await (await fetchShim('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'confirmAgendaRsvpPromotion', token: '', payload: { agenda_id: quotaAgenda.data.content.id, confirmation_code: waitlistedRsvp.data.confirmation_code, whatsapp: '6281234567999' } }) })).json();
+    assert.strictEqual(confirmWrongPhone.ok, false, 'Promotion confirmation must require both the matching code and WhatsApp');
+    const confirmPromotion = await (await fetchShim('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'confirmAgendaRsvpPromotion', token: '', payload: { agenda_id: quotaAgenda.data.content.id, confirmation_code: waitlistedRsvp.data.confirmation_code, whatsapp: '6281234567811' } }) })).json();
+    assert.strictEqual(confirmPromotion.ok, true, `A promoted participant must be able to confirm the offered seat: ${confirmPromotion.error}`);
+    assert.strictEqual(confirmPromotion.data.status, 'CONFIRMED');
+    const secondPromotionRow = gas.context.dbFindOne('Sheet_Agenda_Rsvps', { id: secondWaitlistedRsvp.data.rsvp.id });
+    gas.context.dbUpdate('Sheet_Agenda_Rsvps', 'id', secondPromotionRow[0], { confirmation_deadline: new Date(Date.now() - 60000).toISOString() });
+    const expiredPromotion = await (await fetchShim('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'confirmAgendaRsvpPromotion', token: '', payload: { agenda_id: quotaAgenda.data.content.id, confirmation_code: secondWaitlistedRsvp.data.confirmation_code, whatsapp: '6281234567813' } }) })).json();
+    assert.strictEqual(expiredPromotion.ok, false, 'An expired offer must not be confirmed');
+    assert.strictEqual(expiredPromotion.code, 'PROMOTION_EXPIRED');
+    const nextPromotion = gas.context.dbFindOne('Sheet_Agenda_Rsvps', { id: thirdWaitlistedRsvp.data.rsvp.id });
+    assert.strictEqual(nextPromotion[9], 'PROMOTED_PENDING', 'The next FIFO waitlist entry must receive an expired offer seat');
+    const confirmNextPromotion = await (await fetchShim('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'confirmAgendaRsvpPromotion', token: '', payload: { agenda_id: quotaAgenda.data.content.id, confirmation_code: thirdWaitlistedRsvp.data.confirmation_code, whatsapp: '6281234567814' } }) })).json();
+    assert.strictEqual(confirmNextPromotion.ok, true, `The next participant should confirm after promotion expiry: ${confirmNextPromotion.error}`);
+    const repeatCancel = await adminPortal.Repo.call('cancelPublicAgendaRsvp', { rsvp_id: confirmedRsvp.data.rsvp.id, wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(repeatCancel.ok, true, 'Repeating the cancel action must be idempotent');
+    const quotaRoster = await adminPortal.Repo.call('getPublicAgendaRsvps', { agenda_id: quotaAgenda.data.content.id, wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(quotaRoster.data.total_peserta, 2, 'Only participants who confirmed an offered seat are counted as confirmed attendance');
+    assert.strictEqual(quotaRoster.data.total_waitlisted_peserta, 0);
+    assert.deepStrictEqual(quotaRoster.data.list.map(row => row.status).sort(), ['CANCELLED', 'CANCELLED', 'CONFIRMED', 'CONFIRMED']);
+
+    const changeAgenda = await adminPortal.Repo.call('savePublicContent', { wilayah_id: 'DPP_PUSAT', kategori: 'AGENDA', judul: 'Agenda perubahan siklus sintetis', konten: 'Agenda untuk uji pindah, tunda, dan batal.', status: 'PUBLISHED', slug: 'agenda-perubahan-siklus-sintetis' });
+    assert.strictEqual(changeAgenda.ok, true, `Change-notice agenda must save: ${changeAgenda.error}`);
+    // RSVP must target this agenda; submit directly to avoid using the quota fixture closure.
+    const registeredChange = await (await fetchShim('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'recordPublicAgendaRsvp', token: '', payload: { wilayah_id: 'DPP_PUSAT', agenda_id: changeAgenda.data.content.id, nama: 'Peserta Perubahan', whatsapp: '6281234567890', jumlah_peserta: 1 } }) })).json();
+    assert.strictEqual(registeredChange.ok, true, `RSVP for change test must save: ${registeredChange.error}`);
+    assert.ok(registeredChange.data.rsvp.id, 'RSVP keeps a stable id for change notifications');
+    const postponed = await adminPortal.Repo.call('updatePublicAgendaRegistrationSettings', { agenda_id: changeAgenda.data.content.id, wilayah_id: 'DPP_PUSAT', capacity: 0, waitlist_capacity: 0, registration_closes_at: '', promotion_window_hours: 24, event_start_at: '2098-04-03T10:30', event_state: 'POSTPONED', event_change_note: 'Jadwal ditunda; tanggal baru diumumkan melalui kanal resmi.' });
+    assert.strictEqual(postponed.ok, true, `Postponing agenda should save: ${postponed.error}`);
+    assert.strictEqual(postponed.data.settings.notice_cycle, 1, 'A change creates exactly one notification cycle');
+    const publicChangedAgenda = await (await fetchShim('/api?action=getPublicAgenda&wilayah=pusat', { method: 'GET' })).json();
+    const publicChanged = publicChangedAgenda.data.list.find(item => item.id === changeAgenda.data.content.id);
+    assert.strictEqual(publicChanged.event_state, 'POSTPONED', 'Public agenda shows postponed state');
+    assert.strictEqual(publicChanged.event_change_note, 'Jadwal ditunda; tanggal baru diumumkan melalui kanal resmi.');
+    const blockedChangeRsvp = await (await fetchShim('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'recordPublicAgendaRsvp', token: '', payload: { agenda_id: changeAgenda.data.content.id, nama: 'Pendaftar Baru Ditolak', whatsapp: '6281234567891' } }) })).json();
+    assert.strictEqual(blockedChangeRsvp.ok, false, 'Postponed agenda must reject new RSVP');
+    assert.strictEqual(blockedChangeRsvp.code, 'AGENDA_NOT_OPEN');
+    const noticeRoster = await adminPortal.Repo.call('getPublicAgendaRsvps', { agenda_id: changeAgenda.data.content.id, wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(noticeRoster.data.list[0].id, registeredChange.data.rsvp.id, 'Agenda change does not replace the participant RSVP id');
+    assert.strictEqual(noticeRoster.data.list[0].agenda_notice_pending, true, 'Changed agenda creates a pending notice handoff');
+    const crossTenantNotice = await dpwPortal.Repo.call('completeAgendaChangeNotice', { agenda_id: changeAgenda.data.content.id, notice_cycle: 1, wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(crossTenantNotice.ok, false, 'DPW cannot acknowledge DPP participant notices');
+    assert.strictEqual(crossTenantNotice.code, 'FORBIDDEN_TENANT');
+    const completedNotice = await adminPortal.Repo.call('completeAgendaChangeNotice', { agenda_id: changeAgenda.data.content.id, notice_cycle: 1, wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(completedNotice.ok, true, `Authorized notice handoff should complete: ${completedNotice.error}`);
+    const repeatedNotice = await adminPortal.Repo.call('completeAgendaChangeNotice', { agenda_id: changeAgenda.data.content.id, notice_cycle: 1, wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(repeatedNotice.ok, true, 'Notice acknowledgement is idempotent');
+    assert.strictEqual(repeatedNotice.data.already_completed, true);
+    const rescheduled = await adminPortal.Repo.call('updatePublicAgendaRegistrationSettings', { agenda_id: changeAgenda.data.content.id, wilayah_id: 'DPP_PUSAT', capacity: 0, waitlist_capacity: 0, registration_closes_at: '', promotion_window_hours: 24, event_start_at: '2098-04-10T10:30', event_state: 'SCHEDULED', event_change_note: 'Jadwal baru telah ditetapkan.' });
+    assert.strictEqual(rescheduled.ok, true, `Rescheduling the agenda should save: ${rescheduled.error}`);
+    assert.strictEqual(rescheduled.data.settings.notice_cycle, 2, 'A later change opens a new notice cycle');
+    const staleNotice = await adminPortal.Repo.call('completeAgendaChangeNotice', { agenda_id: changeAgenda.data.content.id, notice_cycle: 1, wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(staleNotice.ok, false, 'An older notice cycle cannot complete the newer change');
+    assert.strictEqual(staleNotice.code, 'STALE_NOTICE_CYCLE');
+    const cancelledAgenda = await adminPortal.Repo.call('updatePublicAgendaRegistrationSettings', { agenda_id: changeAgenda.data.content.id, wilayah_id: 'DPP_PUSAT', capacity: 0, waitlist_capacity: 0, registration_closes_at: '', promotion_window_hours: 24, event_start_at: '2098-04-10T10:30', event_state: 'CANCELLED', event_change_note: 'Kegiatan dibatalkan. Mohon maaf atas perubahan ini.' });
+    assert.strictEqual(cancelledAgenda.ok, true, `Cancelling the agenda should save: ${cancelledAgenda.error}`);
+    assert.strictEqual(cancelledAgenda.data.settings.notice_cycle, 3, 'Cancellation opens one more notice cycle');
+    const cancelledPublicAgenda = await (await fetchShim('/api?action=getPublicAgenda&wilayah=pusat', { method: 'GET' })).json();
+    assert.strictEqual(cancelledPublicAgenda.data.list.find(item => item.id === changeAgenda.data.content.id).event_state, 'CANCELLED', 'Public site shows a cancelled agenda without changing its ID');
+    const blockedCancelledRsvp = await (await fetchShim('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'recordPublicAgendaRsvp', token: '', payload: { agenda_id: changeAgenda.data.content.id, nama: 'Pendaftar Baru Setelah Batal', whatsapp: '6281234567892' } }) })).json();
+    assert.strictEqual(blockedCancelledRsvp.ok, false, 'Cancelled agenda must reject new RSVP');
+    assert.strictEqual(blockedCancelledRsvp.code, 'AGENDA_NOT_OPEN');
+
+    const reviewContent = await adminPortal.Repo.call('savePublicContent', { wilayah_id: 'DPP_PUSAT', kategori: 'WARTA', judul: 'Konten tinjau berkala sintetis', konten: 'Catatan internal untuk uji siklus tinjau.', status: 'PUBLISHED', slug: 'konten-tinjau-berkala-sintetis', review_at: new Date(Date.now() - 86400000).toISOString(), timezone: 'Asia/Jakarta' });
+    assert.strictEqual(reviewContent.ok, true, `Content review schedule should save: ${reviewContent.error}`);
+    const storedReviewSchedule = gas.context.dbFindOne('Sheet_EditorialSchedule', { content_id: reviewContent.data.content.id });
+    assert.ok(storedReviewSchedule && storedReviewSchedule[7], 'Review date must persist in editorial schedule schema: ' + JSON.stringify(storedReviewSchedule));
+    const reviewList = await adminPortal.Repo.call('getPublicContentList', { wilayah_id: 'DPP_PUSAT' });
+    const dueReview = reviewList.data.list.find(row => row.id === reviewContent.data.content.id);
+    assert.strictEqual(dueReview.review_due, true, 'Past review date must surface as a due internal task');
+    assert.strictEqual(dueReview.review_task_for_you, true, 'The active review owner must receive the due task');
+    const publicReviewRead = await (await fetchShim('/api?action=getPublicContent&wilayah=pusat', { method: 'GET' })).json();
+    const publicReviewRow = publicReviewRead.data.warta_maklumat.find(row => row.id === reviewContent.data.content.id);
+    assert.ok(publicReviewRow && !Object.prototype.hasOwnProperty.call(publicReviewRow, 'review_owner'), 'Internal review owner must not leak to the public API');
+    const nextReviewAt = new Date(Date.now() + 90 * 86400000).toISOString();
+    const reviewAcknowledged = await adminPortal.Repo.call('acknowledgeEditorialReview', { content_id: reviewContent.data.content.id, wilayah_id: 'DPP_PUSAT', next_review_at: nextReviewAt });
+    assert.strictEqual(reviewAcknowledged.ok, true, `Due review should close and schedule its next cycle: ${reviewAcknowledged.error}`);
+    const repeatReview = await adminPortal.Repo.call('acknowledgeEditorialReview', { content_id: reviewContent.data.content.id, wilayah_id: 'DPP_PUSAT', next_review_at: nextReviewAt });
+    assert.strictEqual(repeatReview.ok, false, 'A reviewed cycle must not be acknowledged twice');
+    assert.strictEqual(repeatReview.code, 'REVIEW_NOT_DUE');
+    const crossTenantReview = await dpwPortal.Repo.call('acknowledgeEditorialReview', { content_id: reviewContent.data.content.id, wilayah_id: 'DPP_PUSAT', next_review_at: nextReviewAt });
+    const missingReview = await dpwPortal.Repo.call('acknowledgeEditorialReview', { content_id: 'CMS-REVIEW-NOT-REAL', next_review_at: nextReviewAt });
+    assert.strictEqual(crossTenantReview.ok, false, 'DPW officer must not acknowledge DPP content review');
+    assert.strictEqual(crossTenantReview.code, 'NOT_FOUND', 'Foreign review task IDs must be hidden as missing');
+    assert.strictEqual(missingReview.code, crossTenantReview.code, 'Foreign and missing review task IDs must be indistinguishable');
+
+    const beforeMigrationPreview = gas.context.dbFind('Sheet_EditorialHistory', { wilayah_id: 'DPP_PUSAT' }).length;
+    const legacyPreview = await adminPortal.Repo.call('previewLegacyPublicContentMigration', { wilayah_id: 'DPP_PUSAT', records: [
+      { id: 'OLD-NEWS-1', wilayah_id: 'DPP_PUSAT', title: 'Berita lama siap ditinjau', content: 'Isi berita contoh dengan sumber sintetis.', category: 'NEWS', status: 'PUBLISHED', slug: 'berita-lama-siap-ditinjau' },
+      { id: 'OLD-AGENDA-1', tenant_id: 'DPP_PUSAT', title: 'Agenda lama dengan status kosong', content: 'Kegiatan bersejarah.', category: 'EVENT' },
+      { id: 'OLD-INVALID-1', wilayah_id: 'DPP_PUSAT', title: '', content: '', category: 'INTERNAL', status: 'LIVE' },
+      { id: 'OLD-NO-TENANT-1', title: 'Tenant sumber kosong', content: 'Baris ini harus ditahan.', category: 'NEWS', status: 'PUBLISHED' },
+      { id: 'OLD-WRONG-TENANT-1', wilayah_id: 'DPW_JABO', title: 'Tenant sumber tertukar', content: 'Baris lintas tenant harus ditahan.', category: 'NEWS', status: 'PUBLISHED' }
+    ] });
+    assert.strictEqual(legacyPreview.ok, true, `Legacy migration preview must succeed: ${legacyPreview.error}`);
+    assert.deepStrictEqual([legacyPreview.data.source_count, legacyPreview.data.ready_count, legacyPreview.data.review_count, legacyPreview.data.writes_performed], [5, 1, 4, 0]);
+    assert.strictEqual(legacyPreview.data.preview[0].mapped.kategori, 'WARTA');
+    assert.strictEqual(legacyPreview.data.preview[1].mapped.status, 'DRAFT', 'Legacy rows without a status must remain draft in preview');
+    assert.ok(legacyPreview.data.preview[2].issues.length >= 2, 'Unmapped category and empty content must be held for review');
+    assert.ok(legacyPreview.data.preview[3].issues.some(issue => /tenant sumber kosong/i.test(issue)), 'Rows with blank source tenant IDs must be quarantined');
+    assert.ok(legacyPreview.data.preview[4].issues.some(issue => /berbeda dari tujuan/i.test(issue)), 'Rows with swapped source tenant IDs must be quarantined');
+    assert.strictEqual(gas.context.dbFind('Sheet_EditorialHistory', { wilayah_id: 'DPP_PUSAT' }).length, beforeMigrationPreview, 'Legacy content preview must never write editorial rows');
+    const blockedLegacyPreview = await dpwPortal.Repo.call('previewLegacyPublicContentMigration', { wilayah_id: 'DPP_PUSAT', records: [{ title: 'Konten sintetis', content: 'Tidak boleh masuk preview lintas tenant.', category: 'NEWS', status: 'PUBLISHED' }] });
+    assert.strictEqual(blockedLegacyPreview.ok, false, 'DPW editor cannot run the national legacy migration preview');
+    assert.strictEqual(blockedLegacyPreview.code, 'FORBIDDEN_ROLE');
+
+    const shared = await adminPortal.Repo.call('savePublicContent', { wilayah_id: 'DPP_PUSAT', kategori: 'WARTA', judul: 'Maklumat untuk situs DPW sintetis', konten: 'Konten nasional yang dibagikan dengan persetujuan eksplisit.', status: 'PUBLISHED', slug: 'maklumat-untuk-dpw-sintetis' });
+    assert.strictEqual(shared.ok, true, `Published DPP source for distribution must save: ${shared.error}`);
+    const sharedId = shared.data.content.id;
+    const shareResult = await adminPortal.Repo.call('updatePublicContentDistribution', { content_id: sharedId, target_ids: ['DPW_JABO'], reason: 'Persetujuan publikasi nasional' });
+    assert.strictEqual(shareResult.ok, true, `Superadmin distribution update must succeed: ${shareResult.error}`);
+    assert.strictEqual(shareResult.data.distributions.find(row => row.target_wilayah_id === 'DPW_JABO').status, 'ACTIVE');
+    const distributionRead = await adminPortal.Repo.call('getPublicContentDistribution', { content_id: sharedId });
+    assert.strictEqual(distributionRead.ok, true, `Superadmin distribution read must succeed: ${distributionRead.error}`);
+    assert.deepStrictEqual(distributionRead.data.distributions.map(row => row.target_wilayah_id), ['DPW_JABO']);
+    const duplicateTargets = await adminPortal.Repo.call('updatePublicContentDistribution', { content_id: sharedId, target_ids: ['DPW_JABO', 'DPW_JABO'], reason: 'Cegah target berulang' });
+    assert.strictEqual(duplicateTargets.ok, false, 'Duplicate tenant targets must be rejected');
+    assert.strictEqual(duplicateTargets.code, 'VALIDATION');
+    const sharedPublic = await (await fetchShim('/api?action=getPublicContent&wilayah=jabodetabek', { method: 'GET' })).json();
+    assert.ok(sharedPublic.data.warta_maklumat.some(item => item.id === sharedId && item.shared_readonly === true), 'DPW public site must receive approved DPP news as read-only source content');
+    const sharedAgenda = await adminPortal.Repo.call('savePublicContent', { wilayah_id: 'DPP_PUSAT', kategori: 'AGENDA', judul: 'Agenda nasional untuk situs DPW sintetis', konten: 'Kegiatan nasional pada 1 Januari 2098.', status: 'PUBLISHED', slug: 'agenda-nasional-untuk-dpw-sintetis', event_date: '2098-01-01' });
+    assert.strictEqual(sharedAgenda.ok, true, `Published DPP agenda for distribution must save: ${sharedAgenda.error}`);
+    const shareAgenda = await adminPortal.Repo.call('updatePublicContentDistribution', { content_id: sharedAgenda.data.content.id, target_ids: ['DPW_JABO'], reason: 'Agenda nasional lintas wilayah' });
+    assert.strictEqual(shareAgenda.ok, true, `DPP agenda distribution must succeed: ${shareAgenda.error}`);
+    const sharedAgendaPublic = await (await fetchShim('/api?action=getPublicAgenda&wilayah=jabodetabek', { method: 'GET' })).json();
+    assert.ok(sharedAgendaPublic.data.list.some(item => item.id === sharedAgenda.data.content.id && item.shared_readonly === true), 'DPW public agenda endpoint must receive approved DPP agenda as read-only source content');
+    const sharedAdminList = await dpwPortal.Repo.call('getPublicContentList', { wilayah_id: 'DPW_JABO' });
+    assert.strictEqual(sharedAdminList.ok, true, `DPW content list must include shared national content: ${sharedAdminList.error}`);
+    assert.ok(sharedAdminList.data.list.some(item => item.id === sharedId && item.shared_readonly === true), 'DPW portal must label shared DPP content as read-only');
+    const directRead = await dpwPortal.Repo.call('getPublicContentDistribution', { content_id: sharedId });
+    assert.strictEqual(directRead.ok, false, 'DPW cannot inspect DPP distribution administration endpoint');
+    assert.strictEqual(directRead.code, 'FORBIDDEN_ROLE');
+    const unpublishShared = await adminPortal.Repo.call('updatePublicContent', { id: sharedId, status: 'UNPUBLISHED', change_reason: 'Tarik sumber dari situs publik' });
+    assert.strictEqual(unpublishShared.ok, true, `Unpublishing shared DPP source must succeed: ${unpublishShared.error}`);
+    assert.strictEqual(gas.context.dbFind('Sheet_EditorialDistribution', { content_id: sharedId })[0][4], 'WITHDRAWN', 'Unpublishing the DPP source must withdraw active tenant distribution records');
+    const withdrawnPublic = await (await fetchShim('/api?action=getPublicContent&wilayah=jabodetabek', { method: 'GET' })).json();
+    assert.ok(!withdrawnPublic.data.warta_maklumat.some(item => item.id === sharedId), 'Withdrawn source content must disappear from the DPW public site');
   });
 
   await test('E2E-23 (v3.4.0 Superadmin Public Controls & KTA Status): default config, verifyPublic toggle, KTA PENDING/TUTUP/BUKA gates', async () => {
@@ -1919,6 +2485,242 @@ async function test(name, fn) {
     assert.ok(regOpen.data && regOpen.data.pendaftar && regOpen.data.pendaftar.id, 'Open registerMember must return pendaftar.id');
   });
 
+  await test('E2E-27 (V36): tenant public site status hides public data and blocks submissions', async () => {
+    const adminPortal = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    assert.strictEqual((await adminPortal.Auth.login('admin', adminNewPass)).ok, true, 'Superadmin login for V36');
+    const publicClient = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+
+    const invalid = await adminPortal.Repo.call('saveSettings', { wilayah_id: 'DPW_JABO', settings: { PUBLIC_SITE_STATUS: 'BROKEN' } });
+    assert.strictEqual(invalid.ok, false, 'Unknown public status must be rejected');
+    assert.strictEqual(invalid.code, 'VALIDATION');
+
+    for (const status of ['PREPARATION', 'MAINTENANCE', 'FROZEN']) {
+      const saved = await adminPortal.Repo.call('saveSettings', {
+        wilayah_id: 'DPW_JABO',
+        settings: { PUBLIC_SITE_STATUS: status, PUBLIC_SITE_STATUS_MESSAGE: '<b>Informasi</b> untuk pengunjung' }
+      });
+      assert.strictEqual(saved.ok, true, `Set ${status} must succeed: ${saved.error}`);
+      const content = await publicClient.ApiClient.request('getPublicContent', { wilayah: 'jabodetabek' });
+      assert.strictEqual(content.ok, true, `Status-only content response for ${status} must load`);
+      assert.strictEqual(content.data.public_config.site_status, status);
+      assert.strictEqual(content.data.public_config.site_status_message, 'Informasi untuk pengunjung', 'Status notice must be sanitized');
+      assert.deepStrictEqual(content.data.warta_maklumat, [], 'Nonactive tenant must not expose public editorial content');
+      for (const action of ['getPublicAgenda', 'getPublicCauses', 'getKasTransparency']) {
+        const result = await publicClient.ApiClient.request(action, { wilayah: 'jabodetabek' });
+        assert.strictEqual(result.ok, false, `${action} must be blocked while ${status}`);
+        assert.strictEqual(result.code, 'PUBLIC_SITE_UNAVAILABLE');
+      }
+    }
+
+    const blockedCalls = [
+      ['registerMember', { wilayah_id: 'DPW_JABO' }],
+      ['submitPublicDonationIntent', { wilayah_id: 'DPW_JABO', nominal: 25000, donor_name: 'Penguji', inv_id: 'STATUS-TEST-001' }],
+      ['submitConsultation', { wilayah_id: 'DPW_JABO', pertanyaan: 'Pertanyaan pengujian status' }],
+      ['submitAdvokasiIntake', { wilayah_id: 'DPW_JABO', nama_dai: 'Penguji', kronologi: 'Laporan sintetis untuk pengujian status.' }]
+    ];
+    for (const [action, payload] of blockedCalls) {
+      const result = await publicClient.ApiClient.request(action, payload);
+      assert.strictEqual(result.ok, false, `${action} must be blocked while tenant site is frozen`);
+      assert.strictEqual(result.code, 'PUBLIC_SITE_UNAVAILABLE');
+    }
+
+    const humasUser = seedSyntheticUser({ username: 'humas_site_status_e2e', fullname: 'Humas Status E2E', role: 'ketua_divisi', divisi: 'humas', wilayah_id: 'DPW_JABO' });
+    const humasPortal = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    assert.strictEqual((await humasPortal.Auth.login('humas_site_status_e2e', humasUser.password)).ok, true, 'Humas first login');
+    const humasPassword = humasUser.password;
+    assert.strictEqual((await humasPortal.Auth.changePassword(humasPassword, 'HumasSite#2026')).ok, true, 'Humas changes temporary password');
+    const humasStatusWrite = await humasPortal.Repo.call('saveSettings', { wilayah_id: 'DPW_JABO', settings: { PUBLIC_SITE_STATUS: 'ACTIVE' } });
+    assert.strictEqual(humasStatusWrite.ok, false, 'Humas cannot change full tenant site status');
+    assert.strictEqual(humasStatusWrite.code, 'FORBIDDEN_ROLE');
+
+    const restored = await adminPortal.Repo.call('saveSettings', { wilayah_id: 'DPW_JABO', settings: { PUBLIC_SITE_STATUS: 'ACTIVE', PUBLIC_SITE_STATUS_MESSAGE: '' } });
+    assert.strictEqual(restored.ok, true, `Restore DPW public status after test: ${restored.error}`);
+    const activeContent = await publicClient.ApiClient.request('getPublicContent', { wilayah: 'jabodetabek' });
+    assert.strictEqual(activeContent.data.public_config.site_status, 'ACTIVE', 'Restored tenant must serve normal site config');
+  });
+
+  await test('E2E-28 (V37): public link/media audit, owner task and automatic recheck', async () => {
+    const adminPortal = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    assert.strictEqual((await adminPortal.Auth.login('admin', adminNewPass)).ok, true, 'Superadmin login for V37');
+    const currentAdmin = adminPortal.Auth.getCurrentUser();
+    const syntheticFileId = 'MISSING_MEDIA_REFERENCE_2026';
+    gas.context.dbInsert('Sheet_Settings', ['PUBLIC_MODULE_LAYOUT_DRAFT', JSON.stringify([{ id: 'broken-link-fixture', route: '#/rute-tidak-ada', image_url: `https://drive.google.com/uc?export=view&id=${syntheticFileId}` }]), 'DPP_PUSAT', currentAdmin.username, '20-12-2026 12:00:00']);
+    gas.context.dbInsert('Sheet_EditorialHistory', ['E2E-V37-EXTERNAL', 'DPP_PUSAT', 'WARTA', 'Uji tautan eksternal', '<a href="https://example.invalid/path">Sumber</a>', currentAdmin.username, '20-12-2026 12:00:00', 'DRAFT', 'uji-tautan-eksternal']);
+
+    const audit = await adminPortal.Repo.call('auditPublicReferences', { wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(audit.ok, true, `V37 audit should succeed: ${audit.error}`);
+    assert.ok(audit.data.issues.some(issue => issue.issue_type === 'BROKEN_INTERNAL_ROUTE' && issue.target_ref === '#/rute-tidak-ada'), 'Audit finds dead internal route');
+    assert.ok(audit.data.issues.some(issue => issue.issue_type === 'MEDIA_REFERENCE_MISSING' && issue.target_ref.includes(syntheticFileId)), 'Audit finds missing tenant Drive reference');
+    assert.ok(audit.data.manual_checks.some(item => item.host === 'example.invalid'), 'External destination is flagged for manual review without server fetch');
+
+    const mediaIssue = audit.data.issues.find(issue => issue.issue_type === 'MEDIA_REFERENCE_MISSING');
+    const task = await adminPortal.Repo.call('savePublicHealthTask', { wilayah_id: 'DPP_PUSAT', issue_key: mediaIssue.issue_key, issue_type: mediaIssue.issue_type, target_ref: mediaIssue.target_ref, title: mediaIssue.title, owner: currentAdmin.username });
+    assert.strictEqual(task.ok, true, `Assign issue to active same-tenant owner: ${task.error}`);
+    const duplicate = await adminPortal.Repo.call('savePublicHealthTask', { wilayah_id: 'DPP_PUSAT', issue_key: mediaIssue.issue_key, issue_type: mediaIssue.issue_type, target_ref: mediaIssue.target_ref, title: mediaIssue.title, owner: currentAdmin.username });
+    assert.strictEqual(duplicate.ok, false, 'Duplicate active task is blocked');
+    assert.strictEqual(duplicate.code, 'DUPLICATE_TASK');
+    const progress = await adminPortal.Repo.call('updatePublicHealthTask', { task_id: task.data.task.id, status: 'IN_PROGRESS', owner: currentAdmin.username });
+    assert.strictEqual(progress.ok, true, `Task progress update succeeds: ${progress.error}`);
+    const humasUser = seedSyntheticUser({ username: 'humas_publictask_e2e', fullname: 'Humas Public Task E2E', role: 'ketua_divisi', divisi: 'humas', wilayah_id: 'DPW_JABO' });
+    const humasPortal = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    assert.strictEqual((await humasPortal.Auth.login('humas_publictask_e2e', humasUser.password)).ok, true, 'Tenant Humas login for task ID isolation');
+    assert.strictEqual((await humasPortal.Auth.changePassword(humasUser.password, 'HumasTask#2026')).ok, true, 'Tenant Humas must pass first-login password gate for task ID isolation');
+    const foreignTask = await humasPortal.Repo.call('updatePublicHealthTask', { task_id: task.data.task.id, status: 'IN_PROGRESS', owner: 'humas_publictask_e2e' });
+    const missingTask = await humasPortal.Repo.call('updatePublicHealthTask', { task_id: 'PHT-NOT-REAL', status: 'IN_PROGRESS', owner: 'humas_publictask_e2e' });
+    assert.strictEqual(foreignTask.code, 'NOT_FOUND', 'Tenant Humas cannot distinguish a foreign task ID from a missing one');
+    assert.strictEqual(missingTask.code, foreignTask.code, 'Foreign and missing public health task IDs return the same status');
+
+    const setting = gas.context.dbFindOne('Sheet_Settings', { key: 'PUBLIC_MODULE_LAYOUT_DRAFT', wilayah_id: 'DPP_PUSAT' });
+    assert.ok(setting, 'Synthetic V37 draft setting exists');
+    gas.context.dbUpdate('Sheet_Settings', 'key', 'PUBLIC_MODULE_LAYOUT_DRAFT', { value: '[]' });
+    const recheck = await adminPortal.Repo.call('auditPublicReferences', { wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(recheck.ok, true, `V37 recheck succeeds: ${recheck.error}`);
+    const resolved = recheck.data.tasks.find(item => item.id === task.data.task.id);
+    assert.strictEqual(resolved.status, 'RESOLVED', 'Fixed reference is automatically resolved on recheck');
+    assert.ok(resolved.checked_at, 'Resolved task records recheck time');
+  });
+
+  await test('E2E-29 (V38): regional slug aliases and payment destination tenant isolation', async () => {
+    const adminPortal = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    const publicClient = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    assert.strictEqual((await adminPortal.Auth.login('admin', adminNewPass)).ok, true, 'Superadmin login for V38');
+    const originalSlug = 'jabodetabek';
+    const nextSlug = 'jabodetabek-v38';
+    const rename = await adminPortal.Repo.call('updateWilayah', { id: 'DPW_JABO', slug: nextSlug });
+    assert.strictEqual(rename.ok, true, `DPW slug change succeeds: ${rename.error}`);
+
+    const aliases = await publicClient.ApiClient.request('getWilayahList', {});
+    const jabo = aliases.data.list.find(item => item.id === 'DPW_JABO');
+    assert.ok(jabo && Array.isArray(jabo.slug_aliases) && jabo.slug_aliases.includes(originalSlug), `Old slug is retained as an alias to the stable tenant ID: ${JSON.stringify(jabo || aliases)}`);
+    const oldUrl = await publicClient.ApiClient.request('getPublicContent', { wilayah: originalSlug });
+    const newUrl = await publicClient.ApiClient.request('getPublicContent', { wilayah: nextSlug });
+    assert.strictEqual(oldUrl.data.wilayah.id, 'DPW_JABO', 'Old slug resolves directly to the canonical DPW');
+    assert.strictEqual(newUrl.data.wilayah.id, 'DPW_JABO', 'New slug resolves to the same DPW');
+
+    const reserved = await adminPortal.Repo.call('registerNewWilayah', { kode: 'ALIASV38', nama: 'Uji Alias V38', slug: originalSlug });
+    assert.strictEqual(reserved.ok, false, 'A historical alias cannot be reused by another tenant');
+    assert.strictEqual(reserved.code, 'VALIDATION');
+
+    const dppAccounts = await publicClient.ApiClient.request('getPublicPaymentAccounts', { wilayah: 'pusat' });
+    const dpwAccounts = await publicClient.ApiClient.request('getPublicPaymentAccounts', { wilayah: nextSlug });
+    assert.strictEqual(dppAccounts.ok, true, `DPP payment account endpoint succeeds: ${dppAccounts.error}`);
+    assert.ok(dppAccounts.data.accounts.every(account => account.wilayah_id === 'DPP_PUSAT'), 'DPP response contains DPP records only');
+    assert.strictEqual(dpwAccounts.ok, true, `DPW payment account endpoint succeeds: ${dpwAccounts.error}`);
+    assert.ok(dpwAccounts.data.accounts.every(account => account.wilayah_id === 'DPW_JABO'), 'DPW response contains DPW records only');
+    assert.strictEqual(dpwAccounts.data.accounts.length, 0, 'DPW without its own account does not inherit the DPP account');
+
+    const donation = await publicClient.ApiClient.request('submitPublicDonationIntent', {
+      wilayah_id: 'DPW_JABO', nominal: 25000, donor_name: 'Penguji V38',
+      kantong_syariah: 'INFAQ_DAKWAH', inv_id: 'E2E-V38-DONATION-01'
+    });
+    assert.strictEqual(donation.ok, false, 'Donation submission is rejected without an active same-tenant bank account');
+    assert.strictEqual(donation.code, 'PAYMENT_DESTINATION_UNAVAILABLE');
+
+    const restore = await adminPortal.Repo.call('updateWilayah', { id: 'DPW_JABO', slug: originalSlug });
+    assert.strictEqual(restore.ok, true, `Restore DPW canonical slug: ${restore.error}`);
+    const finalAliases = await publicClient.ApiClient.request('getWilayahList', {});
+    const finalJabo = finalAliases.data.list.find(item => item.id === 'DPW_JABO');
+    assert.ok(finalJabo.slug_aliases.includes(nextSlug), 'Intermediate slug remains a direct stable-ID alias after restore');
+  });
+
+  await test('E2E-30 (V39): editorial unit is explicit and original author survives handoff edits', async () => {
+    const adminPortal = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    assert.strictEqual((await adminPortal.Auth.login('admin', adminNewPass)).ok, true, 'Superadmin login for V39');
+    const missingUnit = await adminPortal.Repo.call('savePublicContent', { kategori: 'WARTA', status: 'PUBLISHED', judul: 'Unit kosong V39', konten: 'Uji unit eksplisit.' });
+    assert.strictEqual(missingUnit.ok, false, 'Publishing without a unit is blocked');
+    assert.strictEqual(missingUnit.code, 'VALIDATION');
+
+    const created = await adminPortal.Repo.call('savePublicContent', { wilayah_id: 'DPP_PUSAT', kategori: 'WARTA', status: 'PUBLISHED', judul: 'Uji pemilik konten V39', konten: 'Versi pertama.' });
+    assert.strictEqual(created.ok, true, `Published content with explicit unit succeeds: ${created.error}`);
+    const originalAuthor = created.data.content.author;
+    const editorialSchedule = gas.context.dbFindOne('Sheet_EditorialSchedule', { content_id: created.data.content.id });
+    assert.strictEqual(editorialSchedule[8], 'admin', 'An active same-tenant editor is recorded as responsible owner');
+    const updated = await adminPortal.Repo.call('updatePublicContent', { id: created.data.content.id, wilayah_id: 'DPP_PUSAT', kategori: 'WARTA', status: 'PUBLISHED', judul: 'Uji pemilik konten V39 diperbarui', konten: 'Versi kedua.' });
+    assert.strictEqual(updated.ok, true, `Content handoff edit succeeds: ${updated.error}`);
+    assert.strictEqual(updated.data.content.author, originalAuthor, 'Original content author remains unchanged after later edits');
+    const revisions = await adminPortal.Repo.call('getPublicContentRevisions', { id: created.data.content.id });
+    assert.strictEqual(revisions.ok, true, 'Revision history remains available after editing');
+    assert.ok(revisions.data.revisions.some(item => item.changed_by === 'admin'), 'The editing responsible user is retained in revision history');
+  });
+
+  await test('E2E-31 (V40): public article deep links and in-app share fallback carry no session token', async () => {
+    const fs = await import('node:fs');
+    const publicHtml = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+    const publicApp = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+    assert.ok(publicHtml.includes('data-action="share-warta-url"'), 'Public article reader exposes native share action');
+    assert.ok(publicHtml.includes('data-action="copy-warta-url"'), 'Public article reader retains copy-link fallback');
+    assert.ok(publicApp.includes("navigator.share({ title, text: title, url: shareUrl })"), 'Supported mobile browsers can share through the native share sheet');
+    assert.ok(publicApp.includes("if (error && error.name === 'AbortError') return"), 'User cancellation does not create a spurious copy');
+    assert.ok(publicApp.includes("route.startsWith('#/warta/')"), 'A shared article hash route opens directly from social in-app browsers');
+    const shareBuilder = publicApp.match(/const shareUrl =[\s\S]*?(?=\n\s*if \(tagEl\))/);
+    assert.ok(shareBuilder && shareBuilder[0].includes('#/warta/') && !shareBuilder[0].includes('token='), 'Public article share links do not carry portal session tokens');
+    assert.ok(publicApp.includes("tenantHostResolution = 'blocked'"), 'Unknown or foreign hosts fail closed instead of falling back to DPP');
+    assert.ok(publicApp.includes("if (tenantHostResolution === 'checking' || tenantHostResolution === 'blocked') return null"), 'A blocked host cannot resolve a fallback tenant during async loading');
+    assert.ok(publicApp.includes("document.body.classList.add('public-tenant-host-blocked')"), 'Blocked host hides public tenant content while showing an unavailable-address message');
+  });
+
+  await test('E2E-32 (V41): nonadmin dashboard defaults to role context and three priorities', async () => {
+    const fs = await import('node:fs');
+    const portalHtml = fs.readFileSync(new URL('../portal/index.html', import.meta.url), 'utf8');
+    const dashboardSrc = fs.readFileSync(new URL('../portal/workspaces/dashboard.js', import.meta.url), 'utf8');
+    assert.ok(portalHtml.includes('id="dashboard-simple-context"'), 'Dashboard has a dedicated region and role context panel');
+    assert.ok(portalHtml.includes('id="dashboard-daily-actions"'), 'Dashboard has one role-specific daily officer section');
+    assert.ok(portalHtml.includes('<details id="dashboard-advanced-summary"'), 'Additional statistics are collapsed behind a details disclosure');
+    assert.ok(dashboardSrc.includes('const simpleMode = user.role !== \'superadmin\''), 'Nonadmin accounts use simple dashboard mode by default');
+    assert.ok(dashboardSrc.includes('actionItems.slice(0, 3)'), 'Simple dashboard shows no more than three priority cards');
+    assert.ok(dashboardSrc.includes('renderDailyOfficerActions(user, scopeLabel)'), 'Daily executive roles receive one contextual extra section');
+    assert.ok(dashboardSrc.includes('advancedSummary.open = !simpleMode'), 'Advanced summaries stay collapsed for nonadmins and open for superadmin');
+  });
+
+  await test('E2E-33 (V42): contextual help can be skipped and reopened without form reset', async () => {
+    const fs = await import('node:fs');
+    const portalHtml = fs.readFileSync(new URL('../portal/index.html', import.meta.url), 'utf8');
+    const portalApp = fs.readFileSync(new URL('../portal/app.js', import.meta.url), 'utf8');
+    assert.ok(portalHtml.includes('id="modal-context-help"'), 'A reusable accessible help dialog exists');
+    assert.ok(portalHtml.includes('Lewati panduan') && portalHtml.includes('Kembali ke tugas'), 'Help can be dismissed and returned from');
+    assert.ok(portalHtml.includes("App.openContextHelp('dashboard')"), 'Help can be reopened next to priorities');
+    const helpFunction = portalApp.match(/function openContextHelp\([\s\S]*?\n  \}/);
+    assert.ok(helpFunction, 'Context help handler exists');
+    assert.ok(helpFunction[0].includes('modal.classList.remove(\'hidden\')'), 'Help handler opens the dialog');
+    assert.ok(!helpFunction[0].includes('.reset(') && !helpFunction[0].includes('form.reset'), 'Help open/close logic does not clear task form input');
+    for (const role of ['ketua', 'sekretaris', 'bendahara', 'ketua_divisi']) assert.ok(helpFunction[0].includes(`${role}:`), `Role-specific guidance exists for ${role}`);
+  });
+
+  await test('E2E-34 (V43): high-impact confirmations include context and server rejects stale or self approval', async () => {
+    const fs = await import('node:fs');
+    const portalHtml = fs.readFileSync(new URL('../portal/index.html', import.meta.url), 'utf8');
+    const portalApp = fs.readFileSync(new URL('../portal/app.js', import.meta.url), 'utf8');
+    assert.ok(portalHtml.includes('id="confirm-dialog-context"'), 'Confirmation dialog has structured impact context');
+    for (const field of ['Pelaku', 'Unit kerja', 'Objek', 'Akibat']) assert.ok(portalApp.includes(`['${field}'`), `Confirmation context includes ${field}`);
+    assert.ok(portalApp.includes("if (confirmCallback)"), 'Only the explicit confirm action runs the mutation callback');
+    assert.ok(portalApp.includes("['Nominal'") && portalApp.includes("['Hak yang digunakan'"), 'Amount and permission are shown when supplied');
+
+    const ketuaPortal = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    await ketuaPortal.Auth.login('ketua_e2e', createdUsers.ketua_e2e.newPassword);
+    gas.context.dbInsert('Sheet_Surat', ['SRT-V43-SELF', 'DPP_PUSAT', '', 'Surat Tugas', 'Naskah pembuat sendiri', 'DPP', '20-12-2026', '', '{}', 'AJUKAN', '', '', '', 'ketua_e2e', '20-12-2026 12:00:00', '']);
+    const selfVersion = (await ketuaPortal.Repo.call('getSuratList', {})).data.list.find(row => row.id === 'SRT-V43-SELF').version;
+    const selfApproval = await ketuaPortal.Repo.call('approveSurat', { surat_id: 'SRT-V43-SELF', is_approved: true, expected_version: selfVersion });
+    assert.strictEqual(selfApproval.ok, false, 'Author cannot approve their own submitted letter');
+    assert.strictEqual(selfApproval.code, 'FORBIDDEN_ROLE');
+    assert.strictEqual(gas.context.dbFindOne('Sheet_Surat', { id: 'SRT-V43-SELF' })[9], 'AJUKAN', 'Self-approval rejection leaves status unchanged');
+
+    gas.context.dbInsert('Sheet_Surat', ['SRT-V43-STALE', 'DPP_PUSAT', '', 'Surat Tugas', 'Perihal sebelum perubahan', 'DPP', '20-12-2026', '', '{}', 'AJUKAN', '', '', '', 'sekretaris_e2e', '20-12-2026 12:00:00', '']);
+    const staleRow = (await ketuaPortal.Repo.call('getSuratList', {})).data.list.find(row => row.id === 'SRT-V43-STALE');
+    gas.context.dbUpdate('Sheet_Surat', 'id', 'SRT-V43-STALE', { perihal: 'Perihal setelah perubahan' });
+    const staleApproval = await ketuaPortal.Repo.call('approveSurat', { surat_id: 'SRT-V43-STALE', is_approved: true, expected_version: staleRow.version });
+    assert.strictEqual(staleApproval.ok, false, 'Approval using an old letter snapshot is blocked');
+    assert.strictEqual(staleApproval.code, 'STALE_RECORD');
+    assert.strictEqual(gas.context.dbFindOne('Sheet_Surat', { id: 'SRT-V43-STALE' })[9], 'AJUKAN', 'Stale rejection leaves status unchanged');
+
+    const bendaharaPortal = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    await bendaharaPortal.Auth.login('bendahara_e2e', createdUsers.bendahara_e2e.newPassword);
+    gas.context.dbInsert('Sheet_Keuangan', ['KEU-V43-STALE', 'DPP_PUSAT', 'BKM-V43', 'MASUK', 'INFAQ_DAKWAH', 'Uji snapshot kas', 150000, '20-12-2026', 'Bukti uji V43', '', 'VERIFIKASI_BENDAHARA', '', '', '', '20-12-2026 12:00:00', 'PUBLIK']);
+    const staleKas = await bendaharaPortal.Repo.call('verifyKasBendahara', { keuangan_id: 'KEU-V43-STALE', is_verified: true, expected_status: 'APPROVED', expected_nominal: 150000, expected_wilayah_id: 'DPP_PUSAT' });
+    assert.strictEqual(staleKas.ok, false, 'Stale kas snapshot is blocked');
+    assert.strictEqual(staleKas.code, 'STALE_RECORD');
+    assert.strictEqual(gas.context.dbFindOne('Sheet_Keuangan', { id: 'KEU-V43-STALE' })[10], 'VERIFIKASI_BENDAHARA', 'Stale kas rejection leaves status unchanged');
+  });
+
   await test('E2E-24 (v3.6.0 Security & Workflow Regressions): unauth RSVP bypass block, password gate, SE letter, ALL write reject, LPJ guard, NIK 16, TENANT settings isolation', async () => {
     const publicClient = createPortalVm({
       fetchImpl: fetchShim,
@@ -1943,18 +2745,18 @@ async function test(name, fn) {
     });
     await adminPortal.Auth.login('admin', adminNewPass);
 
-    const freshUsr = await adminPortal.Repo.call('saveUser', {
+    const freshUsr = seedSyntheticUser({
       username: 'pwd_gate_ketua_e2e',
       fullname: 'Ketua Pwd Gate E2E',
       role: 'ketua',
-      wilayah_id: 'DPP_PUSAT'
+      wilayah_id: 'DPP_PUSAT',
+      must_change_password: true
     });
-    assert.strictEqual(freshUsr.ok, true, 'Create pwd_gate_ketua_e2e');
     const gatePortal = createPortalVm({
       fetchImpl: fetchShim,
       initialLocalStorage: { siap_apii_api_url: '/api' }
     });
-    const gateLogin = await gatePortal.Auth.login('pwd_gate_ketua_e2e', freshUsr.data.temp_password);
+    const gateLogin = await gatePortal.Auth.login('pwd_gate_ketua_e2e', freshUsr.password);
     assert.strictEqual(gateLogin.ok, true, 'Temporary login succeeds');
     const gatedOverview = await gatePortal.ApiClient.request('getNationalOverview', {}, {
       token: gatePortal.Auth.getToken()
@@ -1984,6 +2786,10 @@ async function test(name, fn) {
       initialLocalStorage: { siap_apii_api_url: '/api' }
     });
     await ketPortal.Auth.login('ketua_e2e', createdUsers.ketua_e2e.newPassword);
+
+    const nonAdminSettings = await ketPortal.Repo.call('getSettings', {});
+    assert.strictEqual(nonAdminSettings.ok, false, 'Non-superadmin must not read cross-region settings');
+    assert.strictEqual(nonAdminSettings.code, 'FORBIDDEN_ROLE');
 
     const seDraft = await sekPortal.Repo.call('saveSurat', {
       wilayah_id: 'DPP_PUSAT',
@@ -2103,6 +2909,426 @@ async function test(name, fn) {
     assert.strictEqual(settingsRes.ok, true, 'getSettings must succeed');
     assert.strictEqual(String(settingsRes.data.settings.KOP_TELEPON || '').replace(/^'/, ''), '+62 21 7777 8888', 'DPP_PUSAT KOP_TELEPON must remain isolated');
     assert.strictEqual(String(settingsRes.data.settings.tenants?.DPW_JABO?.KOP_TELEPON || '').replace(/^'/, ''), '+62 21 8888 7777', 'DPW_JABO scoped KOP_TELEPON must be preserved');
+
+    // 7. Humas may change public feature switches only inside its assigned tenant.
+    const dppFeatureBaseline = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_SHOW_WARTA: 'TRUE' }
+    });
+    assert.strictEqual(dppFeatureBaseline.ok, true, 'Set explicit DPP public feature baseline');
+    const oversizedPublicCopy = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_SECTION_COPY: JSON.stringify({ hero_title: 'x'.repeat(181) }) }
+    });
+    assert.strictEqual(oversizedPublicCopy.ok, false, 'Oversized public copy must be rejected server-side');
+    assert.strictEqual(oversizedPublicCopy.code, 'VALIDATION');
+    const unknownPublicCopyField = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_SECTION_COPY: JSON.stringify({ arbitrary_html: '<script>bad()</script>' }) }
+    });
+    assert.strictEqual(unknownPublicCopyField.ok, false, 'Unknown public copy fields must be rejected server-side');
+    assert.strictEqual(unknownPublicCopyField.code, 'VALIDATION');
+    const humasUser = seedSyntheticUser({
+      username: 'humas_tenant_e2e', fullname: 'Humas Tenant E2E', role: 'ketua_divisi',
+      divisi: 'humas', wilayah_id: 'DPW_JABO'
+    });
+    const humasPortal = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    await humasPortal.Auth.login('humas_tenant_e2e', humasUser.password);
+    const humasPasswordChange = await humasPortal.Auth.changePassword(humasUser.password, 'HumasTenant#2026');
+    assert.strictEqual(humasPasswordChange.ok, true, 'Humas account must pass first-login password gate');
+    const humasSnapshot = await humasPortal.Repo.call('getPublicBrandingSettings', { wilayah_id: 'DPW_JABO' });
+    assert.strictEqual(humasSnapshot.ok, true, `Humas may read its public feature snapshot: ${humasSnapshot.error}`);
+    assert.strictEqual(humasSnapshot.data.settings.tenants.DPW_JABO.PUBLIC_SHOW_WARTA, 'TRUE', 'Tenant inherits active DPP public feature by default');
+
+    const catalogWindow = {};
+    vm.runInNewContext(fs.readFileSync('public/module-catalog.js', 'utf8'), { window: catalogWindow });
+    const defaultModuleLayout = catalogWindow.PublicModuleLayoutDefaults().map((row, index) => ({ ...row, order: index }));
+    const photoModuleIndex = defaultModuleLayout.findIndex(row => row.id === 'foto_utama');
+    assert.ok(photoModuleIndex >= 0, 'Shared module catalog must include foto_utama');
+    const dppPhotoLayout = defaultModuleLayout.map(row => ({ ...row }));
+    dppPhotoLayout[photoModuleIndex] = { ...dppPhotoLayout[photoModuleIndex], visible: true, title: 'Foto kegiatan nasional', body: 'Dokumentasi kegiatan APII.' };
+    const galleryIndex = dppPhotoLayout.findIndex(row => row.id === 'galeri_foto');
+    dppPhotoLayout[galleryIndex] = { ...dppPhotoLayout[galleryIndex], visible: true, items: [{ title: 'Kegiatan DPP', body: 'Dokumentasi nasional.', media_url: './media/dpp.jpg', image_alt: 'Kegiatan DPP' }] };
+    const dppModuleSave = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_MODULE_LAYOUT: JSON.stringify(dppPhotoLayout) }
+    });
+    assert.strictEqual(dppModuleSave.ok, true, `DPP may publish a valid module layout: ${dppModuleSave.error}`);
+    const dpwPhotoLayout = dppPhotoLayout.map(row => ({ ...row }));
+    dpwPhotoLayout[photoModuleIndex] = { ...dpwPhotoLayout[photoModuleIndex], source: 'tenant', visible: true, title: 'Kegiatan Jabodetabek', body: '<script>alert(1)</script> Kegiatan wilayah.' };
+    dpwPhotoLayout[galleryIndex] = { ...dpwPhotoLayout[galleryIndex], source: 'tenant', visible: true, items: [
+      { title: 'Kajian pertama', body: 'Ringkasan satu.', media_url: './media/kajian-1.jpg', image_alt: 'Kajian pertama' },
+      { title: 'Kajian kedua', body: 'Ringkasan dua.', media_url: 'https://example.org/kajian-2.jpg', image_alt: 'Kajian kedua' }
+    ] };
+    const humasModuleSave = await humasPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_MODULE_LAYOUT_DRAFT: JSON.stringify(dpwPhotoLayout) }
+    });
+    assert.strictEqual(humasModuleSave.ok, true, `Humas may submit an available tenant module draft: ${humasModuleSave.error}`);
+    const moduleDraftSnapshot = await humasPortal.Repo.call('getPublicBrandingSettings', { wilayah_id: 'DPW_JABO' });
+    assert.strictEqual(moduleDraftSnapshot.ok, true, 'Humas can read its pending module draft status');
+    const storedModuleDraft = moduleDraftSnapshot.data.settings.tenants.DPW_JABO.PUBLIC_MODULE_LAYOUT_DRAFT;
+    let parsedModuleDraft = JSON.parse(storedModuleDraft);
+    if (!Array.isArray(parsedModuleDraft) && Array.isArray(parsedModuleDraft.modules)) parsedModuleDraft = parsedModuleDraft.modules;
+    assert.ok(Array.isArray(parsedModuleDraft) && parsedModuleDraft.some(row => row.id === 'foto_utama' && row.title === 'Kegiatan Jabodetabek'), 'Pending module draft must be returned to its tenant editor');
+    const dpwPublicModules = await publicClient.ApiClient.request('getPublicContent', { wilayah: 'jabodetabek' });
+    assert.strictEqual(dpwPublicModules.ok, true, 'Public DPW config must load tenant module settings');
+    const effectivePhotoModule = dpwPublicModules.data.public_config.module_layout.find(row => row.id === 'foto_utama');
+    assert.strictEqual(effectivePhotoModule.visible, true, 'Enabled DPP module can be shown by DPW');
+    assert.strictEqual(effectivePhotoModule.title, 'Foto kegiatan nasional', 'Unapproved DPW module draft must not replace public content');
+    const directHumasPublish = await humasPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_MODULE_LAYOUT: JSON.stringify(dpwPhotoLayout) }
+    });
+    assert.strictEqual(directHumasPublish.ok, false, 'Humas must not publish module changes directly');
+    assert.strictEqual(directHumasPublish.code, 'FORBIDDEN_ROLE');
+    const adminModulePublish = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_MODULE_LAYOUT: JSON.stringify(dpwPhotoLayout), PUBLIC_MODULE_LAYOUT_DRAFT: '' }
+    });
+    assert.strictEqual(adminModulePublish.ok, true, `Superadmin approval must publish valid DPW module draft: ${adminModulePublish.error}`);
+    const dpwPublishedModules = await publicClient.ApiClient.request('getPublicContent', { wilayah: 'jabodetabek' });
+    assert.strictEqual(dpwPublishedModules.ok, true, 'Published DPW module config must load');
+    const publishedPhotoModule = dpwPublishedModules.data.public_config.module_layout.find(row => row.id === 'foto_utama');
+    assert.strictEqual(publishedPhotoModule.title, 'Kegiatan Jabodetabek', 'Approved module content must become visible on the tenant public site');
+    assert.ok(publishedPhotoModule.body.includes('<script>'), 'Plain module content is returned as text for runtime HTML escaping');
+    assert.strictEqual(dpwPublishedModules.data.public_config.module_layout.find(row => row.id === 'galeri_foto').items.length, 2, 'Repeatable photo module must support multiple tenant records');
+    const revisedDpwLayout = dpwPhotoLayout.map(row => ({ ...row }));
+    revisedDpwLayout[photoModuleIndex] = { ...revisedDpwLayout[photoModuleIndex], title: 'Kegiatan Jabodetabek revisi' };
+    const secondModulePublish = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_MODULE_LAYOUT: JSON.stringify(revisedDpwLayout) }
+    });
+    assert.strictEqual(secondModulePublish.ok, true, 'Superadmin can publish a later module revision');
+    const moduleAudit = await adminPortal.Repo.call('getSettingsAudit', {});
+    assert.strictEqual(moduleAudit.ok, true, 'Superadmin can read module version history');
+    const priorModuleVersion = moduleAudit.data.list.find(row => row.key === 'PUBLIC_MODULE_LAYOUT' && row.wilayah_id === 'DPW_JABO' && row.old_value);
+    assert.ok(priorModuleVersion, 'Published module change must preserve its previous value in settings audit');
+    const restoreModuleVersion = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_MODULE_LAYOUT: priorModuleVersion.old_value }
+    });
+    assert.strictEqual(restoreModuleVersion.ok, true, `Previous module version can be restored: ${restoreModuleVersion.error}`);
+    const restoredPublicModules = await publicClient.ApiClient.request('getPublicContent', { wilayah: 'jabodetabek' });
+    assert.strictEqual(restoredPublicModules.data.public_config.module_layout.find(row => row.id === 'foto_utama').title, 'Kegiatan Jabodetabek', 'Restoring a prior module layout restores its public content');
+    const lockedModuleLayout = dpwPhotoLayout.map(row => ({ ...row }));
+    lockedModuleLayout[photoModuleIndex] = { ...lockedModuleLayout[photoModuleIndex], source: 'locked' };
+    const lockedModuleSave = await humasPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_MODULE_LAYOUT_DRAFT: JSON.stringify(lockedModuleLayout) }
+    });
+    assert.strictEqual(lockedModuleSave.ok, false, 'DPW must not set DPP-only locked module source');
+    assert.strictEqual(lockedModuleSave.code, 'VALIDATION');
+    const unsafeModuleLayout = dpwPhotoLayout.map(row => ({ ...row }));
+    unsafeModuleLayout[photoModuleIndex] = { ...unsafeModuleLayout[photoModuleIndex], image_url: 'javascript:alert(1)' };
+    const unsafeModuleSave = await humasPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_MODULE_LAYOUT_DRAFT: JSON.stringify(unsafeModuleLayout) }
+    });
+    assert.strictEqual(unsafeModuleSave.ok, false, 'Unsafe module image URL must be rejected server-side');
+    assert.strictEqual(unsafeModuleSave.code, 'VALIDATION');
+    const duplicateModuleOrder = dpwPhotoLayout.map(row => ({ ...row }));
+    duplicateModuleOrder[photoModuleIndex] = { ...duplicateModuleOrder[photoModuleIndex], order: 0 };
+    const duplicateModuleOrderSave = await humasPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_MODULE_LAYOUT_DRAFT: JSON.stringify(duplicateModuleOrder) }
+    });
+    assert.strictEqual(duplicateModuleOrderSave.ok, false, 'Duplicate module order must be rejected');
+    assert.strictEqual(duplicateModuleOrderSave.code, 'VALIDATION');
+    const excessGalleryLayout = dpwPhotoLayout.map(row => ({ ...row }));
+    excessGalleryLayout[galleryIndex] = { ...excessGalleryLayout[galleryIndex], items: Array.from({ length: 9 }, (_, index) => ({ title: `Foto ${index + 1}` })) };
+    const excessGallerySave = await humasPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_MODULE_LAYOUT_DRAFT: JSON.stringify(excessGalleryLayout) }
+    });
+    assert.strictEqual(excessGallerySave.ok, false, 'Repeatable modules must reject more than eight records');
+    assert.strictEqual(excessGallerySave.code, 'VALIDATION');
+    const nonRepeatableItemsLayout = dpwPhotoLayout.map(row => ({ ...row }));
+    nonRepeatableItemsLayout[photoModuleIndex] = { ...nonRepeatableItemsLayout[photoModuleIndex], items: [{ title: 'Tidak diizinkan' }] };
+    const nonRepeatableItemsSave = await humasPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_MODULE_LAYOUT_DRAFT: JSON.stringify(nonRepeatableItemsLayout) }
+    });
+    assert.strictEqual(nonRepeatableItemsSave.ok, false, 'Only catalogued repeatable modules may contain multiple records');
+    assert.strictEqual(nonRepeatableItemsSave.code, 'VALIDATION');
+
+    const tenantFeatureSave = await humasPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_SHOW_WARTA: 'FALSE', PUBLIC_SECTION_ORDER: JSON.stringify(['warta', 'beranda', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak']) }
+    });
+    assert.strictEqual(tenantFeatureSave.ok, true, `Humas may save feature settings for assigned tenant: ${tenantFeatureSave.error}`);
+    const duplicateSectionOrder = await humasPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_SECTION_ORDER: JSON.stringify(['beranda', 'warta', 'warta', 'daftar', 'layanan', 'verifikasi', 'kontak']) }
+    });
+    assert.strictEqual(duplicateSectionOrder.ok, false, 'Duplicate public sections must be rejected instead of silently normalized');
+    assert.strictEqual(duplicateSectionOrder.code, 'VALIDATION');
+    const incompleteSectionOrder = await humasPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_SECTION_ORDER: JSON.stringify(['beranda', 'warta', 'infaq']) }
+    });
+    assert.strictEqual(incompleteSectionOrder.ok, false, 'Incomplete public section order must be rejected');
+    assert.strictEqual(incompleteSectionOrder.code, 'VALIDATION');
+    const crossTenantFeatureSave = await humasPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_SHOW_WARTA: 'FALSE' }
+    });
+    assert.strictEqual(crossTenantFeatureSave.ok, false, 'Humas must not change DPP public feature controls');
+    assert.ok(['FORBIDDEN_TENANT', 'FORBIDDEN_SCOPE'].includes(crossTenantFeatureSave.code), `Cross-tenant write must be denied, got ${crossTenantFeatureSave.code}`);
+    const privilegedSettingSave = await humasPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { KOP_TELEPON: 'forbidden' }
+    });
+    assert.strictEqual(privilegedSettingSave.ok, false, 'Humas must not change unrelated system settings');
+    assert.strictEqual(privilegedSettingSave.code, 'FORBIDDEN_ROLE');
+
+    const dppDisableFeature = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_SHOW_WARTA: 'FALSE' }
+    });
+    assert.strictEqual(dppDisableFeature.ok, true, 'DPP can set the national availability ceiling');
+    const humasReopenFeature = await humasPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_SHOW_WARTA: 'TRUE' }
+    });
+    assert.strictEqual(humasReopenFeature.ok, false, 'DPW cannot reopen a feature disabled by DPP');
+    assert.strictEqual(humasReopenFeature.code, 'FEATURE_LOCKED_BY_DPP');
+    const disabledDppModuleLayout = dppPhotoLayout.map(row => ({ ...row }));
+    disabledDppModuleLayout[photoModuleIndex] = { ...disabledDppModuleLayout[photoModuleIndex], visible: false };
+    const dppDisableModule = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_MODULE_LAYOUT: JSON.stringify(disabledDppModuleLayout) }
+    });
+    assert.strictEqual(dppDisableModule.ok, true, 'DPP may disable national module availability');
+    const humasReopenModule = await humasPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_MODULE_LAYOUT_DRAFT: JSON.stringify(dpwPhotoLayout) }
+    });
+    assert.strictEqual(humasReopenModule.ok, false, 'DPW cannot reopen a module disabled by DPP');
+    assert.strictEqual(humasReopenModule.code, 'FEATURE_LOCKED_BY_DPP');
+    const allModulesDisabledByDpp = dppPhotoLayout.map(row => ({ ...row, visible: false }));
+    const disableAllModules = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_MODULE_LAYOUT: JSON.stringify(allModulesDisabledByDpp) }
+    });
+    assert.strictEqual(disableAllModules.ok, true, `DPP can establish a fully disabled catalog for lock testing: ${disableAllModules.error}`);
+    const draftBeforeLockSweep = (await humasPortal.Repo.call('getPublicBrandingSettings', { wilayah_id: 'DPW_JABO' })).data.settings.tenants.DPW_JABO.PUBLIC_MODULE_LAYOUT_DRAFT;
+    for (const lockedRow of defaultModuleLayout) {
+      const oneModuleReopened = defaultModuleLayout.map(row => ({ ...row, source: 'tenant', visible: row.id === lockedRow.id }));
+      const blockedModuleDraft = await humasPortal.Repo.call('saveSettings', {
+        wilayah_id: 'DPW_JABO', settings: { PUBLIC_MODULE_LAYOUT_DRAFT: JSON.stringify(oneModuleReopened) }
+      });
+      assert.strictEqual(blockedModuleDraft.ok, false, `DPW draft cannot reopen DPP-disabled module ${lockedRow.id}`);
+      assert.strictEqual(blockedModuleDraft.code, 'FEATURE_LOCKED_BY_DPP', `Module ${lockedRow.id} must return the DPP lock code`);
+    }
+    const draftAfterLockSweep = (await humasPortal.Repo.call('getPublicBrandingSettings', { wilayah_id: 'DPW_JABO' })).data.settings.tenants.DPW_JABO.PUBLIC_MODULE_LAYOUT_DRAFT;
+    assert.strictEqual(draftAfterLockSweep, draftBeforeLockSweep, 'Rejected attempts cannot mutate the previously accepted tenant draft');
+    const restoreDppModulesAfterLockSweep = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_MODULE_LAYOUT: JSON.stringify(dppPhotoLayout) }
+    });
+    assert.strictEqual(restoreDppModulesAfterLockSweep.ok, true, `Restore the prior DPP module availability after the sweep: ${restoreDppModulesAfterLockSweep.error}`);
+    const publicConfig = await publicClient.ApiClient.request('getPublicContent', { wilayah: 'jabodetabek' });
+    assert.strictEqual(publicConfig.ok, true, `Read DPW public configuration: ${publicConfig.error}`);
+    assert.strictEqual(publicConfig.data.public_config.show_warta, false, 'Public DPW configuration must respect DPP availability ceiling');
+    assert.deepStrictEqual(
+      Array.from(publicConfig.data.public_config.section_order),
+      ['warta', 'beranda', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak'],
+      'Rejected malformed orders must not change the last valid tenant order'
+    );
+
+    const effectiveSettings = await adminPortal.Repo.call('getSettings', {});
+    assert.strictEqual(effectiveSettings.data.settings.PUBLIC_SHOW_WARTA, 'FALSE', 'DPP public feature retains its explicit national setting');
+    assert.strictEqual(effectiveSettings.data.settings.tenants?.DPW_JABO?.PUBLIC_SHOW_WARTA, 'FALSE', 'DPW public feature override is tenant-scoped');
+  });
+
+  await test('E2E-35 (V44): save-state meanings, last-confirmed timestamp and identical in-flight mutation deduplication', async () => {
+    let requestCount = 0;
+    const delayedFetch = async () => {
+      requestCount++;
+      await new Promise(resolve => setTimeout(resolve, 25));
+      return { ok: true, status: 200, json: async () => ({ ok: true, data: { saved: true } }) };
+    };
+    const portal = createPortalVm({
+      fetchImpl: delayedFetch,
+      initialLocalStorage: { siap_apii_api_url: '/api' }
+    });
+    const payload = { wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_SHOW_WARTA: 'TRUE' } };
+    const first = portal.Repo.call('saveSettings', payload);
+    const repeated = portal.Repo.call('saveSettings', payload);
+    assert.strictEqual(first, repeated, 'Identical mutation during an in-flight request must reuse the same promise');
+    const saved = await first;
+    assert.strictEqual(saved.ok, true, 'Synthetic mutation should resolve as saved');
+    assert.strictEqual(requestCount, 1, 'Only one server request should be sent for identical in-flight mutations');
+
+    const repoSource = fs.readFileSync(path.resolve('portal/repo.js'), 'utf8');
+    const appSource = fs.readFileSync(path.resolve('portal/app.js'), 'utf8');
+    assert.ok(repoSource.includes("state: demo ? 'local' : 'checking'"), 'Repo must distinguish local and server checking states');
+    assert.ok(repoSource.includes("? 'not-sent' : 'uncertain'"), 'Repo must separate not-sent from uncertain network outcomes');
+    assert.ok(appSource.includes('portal:save-state') && appSource.includes('lastConfirmedAt'), 'Portal must announce save state and retain last confirmed save time');
+    assert.ok(appSource.includes('cek daftar sebelum kirim ulang'), 'Uncertain outcomes must advise checking the record before retrying');
+  });
+
+  await test('E2E-36 (V45): workspace resume is session-scoped, filter-only and rechecks access', async () => {
+    const appSource = fs.readFileSync(path.resolve('portal/app.js'), 'utf8');
+    assert.ok(appSource.includes('RESUME_STATE_PREFIX'), 'Resume state must use a dedicated versioned session key');
+    assert.ok(appSource.includes('user.tenantId') && appSource.includes('user.role'), 'Resume state must be isolated by tenant and role');
+    assert.ok(appSource.includes('Auth.canAccessWorkspace(workspaceId)'), 'Restoring a workspace must recheck current access');
+    assert.ok(appSource.includes('captureWorkspaceResume(previousWorkspace)'), 'Leaving a workspace must capture resumable context');
+    assert.ok(appSource.includes('restoreWorkspaceResume(workspaceId, user)'), 'Returning to a workspace must restore resumable context');
+    assert.ok(appSource.includes('restoreResume: true'), 'Browser history navigation must restore the prior workspace context');
+    assert.ok(appSource.includes('filter|search|status|category|date|from|to|periode|sort'), 'Only filter-like controls may be restored');
+    assert.ok(appSource.includes('clearWorkspaceResumeStates();'), 'Logout/account switch must clear session resume state');
+  });
+
+  await test('E2E-37 (V46): absence summary groups current work once and removes reassigned tasks', async () => {
+    const user = { id: 'ketua-v46', username: 'ketua_v46', fullName: 'Ketua V46', role: 'ketua', tenantId: 'DPP_PUSAT' };
+    const priorVisit = Date.now() - 3 * 24 * 60 * 60 * 1000;
+    const portal = createPortalVm({ initialSessionStorage: {
+      'siap_apii_dashboard_last_visit_v1:ketua-v46:DPP_PUSAT:ketua': String(priorVisit)
+    } });
+    const dashboard = portal.win.AppWorkspaces.dashboard;
+    dashboard.beginVisit(user);
+    const formatLocalDate = value => {
+      const d = new Date(value);
+      return `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+    };
+    const overdue = {
+      id: 'SRT-V46-1', tenantId: 'DPP_PUSAT', status: 'AJUKAN', perihal: 'Surat terlambat',
+      assigned_to: 'ketua_v46', due_at: formatLocalDate(Date.now() - 24 * 60 * 60 * 1000),
+      updated_at: formatLocalDate(priorVisit + 60_000)
+    };
+    const transferred = { ...overdue, id: 'SRT-V46-2', assigned_to: 'sekretaris_lain' };
+    const result = dashboard.buildRoleActionItems(user, { surat: [overdue, { ...overdue } , transferred] });
+    assert.strictEqual(result.items.length, 1, 'Duplicate and reassigned records must not appear in the current owner inbox');
+    assert.strictEqual(result.absenceGroups.overdue.length, 1, 'Overdue record must be counted once');
+    assert.strictEqual(result.absenceGroups.changed.length, 0, 'Overdue record must not also appear in the changed group');
+    assert.strictEqual(result.absenceGroups.followUp.length, 0, 'Overdue record must not also appear in follow-up');
+  });
+
+  await test('E2E-38 (V54): simulated quota and sleeping service errors do not become success or retry automatically', async () => {
+    for (const status of [429, 503]) {
+      let requestCount = 0;
+      const serviceErrorFetch = async () => {
+        requestCount++;
+        return { ok: false, status, json: async () => ({ ok: false }) };
+      };
+      const portal = createPortalVm({
+        fetchImpl: serviceErrorFetch,
+        initialLocalStorage: { siap_apii_api_url: '/api' }
+      });
+      const result = await portal.Repo.call('saveSettings', { wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_SHOW_WARTA: 'TRUE' } });
+      assert.strictEqual(result.ok, false, `HTTP ${status} must not be reported as a successful save`);
+      assert.strictEqual(result.code, 'NETWORK', `HTTP ${status} must surface a service/network failure`);
+      assert.strictEqual(requestCount, 1, `HTTP ${status} must not trigger an automatic retry`);
+      assertNoSharedDbLocalStorage(portal.localStorage, `HTTP ${status} service failure`);
+    }
+  });
+
+  await test('E2E-39 (V53 S33/S34): duplicate regional registration is serialized and revoked operator cannot submit stale work', async () => {
+    const adminA = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    const adminB = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    assert.strictEqual((await adminA.Auth.login('admin', adminNewPass)).ok, true, 'First admin session must authenticate');
+    assert.strictEqual((await adminB.Auth.login('admin', adminNewPass)).ok, true, 'Second admin session must authenticate');
+
+    const candidate = { kode: 'S33RACE', nama: 'Wilayah sintetis S33', slug: 'wilayah-s33-race' };
+    const [firstRegistration, secondRegistration] = await Promise.all([
+      adminA.Repo.call('registerNewWilayah', candidate),
+      adminB.Repo.call('registerNewWilayah', candidate)
+    ]);
+    const registrationResults = [firstRegistration, secondRegistration];
+    assert.strictEqual(registrationResults.filter(result => result.ok).length, 1, 'Concurrent duplicate registration must create exactly one effective tenant');
+    assert.strictEqual(registrationResults.filter(result => !result.ok && result.code === 'VALIDATION').length, 1, 'The second registration must receive a clear duplicate rejection');
+    assert.strictEqual(gas.context.dbFind('Sheet_Wilayah', { id: 'DPW_S33RACE' }).length, 1, 'Only one tenant row may be committed');
+
+    const tempUser = seedSyntheticUser({
+      username: 's34_revoked_submitter', fullname: 'Penguji S34', role: 'sekretaris', wilayah_id: 'DPP_PUSAT'
+    });
+    const operator = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    assert.strictEqual((await operator.Auth.login('s34_revoked_submitter', tempUser.password)).ok, true, 'Operator session must authenticate');
+    assert.strictEqual((await operator.Auth.changePassword(tempUser.password, 'S34Operator#2026')).ok, true, 'Operator must pass first-login password gate');
+    const openDraft = { wilayah_id: 'DPP_PUSAT', tipe: 'Surat Tugas', perihal: 'Draf terbuka sebelum sesi dicabut', tujuan: 'Arsip uji' };
+    const existingRead = await operator.Repo.call('getSuratList', {});
+    assert.strictEqual(existingRead.ok, true, 'Protected workspace is available before revocation');
+
+    const sessions = await adminA.Repo.call('getActiveSessions', {});
+    assert.strictEqual(sessions.ok, true, 'Administrator can inspect active sessions');
+    const target = (sessions.data.sessions || []).find(item => item.username === 's34_revoked_submitter');
+    assert.ok(target?.session_id, 'Temporary operator session must be discoverable by opaque session ID');
+    const revoked = await adminA.Repo.call('revokeSession', { session_id: target.session_id });
+    assert.strictEqual(revoked.ok, true, `Revoke operator session: ${revoked.error}`);
+
+    const staleSubmit = await operator.Repo.call('saveSurat', openDraft);
+    assert.strictEqual(staleSubmit.ok, false, 'Open form cannot submit after the operator session has been revoked');
+    assert.strictEqual(staleSubmit.code, 'AUTH_EXPIRED', 'Stale form submission must request reauthentication');
+    assert.strictEqual(gas.context.dbFind('Sheet_Surat', { perihal: openDraft.perihal }).length, 0, 'Revoked form submission must not create a record');
+    const publicRead = await createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } }).ApiClient.request('getPublicContent', { wilayah: 'pusat' });
+    assert.strictEqual(publicRead.ok, true, 'Revoking an operator session must not disable public information');
+  });
+
+  await test('E2E-40 (V53 S38): tenant public branding stays isolated and rejects unsafe logo or unreadable contrast', async () => {
+    const publicThemeCss = fs.readFileSync(path.resolve('public/tenant-theme.css'), 'utf8');
+    assert.ok(publicThemeCss.includes(`#public-content-root a.bg-\\[\\#9A3412\\],
+#public-content-root button.bg-\\[\\#9A3412\\] {
+  color: #fff;
+}`), 'Tenant theme must preserve readable white text on primary hero actions');
+    const adminPortal = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    assert.strictEqual((await adminPortal.Auth.login('admin', adminNewPass)).ok, true, 'Superadmin must authenticate for tenant branding');
+    const dppBrand = {
+      logo_url: './logo-dpp-s38.svg', primary_color: '#155C39', secondary_color: '#0F4A2E',
+      accent_color: '#C7A34A', surface_color: '#FAFAF7', font_family: 'Jost'
+    };
+    const dpwBrand = {
+      logo_url: 'https://drive.google.com/uc?export=view&id=MEDIA_DPW_S38_LOGO', primary_color: '#123C69', secondary_color: '#0B3154',
+      accent_color: '#E0AE42', surface_color: '#FAFAF7', font_family: 'Source Serif 4'
+    };
+    gas.context.dbInsert('Sheet_Vault_Files', ['VLT-S38-DPW-LOGO', 'MEDIA_DPW_S38_LOGO', 'DPW_JABO', '06_ASSET_CMS', 'Logo DPW serah terima.png', 'image/png', 16000, 'ANYONE_WITH_LINK', 'https://drive.google.com/file/d/MEDIA_DPW_S38_LOGO/view', 'admin', '23-12-2026 15:00:00']);
+    gas.context.dbInsert('Sheet_Vault_Files', ['VLT-S38-DPW-LOGO-NEW', 'MEDIA_DPW_S38_NEW_LOGO', 'DPW_JABO', '06_ASSET_CMS', 'Logo DPW baru.png', 'image/png', 18000, 'ANYONE_WITH_LINK', 'https://drive.google.com/file/d/MEDIA_DPW_S38_NEW_LOGO/view', 'admin', '23-12-2026 15:05:00']);
+    const mockDpwLogoDriveFile = { id: 'MEDIA_DPW_S38_LOGO', access: 'ANYONE_WITH_LINK', permission: 'VIEW' };
+    mockDpwLogoDriveFile._api = { setSharing: (access, permission) => { mockDpwLogoDriveFile.access = access; mockDpwLogoDriveFile.permission = permission; } };
+    gas.driveFiles.set(mockDpwLogoDriveFile.id, mockDpwLogoDriveFile);
+    const mockDpwNewLogoDriveFile = { id: 'MEDIA_DPW_S38_NEW_LOGO', access: 'ANYONE_WITH_LINK', permission: 'VIEW' };
+    mockDpwNewLogoDriveFile._api = { setSharing: (access, permission) => { mockDpwNewLogoDriveFile.access = access; mockDpwNewLogoDriveFile.permission = permission; } };
+    gas.driveFiles.set(mockDpwNewLogoDriveFile.id, mockDpwNewLogoDriveFile);
+    const dppSave = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPP_PUSAT', settings: { PUBLIC_BRANDING: JSON.stringify(dppBrand) }
+    });
+    assert.strictEqual(dppSave.ok, true, `DPP brand save must succeed: ${dppSave.error}`);
+    const dpwSave = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_BRANDING: JSON.stringify(dpwBrand) }
+    });
+    assert.strictEqual(dpwSave.ok, true, `DPW brand save must succeed: ${dpwSave.error}`);
+
+    const publicClient = createPortalVm({ fetchImpl: fetchShim, initialLocalStorage: { siap_apii_api_url: '/api' } });
+    const [dppPage, dpwPage] = await Promise.all([
+      publicClient.ApiClient.request('getPublicContent', { wilayah: 'pusat' }),
+      publicClient.ApiClient.request('getPublicContent', { wilayah: 'jabodetabek' })
+    ]);
+    assert.strictEqual(dppPage.ok, true, 'DPP public configuration must load');
+    assert.strictEqual(dpwPage.ok, true, 'DPW public configuration must load');
+    assert.strictEqual(dppPage.data.public_config.branding.logo_url, dppBrand.logo_url, 'DPP logo must remain in the DPP tenant');
+    assert.strictEqual(dppPage.data.public_config.branding.primary_color, dppBrand.primary_color, 'DPP palette must be preserved');
+    assert.strictEqual(dpwPage.data.public_config.branding.logo_url, dpwBrand.logo_url, 'DPW logo must remain in the DPW tenant');
+    assert.strictEqual(dpwPage.data.public_config.branding.primary_color, dpwBrand.primary_color, 'DPW palette must be preserved independently');
+    const logoStillReferenced = await adminPortal.Repo.call('revokeCmsMediaPublicAccess', { wilayah_id: 'DPW_JABO', file_id: 'MEDIA_DPW_S38_LOGO' });
+    assert.strictEqual(logoStillReferenced.ok, false, 'Old tenant logo must remain public while the active branding references it');
+    assert.strictEqual(logoStillReferenced.code, 'MEDIA_IN_USE');
+    const logoReplace = await adminPortal.Repo.call('replaceCmsMediaReferences', { wilayah_id: 'DPW_JABO', source_file_id: 'MEDIA_DPW_S38_LOGO', target_file_id: 'MEDIA_DPW_S38_NEW_LOGO' });
+    assert.strictEqual(logoReplace.ok, true, `Replacing a tenant-scoped logo reference must update its namespaced setting: ${logoReplace.error}`);
+    assert.strictEqual(logoReplace.data.changed_settings, 1, 'Tenant-scoped branding is counted as one replaced setting');
+    const updatedDpwLogo = await publicClient.ApiClient.request('getPublicContent', { wilayah: 'jabodetabek' });
+    assert.ok(updatedDpwLogo.data.public_config.branding.logo_url.includes('MEDIA_DPW_S38_NEW_LOGO'), 'Public DPW branding must use the replacement logo');
+    const retiredLogoRevoked = await adminPortal.Repo.call('revokeCmsMediaPublicAccess', { wilayah_id: 'DPW_JABO', file_id: 'MEDIA_DPW_S38_LOGO' });
+    assert.strictEqual(retiredLogoRevoked.ok, true, `Replaced logo can be revoked after its reference is removed: ${retiredLogoRevoked.error}`);
+    assert.strictEqual(mockDpwLogoDriveFile.access, gas.context.DriveApp.Access.PRIVATE, 'Replaced logo is made private after the reference check');
+
+    const unsafeLogo = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_BRANDING: JSON.stringify({ ...dpwBrand, logo_url: 'javascript:alert(1)' }) }
+    });
+    assert.strictEqual(unsafeLogo.ok, false, 'Unsafe logo schemes must be rejected server-side');
+    assert.strictEqual(unsafeLogo.code, 'VALIDATION');
+    const unreadablePalette = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_BRANDING: JSON.stringify({ ...dpwBrand, primary_color: '#FFFFFF' }) }
+    });
+    assert.strictEqual(unreadablePalette.ok, false, 'Brand palette with insufficient contrast must be rejected');
+    assert.strictEqual(unreadablePalette.code, 'VALIDATION');
+
+    const unchangedDpw = await publicClient.ApiClient.request('getPublicContent', { wilayah: 'jabodetabek' });
+    assert.ok(unchangedDpw.data.public_config.branding.logo_url.includes('MEDIA_DPW_S38_NEW_LOGO'), 'Rejected branding must not replace the last valid tenant identity');
+    assert.strictEqual(unchangedDpw.data.public_config.branding.primary_color, dpwBrand.primary_color, 'Rejected palette must not affect published contrast-safe colors');
+
+    const handoverReset = await adminPortal.Repo.call('saveSettings', {
+      wilayah_id: 'DPW_JABO', settings: { PUBLIC_BRANDING: '{}' }
+    });
+    assert.strictEqual(handoverReset.ok, true, `A mandate handover can reset DPW branding to the national default: ${handoverReset.error}`);
+    const [resetDpw, preservedDpp] = await Promise.all([
+      publicClient.ApiClient.request('getPublicContent', { wilayah: 'jabodetabek' }),
+      publicClient.ApiClient.request('getPublicContent', { wilayah: 'pusat' })
+    ]);
+    assert.strictEqual(resetDpw.data.public_config.branding.logo_url, dppBrand.logo_url, 'Handover reset clears the previous DPW logo and inherits the approved national logo');
+    assert.strictEqual(resetDpw.data.public_config.branding.primary_color, dppBrand.primary_color, 'Handover reset clears the previous DPW palette and inherits the national primary color');
+    assert.strictEqual(resetDpw.data.public_config.branding.secondary_color, dppBrand.secondary_color, 'Handover reset inherits the national secondary color');
+    assert.strictEqual(preservedDpp.data.public_config.branding.logo_url, dppBrand.logo_url, 'Resetting DPW branding must not change DPP identity');
+    assert.strictEqual(preservedDpp.data.public_config.branding.primary_color, dppBrand.primary_color, 'Resetting DPW branding must not change DPP palette');
+    const oldLogoRevoked = await adminPortal.Repo.call('revokeCmsMediaPublicAccess', { wilayah_id: 'DPW_JABO', file_id: 'MEDIA_DPW_S38_NEW_LOGO' });
+    assert.strictEqual(oldLogoRevoked.ok, true, `Current DPW logo can be made private after the handover reset: ${oldLogoRevoked.error}`);
+    assert.strictEqual(mockDpwNewLogoDriveFile.access, gas.context.DriveApp.Access.PRIVATE, 'Drive logo permissions follow the handover cleanup');
+    assert.strictEqual(gas.context.dbFind('Sheet_Vault_Files', { file_id: 'MEDIA_DPW_S38_NEW_LOGO', wilayah_id: 'DPW_JABO' })[0][7], 'PRIVATE', 'Vault records the retired DPW logo as private');
   });
 
   console.log(`\n================================================================`);

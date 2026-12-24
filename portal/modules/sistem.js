@@ -4,6 +4,55 @@
  * and DemoBackend handlers for local demo simulation.
  */
 const SistemModule = (() => {
+  function validateModuleLayoutInput(rawValue, targetScope) {
+    let rows = rawValue;
+    if (typeof rows === 'string') {
+      if (rows.length > 48000) return { ok: false, error: 'Konfigurasi modul melebihi batas ukuran.' };
+      try { rows = JSON.parse(rows); } catch (_e) { rows = null; }
+    }
+    if (rows && !Array.isArray(rows) && Array.isArray(rows.modules)) rows = rows.modules;
+    const catalog = Array.isArray(window.PublicModuleCatalog) ? window.PublicModuleCatalog : [];
+    const ids = catalog.map(item => item.id);
+    if (!Array.isArray(rows) || rows.length !== 34 || ids.length !== 34 || new Set(rows.map(item => item && String(item.id))).size !== 34 || ids.some(id => !rows.some(item => item && String(item.id) === id))) {
+      return { ok: false, error: 'Konfigurasi harus memuat 34 modul unik.' };
+    }
+    const allowedSources = String(targetScope || 'DPP_PUSAT') === 'DPP_PUSAT' ? ['tenant', 'follow_dpp', 'combined', 'locked'] : ['tenant', 'follow_dpp', 'combined'];
+    const allowedLayouts = ['standard', 'feature', 'cards', 'list'];
+    const allowedAfter = ['beranda', 'profil', 'peta', 'warta', 'agenda', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak'];
+    const repeatableIds = new Set(catalog.filter(item => item.repeatable).map(item => item.id));
+    const orders = [];
+    for (const row of rows) {
+      if (!row || typeof row !== 'object' || !allowedSources.includes(String(row.source || 'tenant')) || !allowedLayouts.includes(String(row.layout || 'standard')) || !allowedAfter.includes(String(row.after || 'kontak'))) return { ok: false, error: 'Sumber, tata letak, atau posisi modul tidak dikenal.' };
+      const order = Number(row.order);
+      if (!Number.isInteger(order) || order < 0 || order > 33) return { ok: false, error: 'Urutan modul harus berupa angka 0–33.' };
+      orders.push(order);
+      const title = String(row.title || '');
+      const body = String(row.body || '');
+      const alt = String(row.image_alt || '');
+      const image = String(row.image_url || '').trim();
+      if (title.length > 140 || body.length > 1200 || alt.length > 200 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(title + body + alt)) return { ok: false, error: 'Teks modul terlalu panjang atau memuat karakter kontrol.' };
+      const localSafe = /^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@%/-]+$/.test(image) && !/(^|\/)\.\.(?:\/|$)/.test(image) && !image.startsWith('//');
+      let httpsSafe = false;
+      try { const parsed = new URL(image); httpsSafe = parsed.protocol === 'https:' && !parsed.username && !parsed.password; } catch (_e) {}
+      if (image.length > 1000 || (image && !localSafe && !httpsSafe)) return { ok: false, error: 'Foto modul harus memakai URL HTTPS atau path lokal aman.' };
+      const items = row.items === undefined || row.items === null ? [] : row.items;
+      if (!Array.isArray(items) || (!repeatableIds.has(String(row.id)) && items.length) || items.length > 8) return { ok: false, error: 'Modul berulang hanya mendukung paling banyak 8 rekaman.' };
+      for (const entry of items) {
+        if (!entry || typeof entry !== 'object') return { ok: false, error: 'Format rekaman modul tidak valid.' };
+        const itemTitle = String(entry.title || '');
+        const itemBody = String(entry.body || '');
+        const itemAlt = String(entry.image_alt || entry.alt || '');
+        const mediaUrl = String(entry.media_url || entry.image_url || '').trim();
+        let mediaLocalSafe = /^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@%/-]+$/.test(mediaUrl) && !/(^|\/)\.\.(?:\/|$)/.test(mediaUrl) && !mediaUrl.startsWith('//');
+        let mediaHttpsSafe = false;
+        try { const parsed = new URL(mediaUrl); mediaHttpsSafe = parsed.protocol === 'https:' && !parsed.username && !parsed.password; } catch (_e) {}
+        if (!itemTitle.trim() || itemTitle.length > 140 || itemBody.length > 1200 || itemAlt.length > 200 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(itemTitle + itemBody + itemAlt) || mediaUrl.length > 1000 || (mediaUrl && !mediaLocalSafe && !mediaHttpsSafe)) return { ok: false, error: 'Judul, teks, atau media rekaman tidak valid.' };
+      }
+    }
+    if (new Set(orders).size !== 34) return { ok: false, error: 'Urutan modul harus unik dari 0 sampai 33.' };
+    return { ok: true, rows };
+  }
+
   function isDemoMode() {
     if (typeof Config !== 'undefined' && typeof Config.isDemoMode === 'function') {
       return Config.isDemoMode();
@@ -102,9 +151,13 @@ const SistemModule = (() => {
 
   function fromServerSettingsAudit(row) {
     const a = row && typeof row === 'object' ? row : {};
+    const rawKey = a.key || a.setting_key || '';
+    const tenantMatch = String(rawKey).match(/^TENANT:([^:]+):(.+)$/i);
+    const localTenantMatch = String(rawKey).match(/^(DPP_PUSAT|DPW_[A-Z0-9_]+)_(PUBLIC_MODULE_LAYOUT|PUBLIC_BRANDING)$/i);
     return {
       id: a.id || '',
-      key: a.key || a.setting_key || '',
+      key: tenantMatch ? tenantMatch[2] : (localTenantMatch ? localTenantMatch[2] : rawKey),
+      wilayahId: a.wilayah_id || a.wilayahId || (tenantMatch ? tenantMatch[1] : (localTenantMatch ? localTenantMatch[1] : 'DPP_PUSAT')),
       oldValue: a.old_value !== undefined ? String(a.old_value) : String(a.oldValue || ''),
       newValue: a.new_value !== undefined ? String(a.new_value) : String(a.newValue || ''),
       changedBy: a.changed_by || a.changedBy || 'Superadmin',
@@ -159,6 +212,9 @@ const SistemModule = (() => {
     PUBLIC_SHOW_WARTA: { field: 'show_warta', def: true },
     PUBLIC_SHOW_AGENDA: { field: 'show_agenda', def: true },
     PUBLIC_SHOW_INFAQ: { field: 'show_infaq', def: true },
+    PUBLIC_SHOW_DONASI: { field: 'show_donasi', def: true },
+    PUBLIC_SHOW_TRANSPARANSI: { field: 'show_transparansi', def: true },
+    PUBLIC_SHOW_DAFTAR: { field: 'show_daftar', def: true },
     PUBLIC_SHOW_PETA: { field: 'show_peta', def: true },
     PUBLIC_SHOW_KONSULTASI: { field: 'show_konsultasi', def: true },
     PUBLIC_SHOW_ADVOKASI: { field: 'show_advokasi', def: true },
@@ -231,6 +287,11 @@ const SistemModule = (() => {
       }
     });
 
+    // Apply legacy settings before merging with cached defaults from a newer portal.
+    if (pcPatch.show_infaq !== undefined) {
+      if (pcPatch.show_donasi === undefined) pcPatch.show_donasi = pcPatch.show_infaq;
+      if (pcPatch.show_transparansi === undefined) pcPatch.show_transparansi = pcPatch.show_infaq;
+    }
     if (Object.prototype.hasOwnProperty.call(raw, 'PUBLIC_KTA_STATUS')) {
       hasPublicKeys = true;
       const st = String(raw.PUBLIC_KTA_STATUS || 'BUKA').trim().toUpperCase();
@@ -240,15 +301,132 @@ const SistemModule = (() => {
       hasPublicKeys = true;
       pcPatch.kta_message = String(raw.PUBLIC_KTA_MESSAGE || '').trim();
     }
+    if (Object.prototype.hasOwnProperty.call(raw, 'PUBLIC_SITE_STATUS')) {
+      hasPublicKeys = true;
+      const status = String(raw.PUBLIC_SITE_STATUS || 'ACTIVE').trim().toUpperCase();
+      pcPatch.site_status = ['ACTIVE', 'PREPARATION', 'MAINTENANCE', 'FROZEN'].includes(status) ? status : 'ACTIVE';
+    }
+    if (Object.prototype.hasOwnProperty.call(raw, 'PUBLIC_SITE_STATUS_MESSAGE')) {
+      hasPublicKeys = true;
+      pcPatch.site_status_message = String(raw.PUBLIC_SITE_STATUS_MESSAGE || '').replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 240);
+    }
     if (Object.prototype.hasOwnProperty.call(raw, 'PUBLIC_SECTION_COPY')) {
       hasPublicKeys = true;
       pcPatch.section_copy = parseSectionCopySafe(raw.PUBLIC_SECTION_COPY);
     }
+    if (Object.prototype.hasOwnProperty.call(raw, 'PUBLIC_SECTION_ORDER')) {
+      hasPublicKeys = true;
+      pcPatch.section_order = raw.PUBLIC_SECTION_ORDER;
+    }
+    if (Object.prototype.hasOwnProperty.call(raw, 'PUBLIC_MODULE_LAYOUT')) {
+      hasPublicKeys = true;
+      pcPatch.module_layout = raw.PUBLIC_MODULE_LAYOUT;
+    }
+    if (Object.prototype.hasOwnProperty.call(raw, 'PUBLIC_MODULE_LAYOUT_DRAFT')) {
+      hasPublicKeys = true;
+      pcPatch.module_layout_draft = raw.PUBLIC_MODULE_LAYOUT_DRAFT;
+    }
+    if (Object.prototype.hasOwnProperty.call(raw, 'PUBLIC_BRANDING')) {
+      hasPublicKeys = true;
+      let branding = raw.PUBLIC_BRANDING;
+      if (typeof branding === 'string') {
+        try { branding = JSON.parse(branding); } catch (_e) { branding = {}; }
+      }
+      pcPatch.branding = branding && typeof branding === 'object' && !Array.isArray(branding) ? branding : {};
+    }
+    if (Object.prototype.hasOwnProperty.call(raw, 'PUBLIC_BRANDING_DRAFT')) {
+      hasPublicKeys = true;
+      let brandingDraft = raw.PUBLIC_BRANDING_DRAFT;
+      if (typeof brandingDraft === 'string') {
+        try { brandingDraft = JSON.parse(brandingDraft); } catch (_e) { brandingDraft = {}; }
+      }
+      pcPatch.branding_draft = brandingDraft && typeof brandingDraft === 'object' && !Array.isArray(brandingDraft) ? brandingDraft : {};
+    }
 
     if (hasPublicKeys) {
       out.publicControls = (typeof State !== 'undefined' && typeof State.normalizePublicControls === 'function')
-        ? State.normalizePublicControls(Object.assign({}, (typeof State.getPublicControls === 'function' ? State.getPublicControls() : {}), pcPatch))
+        ? State.normalizePublicControls(Object.assign({}, (typeof State.getPublicControls === 'function' ? State.getPublicControls('DPP_PUSAT') : {}), pcPatch))
         : pcPatch;
+    }
+
+    if (raw.tenants && typeof raw.tenants === 'object' && !Array.isArray(raw.tenants)) {
+      Object.keys(raw.tenants).forEach((tenantCode) => {
+        const tenantRaw = raw.tenants[tenantCode];
+        if (!tenantRaw || typeof tenantRaw !== 'object') return;
+        const tenantPatch = {};
+        let tenantHasPublicKeys = false;
+        Object.keys(PUBLIC_BOOL_KEY_MAP).forEach((pubKey) => {
+          if (!Object.prototype.hasOwnProperty.call(tenantRaw, pubKey)) return;
+          tenantHasPublicKeys = true;
+          const meta = PUBLIC_BOOL_KEY_MAP[pubKey];
+          tenantPatch[meta.field] = parseBoolFlag(tenantRaw[pubKey], meta.def);
+        });
+        if (tenantPatch.show_infaq !== undefined) {
+          if (tenantPatch.show_donasi === undefined) tenantPatch.show_donasi = tenantPatch.show_infaq;
+          if (tenantPatch.show_transparansi === undefined) tenantPatch.show_transparansi = tenantPatch.show_infaq;
+        }
+        if (Object.prototype.hasOwnProperty.call(tenantRaw, 'PUBLIC_KTA_STATUS')) {
+          tenantHasPublicKeys = true;
+          const status = String(tenantRaw.PUBLIC_KTA_STATUS || 'BUKA').trim().toUpperCase();
+          tenantPatch.kta_status = ['BUKA', 'PENDING', 'TUTUP'].includes(status) ? status : 'BUKA';
+        }
+        if (Object.prototype.hasOwnProperty.call(tenantRaw, 'PUBLIC_KTA_MESSAGE')) {
+          tenantHasPublicKeys = true;
+          tenantPatch.kta_message = String(tenantRaw.PUBLIC_KTA_MESSAGE || '').trim();
+        }
+        if (Object.prototype.hasOwnProperty.call(tenantRaw, 'PUBLIC_SITE_STATUS')) {
+          tenantHasPublicKeys = true;
+          const status = String(tenantRaw.PUBLIC_SITE_STATUS || 'ACTIVE').trim().toUpperCase();
+          tenantPatch.site_status = ['ACTIVE', 'PREPARATION', 'MAINTENANCE', 'FROZEN'].includes(status) ? status : 'ACTIVE';
+        }
+        if (Object.prototype.hasOwnProperty.call(tenantRaw, 'PUBLIC_SITE_STATUS_MESSAGE')) {
+          tenantHasPublicKeys = true;
+          tenantPatch.site_status_message = String(tenantRaw.PUBLIC_SITE_STATUS_MESSAGE || '').replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 240);
+        }
+        if (Object.prototype.hasOwnProperty.call(tenantRaw, 'PUBLIC_SECTION_COPY')) {
+          tenantHasPublicKeys = true;
+          tenantPatch.section_copy = parseSectionCopySafe(tenantRaw.PUBLIC_SECTION_COPY);
+        }
+        if (Object.prototype.hasOwnProperty.call(tenantRaw, 'PUBLIC_SECTION_ORDER')) {
+          tenantHasPublicKeys = true;
+          tenantPatch.section_order = tenantRaw.PUBLIC_SECTION_ORDER;
+        }
+        if (Object.prototype.hasOwnProperty.call(tenantRaw, 'PUBLIC_MODULE_LAYOUT')) {
+          tenantHasPublicKeys = true;
+          tenantPatch.module_layout = tenantRaw.PUBLIC_MODULE_LAYOUT;
+        }
+        if (Object.prototype.hasOwnProperty.call(tenantRaw, 'PUBLIC_MODULE_LAYOUT_DRAFT')) {
+          tenantHasPublicKeys = true;
+          tenantPatch.module_layout_draft = tenantRaw.PUBLIC_MODULE_LAYOUT_DRAFT;
+        }
+        if (Object.prototype.hasOwnProperty.call(tenantRaw, 'PUBLIC_BRANDING')) {
+          tenantHasPublicKeys = true;
+          let branding = tenantRaw.PUBLIC_BRANDING;
+          if (typeof branding === 'string') {
+            try { branding = JSON.parse(branding); } catch (_e) { branding = {}; }
+          }
+          tenantPatch.branding = branding && typeof branding === 'object' && !Array.isArray(branding) ? branding : {};
+        }
+        if (Object.prototype.hasOwnProperty.call(tenantRaw, 'PUBLIC_BRANDING_DRAFT')) {
+          tenantHasPublicKeys = true;
+          let brandingDraft = tenantRaw.PUBLIC_BRANDING_DRAFT;
+          if (typeof brandingDraft === 'string') {
+            try { brandingDraft = JSON.parse(brandingDraft); } catch (_e) { brandingDraft = {}; }
+          }
+          tenantPatch.branding_draft = brandingDraft && typeof brandingDraft === 'object' && !Array.isArray(brandingDraft) ? brandingDraft : {};
+        }
+        if (!tenantHasPublicKeys) return;
+        const currentTenant = out.tenants[tenantCode] || {};
+        const previousControls = typeof State !== 'undefined' && typeof State.getPublicControls === 'function'
+          ? State.getPublicControls(tenantCode)
+          : {};
+        currentTenant.publicControls = (typeof State !== 'undefined' && typeof State.normalizePublicControls === 'function')
+          ? State.normalizePublicControls(Object.assign({}, previousControls, tenantPatch, {
+              section_copy: Object.assign({}, previousControls.section_copy || {}, tenantPatch.section_copy || {})
+            }))
+          : tenantPatch;
+        out.tenants[tenantCode] = currentTenant;
+      });
     }
     return out;
   }
@@ -259,7 +437,9 @@ const SistemModule = (() => {
       ? mapSettingsTree(clientObj, obj => Adapters.toSnakeCase(obj))
       : Object.assign({}, clientObj);
 
-    const pc = clientObj.publicControls || clientObj.public_controls || clientObj.public_config;
+    const controls = clientObj.publicControls || clientObj.public_controls || clientObj.public_config;
+    const pc = controls && typeof State !== 'undefined' && typeof State.normalizePublicControls === 'function'
+      ? State.normalizePublicControls(controls) : controls;
     if (pc && typeof pc === 'object') {
       Object.keys(PUBLIC_BOOL_KEY_MAP).forEach((pubKey) => {
         const meta = PUBLIC_BOOL_KEY_MAP[pubKey];
@@ -269,7 +449,14 @@ const SistemModule = (() => {
       const rawStatus = String(pc.kta_status || 'BUKA').trim().toUpperCase();
       out.PUBLIC_KTA_STATUS = ['BUKA', 'PENDING', 'TUTUP'].includes(rawStatus) ? rawStatus : 'BUKA';
       out.PUBLIC_KTA_MESSAGE = String(pc.kta_message || '').trim();
+      out.PUBLIC_SITE_STATUS = String(pc.site_status || 'ACTIVE').trim().toUpperCase();
+      out.PUBLIC_SITE_STATUS_MESSAGE = String(pc.site_status_message || '').replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 240);
       out.PUBLIC_SECTION_COPY = JSON.stringify(parseSectionCopySafe(pc.section_copy));
+      out.PUBLIC_SECTION_ORDER = JSON.stringify(Array.isArray(pc.section_order) ? pc.section_order : []);
+      out.PUBLIC_MODULE_LAYOUT = JSON.stringify(Array.isArray(pc.module_layout) ? pc.module_layout : []);
+      if (Array.isArray(pc.module_layout_draft) && pc.module_layout_draft.length) out.PUBLIC_MODULE_LAYOUT_DRAFT = JSON.stringify(pc.module_layout_draft);
+      out.PUBLIC_BRANDING = JSON.stringify(pc.branding && typeof pc.branding === 'object' ? pc.branding : {});
+      if (pc.branding_draft && typeof pc.branding_draft === 'object') out.PUBLIC_BRANDING_DRAFT = JSON.stringify(pc.branding_draft);
     }
 
     Object.keys(PUBLIC_BOOL_KEY_MAP).forEach((pubKey) => {
@@ -289,6 +476,20 @@ const SistemModule = (() => {
       const sc = clientObj.PUBLIC_SECTION_COPY;
       out.PUBLIC_SECTION_COPY = typeof sc === 'string' ? sc : JSON.stringify(parseSectionCopySafe(sc));
     }
+    if (Object.prototype.hasOwnProperty.call(clientObj, 'PUBLIC_MODULE_LAYOUT')) {
+      let layout = clientObj.PUBLIC_MODULE_LAYOUT;
+      if (typeof layout === 'string') { try { layout = JSON.parse(layout); } catch (_e) { layout = []; } }
+      out.PUBLIC_MODULE_LAYOUT = JSON.stringify(Array.isArray(layout) ? layout : (layout && Array.isArray(layout.modules) ? layout : []));
+    }
+    if (Object.prototype.hasOwnProperty.call(clientObj, 'PUBLIC_MODULE_LAYOUT_DRAFT')) {
+      let layoutDraft = clientObj.PUBLIC_MODULE_LAYOUT_DRAFT;
+      if (typeof layoutDraft === 'string') { try { layoutDraft = JSON.parse(layoutDraft); } catch (_e) { layoutDraft = []; } }
+      out.PUBLIC_MODULE_LAYOUT_DRAFT = JSON.stringify(Array.isArray(layoutDraft) ? layoutDraft : (layoutDraft && Array.isArray(layoutDraft.modules) ? layoutDraft : []));
+    }
+    if (Object.prototype.hasOwnProperty.call(clientObj, 'PUBLIC_BRANDING')) {
+      const branding = clientObj.PUBLIC_BRANDING;
+      out.PUBLIC_BRANDING = typeof branding === 'string' ? branding : JSON.stringify(branding || {});
+    }
     return out;
   }
 
@@ -300,13 +501,17 @@ const SistemModule = (() => {
       if (k !== 'tenants') flatWithoutTenants[k] = converted[k];
     });
     if (!db.settings) db.settings = { activeSettingsScope: 'DPP_PUSAT', tenants: {} };
-    if (!db.settings.tenants) db.settings.tenants = {};
     if (converted.tenants && typeof converted.tenants === 'object') {
-      Object.keys(converted.tenants).forEach((k) => {
+      // Server settings are authoritative. Replacing this snapshot clears stale
+      // tenant overrides removed on the server, restoring DPP fallback behavior.
+      db.settings.tenants = Object.keys(converted.tenants).reduce((tenants, k) => {
         const entry = Object.assign({}, converted.tenants[k]);
         delete entry.tenants;
-        db.settings.tenants[k] = Object.assign({}, db.settings.tenants[k] || {}, entry);
-      });
+        tenants[k] = entry;
+        return tenants;
+      }, {});
+    } else if (!db.settings.tenants) {
+      db.settings.tenants = {};
     }
     Object.keys(flatWithoutTenants).forEach((k) => {
       if (k === 'publicControls') {
@@ -344,8 +549,8 @@ const SistemModule = (() => {
               if (!isDemoMode() && res.ok && res.data) applySettingsToDb(res.data.settings || res.data, db);
               return res;
             }),
-            call('getWilayahList', {}).then((res) => {
-              if (res.ok && res.data && Array.isArray(res.data.list)) {
+            call(role === 'superadmin' ? 'getWilayahRegistry' : 'getWilayahList', {}).then((res) => {
+              if (!isDemoMode() && res.ok && res.data && Array.isArray(res.data.list)) {
                 db.wilayah = res.data.list.map(w => (
                   typeof Adapters !== 'undefined' && typeof Adapters.normalizeWilayah === 'function'
                     ? Adapters.normalizeWilayah(w)
@@ -559,6 +764,37 @@ const SistemModule = (() => {
       return { ok: true, data: { settings: toServerSettings(State.getSettings()) } };
     });
 
+    reg('getPublicBrandingSettings', (payload = {}, session) => {
+      if (!isDemoMode() || typeof State === 'undefined') return { ok: false, code: 'FORBIDDEN_DEMO', error: 'Mode Demo tidak aktif.' };
+      const authErr = requireDemoAuth(session, ['superadmin', 'ketua_divisi'], true);
+      if (authErr) return authErr;
+      const user = session && session.user || {};
+      const isHumas = user.role === 'ketua_divisi' && String(user.divisi || '').toLowerCase() === 'humas';
+      if (user.role !== 'superadmin' && !isHumas) return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Hanya Superadmin atau Ketua Divisi Humas yang dapat melihat pengaturan identitas.' };
+      const scope = String(payload.wilayah_id || user.tenantId || 'DPP_PUSAT');
+      if (user.role !== 'superadmin' && scope !== String(user.tenantId || 'DPP_PUSAT')) return { ok: false, code: 'FORBIDDEN_TENANT', error: 'Anda hanya dapat melihat identitas wilayah tugas.' };
+      const controls = State.getPublicControls(scope) || {};
+      const database = State.getDb();
+      const tenantPublicControls = database.settings && database.settings.tenants && database.settings.tenants[scope] && database.settings.tenants[scope].publicControls;
+      const nationalControls = State.getPublicControls('DPP_PUSAT') || {};
+      const raw = {
+        PUBLIC_BRANDING: JSON.stringify(controls.branding || {}),
+        PUBLIC_BRANDING_DRAFT: JSON.stringify(controls.branding_draft || {}),
+        PUBLIC_SECTION_ORDER: JSON.stringify((tenantPublicControls && tenantPublicControls.section_order) || nationalControls.section_order || controls.section_order || []),
+        PUBLIC_MODULE_LAYOUT: JSON.stringify(controls.module_layout || []),
+        PUBLIC_MODULE_LAYOUT_DRAFT: JSON.stringify(controls.module_layout_draft || []),
+        PUBLIC_SITE_STATUS: controls.site_status || 'ACTIVE',
+        PUBLIC_SITE_STATUS_MESSAGE: controls.site_status_message || ''
+      };
+      Object.keys(PUBLIC_BOOL_KEY_MAP).forEach((key) => {
+        const meta = PUBLIC_BOOL_KEY_MAP[key];
+        raw[key] = controls[meta.field] ? 'TRUE' : 'FALSE';
+      });
+      const settings = { tenants: {} };
+      settings.tenants[scope] = raw;
+      return { ok: true, data: { wilayah_id: scope, settings } };
+    });
+
     reg('getSettingsAudit', (_payload = {}, session) => {
       if (!isDemoMode() || typeof State === 'undefined') return { ok: false, code: 'FORBIDDEN_DEMO', error: 'Mode Demo tidak aktif.' };
       const authErr = requireDemoAuth(session, ['superadmin', 'pengawas', 'pembina'], true);
@@ -569,17 +805,67 @@ const SistemModule = (() => {
 
     reg('saveSettings', (payload = {}, session) => {
       if (!isDemoMode() || typeof State === 'undefined') return { ok: false, code: 'FORBIDDEN_DEMO', error: 'Mode Demo tidak aktif.' };
-      const authErr = requireDemoAuth(session, ['superadmin']);
+      const authErr = requireDemoAuth(session, ['superadmin', 'ketua_divisi']);
       if (authErr) return authErr;
       const raw = payload.settings || payload;
+      const user = session && session.user || {};
+      const isHumasEditor = user.role === 'ketua_divisi' && String(user.divisi || '').toLowerCase() === 'humas';
+      if (user.role !== 'superadmin') {
+        const keys = Object.keys(raw || {}).map(key => String(key).trim().toUpperCase());
+        const allowedHumasKeys = ['PUBLIC_BRANDING_DRAFT', 'PUBLIC_SECTION_ORDER', 'PUBLIC_MODULE_LAYOUT_DRAFT', ...Object.keys(PUBLIC_BOOL_KEY_MAP)];
+        if (!isHumasEditor || !keys.length || keys.some(key => !allowedHumasKeys.includes(key))) {
+          return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Ketua Divisi Humas hanya dapat mengatur fitur publik, urutan beranda, dan mengirim draf identitas wilayahnya.' };
+        }
+      }
       if (raw && Object.prototype.hasOwnProperty.call(raw, 'PUBLIC_KTA_STATUS')) {
         const st = String(raw.PUBLIC_KTA_STATUS || '').trim().toUpperCase();
         if (!['BUKA', 'PENDING', 'TUTUP'].includes(st)) {
           return { ok: false, code: 'VALIDATION', error: 'Status pendaftaran KTA harus BUKA, PENDING, atau TUTUP.' };
         }
       }
+      if (raw && Object.prototype.hasOwnProperty.call(raw, 'PUBLIC_SITE_STATUS')) {
+        if (user.role !== 'superadmin') return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Hanya Superadmin DPP yang dapat mengubah status situs publik.' };
+        const st = String(raw.PUBLIC_SITE_STATUS || '').trim().toUpperCase();
+        if (!['ACTIVE', 'PREPARATION', 'MAINTENANCE', 'FROZEN'].includes(st)) return { ok: false, code: 'VALIDATION', error: 'Status situs publik tidak valid.' };
+      }
+      if (raw && Object.prototype.hasOwnProperty.call(raw, 'PUBLIC_MODULE_LAYOUT')) {
+        if (isHumasEditor) return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Humas harus mengirim modul sebagai draf untuk ditinjau Superadmin.' };
+        const targetScope = String(payload.wilayah_id || 'DPP_PUSAT');
+        const moduleResult = validateModuleLayoutInput(raw.PUBLIC_MODULE_LAYOUT, targetScope);
+        if (!moduleResult.ok) return { ok: false, code: 'VALIDATION', error: moduleResult.error };
+        if (targetScope !== 'DPP_PUSAT') {
+          const dppModules = new Map((State.getPublicControls('DPP_PUSAT').module_layout || []).map(item => [item.id, item]));
+          if (moduleResult.rows.some(item => item.visible === true && !(dppModules.get(String(item.id)) || {}).visible)) return { ok: false, code: 'FEATURE_LOCKED_BY_DPP', error: 'Modul yang dinonaktifkan DPP tidak dapat diaktifkan dari wilayah.' };
+        }
+      }
+      if (raw && Object.prototype.hasOwnProperty.call(raw, 'PUBLIC_MODULE_LAYOUT_DRAFT') && raw.PUBLIC_MODULE_LAYOUT_DRAFT) {
+        const targetScope = String(payload.wilayah_id || 'DPP_PUSAT');
+        const draftResult = validateModuleLayoutInput(raw.PUBLIC_MODULE_LAYOUT_DRAFT, targetScope);
+        if (!draftResult.ok) return { ok: false, code: 'VALIDATION', error: draftResult.error };
+        if (isHumasEditor) {
+          if (draftResult.rows.some(item => String(item.source || '') === 'locked')) return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Ketua Divisi Humas tidak dapat mengunci modul nasional.' };
+          if (targetScope !== 'DPP_PUSAT') {
+            const dppModules = new Map((State.getPublicControls('DPP_PUSAT').module_layout || []).map(item => [item.id, item]));
+            if (draftResult.rows.some(item => item.visible === true && !(dppModules.get(String(item.id)) || {}).visible)) return { ok: false, code: 'FEATURE_LOCKED_BY_DPP', error: 'Modul yang dinonaktifkan DPP tidak dapat diaktifkan dari wilayah.' };
+          }
+        } else if (targetScope !== 'DPP_PUSAT') {
+          const dppModules = new Map((State.getPublicControls('DPP_PUSAT').module_layout || []).map(item => [item.id, item]));
+          if (draftResult.rows.some(item => item.visible === true && !(dppModules.get(String(item.id)) || {}).visible)) return { ok: false, code: 'FEATURE_LOCKED_BY_DPP', error: 'Modul yang dinonaktifkan DPP tidak dapat diaktifkan dari wilayah.' };
+        }
+      }
       const clientObj = fromServerSettings(raw);
       const scope = payload.wilayah_id || clientObj.scope || 'DPP_PUSAT';
+      if (user.role !== 'superadmin' && String(scope) !== String(user.tenantId || 'DPP_PUSAT')) return { ok: false, code: 'FORBIDDEN_TENANT', error: 'Anda hanya dapat mengubah draf identitas wilayah tugas.' };
+      if (isHumasEditor) {
+        const dppControls = State.getPublicControls('DPP_PUSAT') || {};
+        for (const key of Object.keys(raw || {})) {
+          const upperKey = String(key).trim().toUpperCase();
+          const meta = PUBLIC_BOOL_KEY_MAP[upperKey];
+          if (!meta) continue;
+          const requested = parseBoolFlag(raw[key], meta.def);
+          if (requested && !dppControls[meta.field]) return { ok: false, code: 'FEATURE_LOCKED_BY_DPP', error: 'Fitur ini dinonaktifkan oleh DPP dan tidak dapat diaktifkan dari wilayah.' };
+        }
+      }
       const actor = (session && session.user && session.user.fullName) || 'Superadmin Nasional';
       const res = State.updateSettings(clientObj, actor, scope) || {};
       const diffs = Array.isArray(res.diffs) ? res.diffs : (Array.isArray(res) ? res : []);
@@ -600,13 +886,24 @@ const SistemModule = (() => {
       const wilayahList = Array.isArray(db.wilayah) ? db.wilayah : [];
       const wilayahRow = wilayahList.find(w =>
         String(w.slug || '').toLowerCase() === slug || String(w.code || '').toLowerCase() === slug
-      ) || wilayahList.find(w => w.code === 'DPP_PUSAT') || { code: 'DPP_PUSAT', name: 'DPP Pusat (Nasional)', slug: 'pusat', address: '' };
+      );
+      if (!wilayahRow || wilayahRow.isActive === false) return { ok: false, code: 'NOT_FOUND', error: 'Wilayah tidak aktif atau tidak ditemukan.' };
       const wilayahId = wilayahRow.code || 'DPP_PUSAT';
-      const allCms = (Array.isArray(db.cms) ? db.cms : []).filter(c => String(c.status || 'PUBLISHED').toUpperCase() === 'PUBLISHED');
-      let wartaList = allCms.filter(c => (c.tenantId || 'DPP_PUSAT') === wilayahId);
-      if (wartaList.length === 0 && wilayahId !== 'DPP_PUSAT') {
-        wartaList = allCms.filter(c => (c.tenantId || 'DPP_PUSAT') === 'DPP_PUSAT');
-      }
+      const controls = State.getPublicControls(wilayahId);
+      const nationalControls = State.getPublicControls('DPP_PUSAT');
+      controls.branding = Object.assign({}, nationalControls.branding || {}, controls.branding || {});
+      const siteActive = controls.site_status === 'ACTIVE';
+      const allCms = siteActive && controls.show_warta && Array.isArray(db.cms) ? db.cms.filter(c =>
+        DemoBackend.isEditorialVisible(c) &&
+        String(c.kategori || '').trim().toUpperCase() !== 'AGENDA'
+      ) : [];
+      const distributions = Array.isArray(db.cmsDistributions) ? db.cmsDistributions : [];
+      const localWarta = allCms.filter(c => (c.tenantId || 'DPP_PUSAT') === wilayahId);
+      const sharedWarta = !siteActive || !controls.show_warta || wilayahId === 'DPP_PUSAT' ? [] : distributions.filter(d => d.status === 'ACTIVE' && d.sourceWilayahId === 'DPP_PUSAT' && d.targetWilayahId === wilayahId).map(d => {
+        const item = (db.cms || []).find(c => c.id === d.contentId && (c.tenantId || 'DPP_PUSAT') === 'DPP_PUSAT' && String(c.kategori || '').toUpperCase() !== 'AGENDA' && DemoBackend.isEditorialVisible(c));
+        return item ? Object.assign({}, item, { shared_readonly: true, source_wilayah_id: 'DPP_PUSAT', distribution_id: d.id }) : null;
+      }).filter(Boolean);
+      const wartaList = localWarta.concat(sharedWarta);
       return {
         ok: true,
         data: {
@@ -624,16 +921,22 @@ const SistemModule = (() => {
             konten: c.konten || c.ringkasan || '',
             author: c.penulis || 'Sekretariat APII',
             updated_at: c.tanggal || '',
-            status: c.status || 'PUBLISHED'
+            status: c.status || 'PUBLISHED',
+            publish_at: c.publish_at || '',
+            expire_at: c.expire_at || '',
+            timezone: c.timezone || 'Asia/Jakarta',
+            shared_readonly: Boolean(c.shared_readonly),
+            source_wilayah_id: c.source_wilayah_id || '',
+            distribution_id: c.distribution_id || ''
           })),
-          public_config: State.getPublicControls()
+          public_config: controls
         }
       };
     });
 
     DemoBackend.register('registerMember', (payload = {}) => {
       if (!isDemoMode() || typeof State === 'undefined') return { ok: false, code: 'FORBIDDEN_DEMO', error: 'Mode Demo tidak aktif.' };
-      const pubCfg = State.getPublicControls();
+      const pubCfg = State.getPublicControls(payload.wilayah_id || 'DPP_PUSAT');
       if (pubCfg.kta_status === 'PENDING') {
         return { ok: false, code: 'REGISTRATION_PENDING', error: pubCfg.kta_message || 'Pendaftaran KTA sedang ditunda sementara.' };
       }
@@ -705,10 +1008,6 @@ const SistemModule = (() => {
 
     const verifyPublicDemoHandler = (payload = {}) => {
       if (!isDemoMode() || typeof State === 'undefined') return { ok: false, code: 'FORBIDDEN_DEMO', error: 'Mode Demo tidak aktif.' };
-      const pubCfg = State.getPublicControls();
-      if (!pubCfg.show_verifikasi) {
-        return { ok: false, code: 'FEATURE_DISABLED', error: 'Layanan verifikasi dokumen saat ini dinonaktifkan.' };
-      }
       const token = String(payload.token || payload.id || '').trim();
       if (!token) {
         return { ok: false, code: 'VALIDATION', error: 'Token verifikasi tidak valid atau kosong.' };
@@ -716,6 +1015,9 @@ const SistemModule = (() => {
       const db = State.getDb();
       const kta = (db.anggota || []).find(a => a.nia === token || a.id === token);
       if (kta) {
+        if (!State.getPublicControls(kta.tenantId || kta.wilayahId || 'DPP_PUSAT').show_verifikasi) {
+          return { ok: false, code: 'FEATURE_DISABLED', error: 'Layanan verifikasi dokumen wilayah ini sedang tidak tersedia.' };
+        }
         if (kta.status !== 'APPROVED') {
           return {
             ok: false,
@@ -839,7 +1141,7 @@ const SistemModule = (() => {
         address: payload.alamat || payload.address || ''
       });
       if (!res.ok) return { ok: false, code: 'VALIDATION', error: res.error };
-      return { ok: true, data: { wilayah: toServerSettings(res.wilayah), message: 'Wilayah DPW berhasil didaftarkan.' } };
+      return { ok: true, data: { wilayah: res.wilayah, message: 'Draf DPW disimpan.' } };
     };
     reg('registerNewWilayah', wilayahHandler);
     reg('addNewTenantWilayah', wilayahHandler);
@@ -871,7 +1173,37 @@ const SistemModule = (() => {
       if (!isDemoMode() || typeof State === 'undefined') return { ok: false, code: 'FORBIDDEN_DEMO', error: 'Mode Demo tidak aktif.' };
       const authErr = requireDemoAuth(session, null, true);
       if (authErr) return authErr;
-      const list = State.getDb().cms || [];
+      const user = session && session.user;
+      if (!(user && (user.role === 'superadmin' || user.role === 'sekretaris' || (user.role === 'ketua_divisi' && String(user.divisi || '').toLowerCase() === 'humas')))) {
+        return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Publikasi hanya tersedia bagi Superadmin, Sekretaris, atau Ketua Divisi Humas.' };
+      }
+      const target = String((_payload && _payload.wilayah_id) || (user && user.tenantId) || 'DPP_PUSAT');
+      if (user.role !== 'superadmin' && target !== String(user.tenantId || 'DPP_PUSAT')) {
+        return { ok: false, code: 'FORBIDDEN_TENANT', error: 'Editor hanya dapat membuka konten wilayah tugasnya.' };
+      }
+      const db = State.getDb();
+      if (!Array.isArray(db.cmsDistributions)) db.cmsDistributions = [];
+      const list = (db.cms || []).filter(c => (user.role === 'superadmin' && target === 'ALL' || String(c.tenantId || 'DPP_PUSAT') === target) && (user.role === 'superadmin' || ['WARTA', 'AGENDA'].includes(String(c.kategori || '').toUpperCase()))).map(c => {
+        const dto = Object.assign({}, c);
+        const reviewOwnerUser = (db.users || []).find(row => String(row.username || row.userName || '') === String(c.review_owner || ''));
+        const reviewOwnerActive = Boolean(reviewOwnerUser && String(reviewOwnerUser.isActive === undefined ? reviewOwnerUser.is_active : reviewOwnerUser.isActive).toUpperCase() !== 'FALSE');
+        const reviewDue = Boolean(c.review_at && Date.parse(c.review_at) <= Date.now());
+        dto.review_due = reviewDue;
+        dto.review_task_for_you = reviewDue && (String(c.review_owner || '') === String(user.username || '') || user.role === 'superadmin' || (!reviewOwnerActive && ['sekretaris', 'ketua_divisi'].includes(user.role)));
+        dto.review_handoff_needed = reviewDue && !reviewOwnerActive;
+        if (String(c.kategori || '').toUpperCase() === 'AGENDA') {
+          const agendaConfig = (db.agendaRegistration || []).find(row => row.agendaId === c.id);
+          dto.registration_settings = agendaConfig ? { capacity: Number(agendaConfig.capacity) || 0, waitlist_capacity: Number(agendaConfig.waitlistCapacity) || 0, registration_closes_at: agendaConfig.closesAt || '', promotion_window_hours: Number(agendaConfig.promotionWindowHours) || 24 } : { capacity: 0, waitlist_capacity: 0, registration_closes_at: '', promotion_window_hours: 24 };
+        }
+        if (user.role === 'superadmin' && target === 'DPP_PUSAT' && String(c.tenantId || 'DPP_PUSAT') === 'DPP_PUSAT') dto.distribution_targets = db.cmsDistributions.filter(d => d.contentId === c.id).map(d => ({ distribution_id: d.id, content_id: d.contentId, source_wilayah_id: d.sourceWilayahId, target_wilayah_id: d.targetWilayahId, status: d.status, reason: d.reason, approved_by: d.approvedBy, approved_at: d.approvedAt, withdrawn_by: d.withdrawnBy, withdrawn_at: d.withdrawnAt }));
+        return dto;
+      });
+      if (target !== 'DPP_PUSAT' && target !== 'ALL') {
+        db.cmsDistributions.filter(d => d.status === 'ACTIVE' && d.sourceWilayahId === 'DPP_PUSAT' && d.targetWilayahId === target).forEach(d => {
+          const c = (db.cms || []).find(row => row.id === d.contentId && String(row.tenantId || 'DPP_PUSAT') === 'DPP_PUSAT' && ['WARTA', 'AGENDA'].includes(String(row.kategori || '').toUpperCase()) && DemoBackend.isEditorialVisible(row));
+          if (c && !list.some(row => row.id === c.id)) list.push(Object.assign({}, c, { shared_readonly: true, source_wilayah_id: 'DPP_PUSAT', distribution_id: d.id }));
+        });
+      }
       return {
         ok: true,
         data: {
@@ -884,28 +1216,174 @@ const SistemModule = (() => {
             konten: c.konten,
             author: c.penulis,
             updated_at: c.tanggal,
-            status: c.status || 'PUBLISHED'
+            status: c.status || 'PUBLISHED',
+            publish_at: c.publish_at || '',
+            expire_at: c.expire_at || '',
+            review_at: c.review_at || '',
+            review_owner: c.review_owner || '',
+            review_cycle: Number(c.review_cycle) || 0,
+            review_due: Boolean(c.review_due),
+            review_task_for_you: Boolean(c.review_task_for_you),
+            review_handoff_needed: Boolean(c.review_handoff_needed),
+            timezone: c.timezone || 'Asia/Jakarta',
+            shared_readonly: Boolean(c.shared_readonly),
+            source_wilayah_id: c.source_wilayah_id || '',
+            distribution_id: c.distribution_id || '',
+            distribution_targets: c.distribution_targets || []
           }))
         }
       };
     });
 
-    reg('savePublicContent', (payload = {}, session) => {
-      if (!isDemoMode() || typeof State === 'undefined') return { ok: false, code: 'FORBIDDEN_DEMO', error: 'Mode Demo tidak aktif.' };
+    reg('acknowledgeEditorialReview', (payload = {}, session) => {
+      const user = session && session.user;
+      if (!user || !(user.role === 'superadmin' || user.role === 'sekretaris' || (user.role === 'ketua_divisi' && String(user.divisi || '').toLowerCase() === 'humas'))) return { ok: false, code: user ? 'FORBIDDEN_ROLE' : 'AUTH_EXPIRED', error: 'Tinjauan konten hanya tersedia bagi pengurus publikasi.' };
+      const db = State.getDb();
+      const item = (db.cms || []).find(row => String(row.id) === String(payload.content_id || ''));
+      if (!item) return { ok: false, code: 'NOT_FOUND', error: 'Konten publik tidak ditemukan.' };
+      if (user.role !== 'superadmin' && String(item.tenantId || 'DPP_PUSAT') !== String(user.tenantId || 'DPP_PUSAT')) return { ok: false, code: 'NOT_FOUND', error: 'Konten publik tidak ditemukan.' };
+      if (!item.review_at || Date.parse(item.review_at) > Date.now()) return { ok: false, code: 'REVIEW_NOT_DUE', error: 'Konten belum masuk waktu tinjau.' };
+      const ownerUser = (db.users || []).find(row => String(row.username || row.userName || '') === String(item.review_owner || ''));
+      const ownerActive = Boolean(ownerUser && String(ownerUser.isActive === undefined ? ownerUser.is_active : ownerUser.isActive).toUpperCase() !== 'FALSE');
+      const manager = user.role === 'superadmin' || user.role === 'sekretaris' || (user.role === 'ketua_divisi' && String(user.divisi || '').toLowerCase() === 'humas');
+      if (ownerActive && item.review_owner !== user.username && user.role !== 'superadmin') return { ok: false, code: 'FORBIDDEN_REVIEW_OWNER', error: 'Pengingat ini ditugaskan kepada pengurus lain.' };
+      if (!ownerActive && !manager) return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Tinjauan perlu dialihkan kepada pengurus publikasi aktif.' };
+      const nextAt = String(payload.next_review_at || '').trim();
+      const nextMs = nextAt ? Date.parse(nextAt) : NaN;
+      if (nextAt && (!Number.isFinite(nextMs) || nextMs <= Date.now())) return { ok: false, code: 'VALIDATION', error: 'Jadwal tinjau berikutnya harus berada di masa depan.' };
+      item.review_at = nextAt ? new Date(nextMs).toISOString() : '';
+      item.review_owner = nextAt ? String(user.username || user.fullName || '') : '';
+      item.review_cycle = nextAt ? (Number(item.review_cycle) || 1) + 1 : 0;
+      State.saveDatabase();
+      State.logAudit('ACKNOWLEDGE_EDITORIAL_REVIEW', 'EditorialCMS', item.id, { next_review_at: item.review_at, next_owner: item.review_owner });
+      return { ok: true, data: { content_id: item.id, review_at: item.review_at, review_cycle: item.review_cycle, message: item.review_at ? 'Tinjauan dicatat; pengingat berikutnya dijadwalkan.' : 'Tinjauan selesai dan pengingat berikutnya dihentikan.' } };
+    });
+
+    reg('getPublicContentDistribution', (payload = {}, session) => {
+      const authErr = requireDemoAuth(session, ['superadmin'], true);
+      if (authErr) return authErr;
+      const db = State.getDb();
+      const contentId = String(payload.content_id || '');
+      const content = (db.cms || []).find(c => c.id === contentId && String(c.tenantId || 'DPP_PUSAT') === 'DPP_PUSAT' && ['WARTA', 'AGENDA'].includes(String(c.kategori || '').toUpperCase()) && DemoBackend.isEditorialVisible(c));
+      if (!content) return { ok: false, code: 'NOT_FOUND', error: 'Konten sumber publik DPP tidak ditemukan.' };
+      const distributions = Array.isArray(db.cmsDistributions) ? db.cmsDistributions.filter(d => d.contentId === contentId) : [];
+      return { ok: true, data: { content_id: contentId, source_wilayah_id: 'DPP_PUSAT', distributions: distributions.map(d => ({ distribution_id: d.id, content_id: d.contentId, source_wilayah_id: d.sourceWilayahId, target_wilayah_id: d.targetWilayahId, status: d.status, approved_by: d.approvedBy, approved_at: d.approvedAt, withdrawn_by: d.withdrawnBy, withdrawn_at: d.withdrawnAt, reason: d.reason })) } };
+    });
+
+    reg('previewLegacyPublicContentMigration', (payload = {}, session) => {
+      const authErr = requireDemoAuth(session, ['superadmin'], true);
+      if (authErr) return authErr;
+      const records = payload.records;
+      if (!Array.isArray(records) || !records.length || records.length > 200) return { ok: false, code: 'VALIDATION', error: 'Pratinjau memerlukan 1–200 rekaman.' };
+      const target = String(payload.wilayah_id || 'DPP_PUSAT');
+      const db = State.getDb();
+      if (!(db.wilayah || []).some(row => String(row.code || row.id) === target && String(row.is_active === undefined ? row.isActive !== false : row.is_active).toUpperCase() !== 'FALSE')) return { ok: false, code: 'VALIDATION', error: 'Wilayah tujuan tidak terdaftar atau tidak aktif.' };
+      const preview = records.map((source, index) => {
+        const issues = [];
+        const title = String(source?.judul || source?.title || source?.name || '').trim();
+        const content = String(source?.konten || source?.content || source?.body || source?.isi || source?.description || '').trim();
+        const type = String(source?.kategori || source?.category || source?.type || '').toUpperCase();
+        const kategori = /AGENDA|EVENT|KEGIATAN/.test(type) ? 'AGENDA' : /WARTA|NEWS|BERITA|ARTICLE/.test(type) ? 'WARTA' : '';
+        const rawStatus = String(source?.status || source?.state || '').trim().toUpperCase();
+        const status = /^(PUBLISHED|PUBLISH|TERBIT|AKTIF)$/.test(rawStatus) ? 'PUBLISHED' : /^(UNPUBLISHED|WITHDRAWN|DITARIK)$/.test(rawStatus) ? 'UNPUBLISHED' : 'DRAFT';
+        const knownStatus = /^(PUBLISHED|PUBLISH|TERBIT|AKTIF|UNPUBLISHED|WITHDRAWN|DITARIK|DRAFT|DRAF|PENDING)$/.test(rawStatus);
+        if (!title || title.length > 180) issues.push('Judul kosong atau lebih dari 180 karakter.');
+        if (!content || content.length > 20000) issues.push('Isi kosong atau lebih dari 20.000 karakter.');
+        if (!kategori) issues.push('Kategori belum dipetakan.');
+        if (!rawStatus) issues.push('Status lama kosong; dipetakan sebagai DRAFT untuk ditinjau.');
+        else if (!knownStatus) issues.push('Status lama tidak dikenali; dipetakan sebagai DRAFT untuk ditinjau.');
+        return { source_index: index + 1, source_id: String(source?.id || source?.content_id || ''), ready: issues.length === 0, issues, mapped: { wilayah_id: target, kategori, judul: title, konten: content, status, slug: String(source?.slug || title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), publish_at: source?.publish_at || '', expire_at: source?.expire_at || '', timezone: 'Asia/Jakarta' } };
+      });
+      const readyCount = preview.filter(row => row.ready).length;
+      return { ok: true, data: { wilayah_id: target, source_count: records.length, ready_count: readyCount, review_count: records.length - readyCount, preview, writes_performed: 0, message: 'Pratinjau selesai. Tidak ada data yang ditulis.' } };
+    });
+
+    reg('updatePublicContentDistribution', (payload = {}, session) => {
       const authErr = requireDemoAuth(session, ['superadmin']);
       if (authErr) return authErr;
       const db = State.getDb();
+      if (!Array.isArray(db.cmsDistributions)) db.cmsDistributions = [];
+      const contentId = String(payload.content_id || '').trim();
+      const reason = String(payload.reason || '').trim();
+      const targetIds = payload.target_ids;
+      if (!contentId || !Array.isArray(targetIds) || targetIds.length > 50 || reason.length < 8 || reason.length > 240) return { ok: false, code: 'VALIDATION', error: 'ID konten, daftar wilayah (maks. 50), dan alasan 8–240 karakter wajib disertakan.' };
+      const content = (db.cms || []).find(c => c.id === contentId && String(c.tenantId || 'DPP_PUSAT') === 'DPP_PUSAT' && ['WARTA', 'AGENDA'].includes(String(c.kategori || '').toUpperCase()) && DemoBackend.isEditorialVisible(c));
+      if (!content) return { ok: false, code: 'VALIDATION', error: 'Konten harus menjadi konten DPP terbit dan berada dalam masa tayang.' };
+      const uniqueTargets = Array.from(new Set(targetIds.map(id => String(id || '').trim())));
+      if (uniqueTargets.length !== targetIds.length || uniqueTargets.some(id => !id || id === 'DPP_PUSAT')) return { ok: false, code: 'VALIDATION', error: 'Wilayah tujuan tidak valid, ganda, atau menunjuk kembali ke DPP.' };
+      const activeTenants = (db.wilayah || []).filter(row => String(row.is_active === undefined ? row.isActive === undefined ? 'TRUE' : row.isActive : row.is_active).toUpperCase() !== 'FALSE');
+      if (uniqueTargets.some(id => !activeTenants.some(row => String(row.code || row.id) === id))) return { ok: false, code: 'VALIDATION', error: 'Wilayah tujuan tidak terdaftar atau tidak aktif.' };
+      const actor = String(session?.user?.fullName || session?.user?.username || 'Superadmin');
+      const now = State.formatWaktu(new Date());
+      db.cmsDistributions.filter(d => d.contentId === contentId).forEach(d => {
+        if (uniqueTargets.includes(d.targetWilayahId)) {
+          d.status = 'ACTIVE'; d.approvedBy = actor; d.approvedAt = now; d.withdrawnBy = ''; d.withdrawnAt = ''; d.reason = reason; d.updatedAt = now;
+        } else if (d.status === 'ACTIVE') {
+          d.status = 'WITHDRAWN'; d.withdrawnBy = actor; d.withdrawnAt = now; d.reason = reason; d.updatedAt = now;
+        }
+      });
+      uniqueTargets.forEach(id => {
+        if (!db.cmsDistributions.some(d => d.contentId === contentId && d.targetWilayahId === id)) db.cmsDistributions.push({ id: 'ECD-' + Math.random().toString(36).slice(2, 14).toUpperCase(), contentId, sourceWilayahId: 'DPP_PUSAT', targetWilayahId: id, status: 'ACTIVE', approvedBy: actor, approvedAt: now, withdrawnBy: '', withdrawnAt: '', reason, updatedAt: now });
+      });
+      State.saveDatabase();
+      State.logAudit('UPDATE_PUBLIC_CONTENT_DISTRIBUTION', 'EditorialDistribution', contentId, { target_ids: uniqueTargets, reason });
+      return { ok: true, data: { content_id: contentId, source_wilayah_id: 'DPP_PUSAT', distributions: db.cmsDistributions.filter(d => d.contentId === contentId), message: 'Distribusi wilayah diperbarui.' } };
+    });
+
+    reg('savePublicContent', (payload = {}, session) => {
+      if (!isDemoMode() || typeof State === 'undefined') return { ok: false, code: 'FORBIDDEN_DEMO', error: 'Mode Demo tidak aktif.' };
+      const authErr = requireDemoAuth(session, ['superadmin', 'sekretaris', 'ketua_divisi']);
+      if (authErr) return authErr;
+      const db = State.getDb();
       const user = (session && session.user) || { fullName: 'Humas DPP', tenantId: 'DPP_PUSAT' };
+      if (user.role === 'ketua_divisi' && String(user.divisi || '').toLowerCase() !== 'humas') {
+        return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Publikasi hanya tersedia bagi Ketua Divisi Humas.' };
+      }
+      const kategori = String(payload.kategori || 'WARTA').trim().toUpperCase();
+      if (user.role !== 'superadmin' && !['WARTA', 'AGENDA'].includes(kategori)) {
+        return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Editor wilayah hanya dapat mengelola berita dan agenda rutin.' };
+      }
+      if (!String(payload.judul || '').trim() || String(payload.judul).trim().length > 180) {
+        return { ok: false, code: 'VALIDATION', error: 'Judul wajib diisi dan maksimal 180 karakter.' };
+      }
+      if (!String(payload.konten || '').trim() || String(payload.konten).length > 20000) {
+        return { ok: false, code: 'VALIDATION', error: 'Isi konten wajib diisi dan maksimal 20.000 karakter.' };
+      }
+      if (payload.status !== undefined && !['DRAFT', 'PUBLISHED', 'UNPUBLISHED'].includes(String(payload.status).trim().toUpperCase())) {
+        return { ok: false, code: 'VALIDATION', error: 'Status publikasi tidak dikenal.' };
+      }
+      const schedule = DemoBackend.validateEditorialSchedule(payload);
+      if (!schedule.ok) return schedule;
+      const tenantId = String(payload.wilayah_id || user.tenantId || 'DPP_PUSAT');
+      if (user.role !== 'superadmin' && tenantId !== String(user.tenantId || 'DPP_PUSAT')) {
+        return { ok: false, code: 'FORBIDDEN_TENANT', error: 'Editor hanya dapat menyimpan konten wilayah tugasnya.' };
+      }
+      if (payload.id) {
+        const existing = (db.cms || []).find(row => String(row.id) === String(payload.id));
+        if (existing && user.role !== 'superadmin' && String(existing.tenantId || 'DPP_PUSAT') !== tenantId) {
+          return { ok: false, code: 'NOT_FOUND', error: 'Konten publik tidak ditemukan.' };
+        }
+        if (existing && String(existing.tenantId || 'DPP_PUSAT') !== tenantId) {
+          return { ok: false, code: 'FORBIDDEN_TENANT', error: 'Konten yang sudah ada tidak dapat dipindahkan wilayah melalui penyimpanan biasa.' };
+        }
+        if (existing) return DemoBackend.handle('updatePublicContent', payload, session);
+      }
       const item = {
         id: payload.id || ('CMS-' + Math.random().toString(36).substring(2, 7).toUpperCase()),
-        tenantId: payload.wilayah_id || user.tenantId || 'DPP_PUSAT',
+        tenantId,
         judul: payload.judul || '',
-        kategori: payload.kategori || 'Warta Dakwah',
+        kategori,
         penulis: user.fullName || 'Humas DPP',
         tanggal: State.formatTanggal(),
         ringkasan: payload.ringkasan || (payload.konten || '').slice(0, 140),
         konten: payload.konten || payload.ringkasan || '',
-        status: 'PUBLISHED',
+        status: ['DRAFT', 'UNPUBLISHED', 'PUBLISHED'].includes(String(payload.status || '').toUpperCase()) ? String(payload.status).toUpperCase() : (user.role === 'superadmin' ? 'PUBLISHED' : 'DRAFT'),
+        publish_at: schedule.publish_at,
+        expire_at: schedule.expire_at,
+        review_at: schedule.review_at,
+        review_owner: schedule.review_at ? String(user.username || user.fullName || 'pengurus') : '',
+        review_cycle: schedule.review_at ? 1 : 0,
+        timezone: schedule.timezone,
         visibility: payload.visibility || 'PUBLIC',
         views: 1
       };
@@ -939,11 +1417,17 @@ const SistemModule = (() => {
       const db = State.getDb();
       const files = Array.isArray(db.drive) ? db.drive : [];
       const cat = payload.category || '';
-      const filtered = cat ? files.filter(f => f.folder === cat) : files;
+      const user = session && session.user;
+      const requestedWilayah = DemoBackend.isNationalExec(user) ? String(payload.wilayah_id || user.tenantId || 'DPP_PUSAT') : String(user && user.tenantId || 'DPP_PUSAT');
+      const filtered = files.filter(f => {
+        const tenantId = String(f.tenantId || f.wilayah_id || 'DPP_PUSAT');
+        return (requestedWilayah === 'ALL' || tenantId === requestedWilayah) &&
+          (!cat || f.folder === cat) && DemoBackend.isVaultFileMetadataAccessible(f, user, db);
+      });
       return {
         ok: true,
         data: {
-          wilayah_id: payload.wilayah_id || 'DPP_PUSAT',
+          wilayah_id: requestedWilayah,
           categories: (typeof CONFIG !== 'undefined' && CONFIG.DRIVE_SUBFOLDERS) || [],
           files: filtered.map(f => ({
             file_id: f.fileId || f.id,
@@ -969,6 +1453,9 @@ const SistemModule = (() => {
     if (typeof State === 'undefined') return;
     const db = State.getDb();
     applySettingsToDb(rawSettings, db);
+    if (typeof window !== 'undefined' && window.App && typeof window.App.applyTenantTheme === 'function') {
+      window.App.applyTenantTheme();
+    }
   }
 
   function applySettingsAuditList(list) {

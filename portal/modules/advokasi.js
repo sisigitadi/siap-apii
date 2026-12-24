@@ -301,6 +301,8 @@ const AdvokasiModule = (() => {
         if (!session || !session.user) {
           return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak valid.' };
         }
+        const roleGuard = validateDemoRoles(session, ['superadmin', 'ketua', 'ketua_divisi'], ['hukum']);
+        if (!roleGuard.ok) return roleGuard;
         const db = ctx.getDb() || { advokasi: [] };
         const target = getDemoAuthorizedWilayah(session, payload.wilayah_id);
         const list = (db.advokasi || [])
@@ -313,6 +315,8 @@ const AdvokasiModule = (() => {
         if (!session || !session.user) {
           return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak valid.' };
         }
+        const roleGuard = validateDemoRoles(session, ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi'], ['humas', 'litbang', 'sosmed', 'hukum']);
+        if (!roleGuard.ok) return roleGuard;
         const db = ctx.getDb() || { tabayyun: [] };
         const target = getDemoAuthorizedWilayah(session, payload.wilayah_id);
         const list = (db.tabayyun || [])

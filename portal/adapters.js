@@ -162,6 +162,7 @@ const Adapters = (() => {
       username: u.username || '',
       fullName,
       role,
+      mandateId: u.mandateId || '',
       divisi: u.divisi || null,
       category: u.category || (typeof CONFIG !== 'undefined' && CONFIG.ROLES && CONFIG.ROLES[role] ? CONFIG.ROLES[role].label : role),
       tenantId,
@@ -194,6 +195,8 @@ const Adapters = (() => {
       lat: w.lat !== undefined ? Number(w.lat) : undefined,
       lng: w.lng !== undefined ? Number(w.lng) : undefined,
       zoom: w.zoom !== undefined ? Number(w.zoom) : 13,
+      decision: raw.decision || null,
+      slugAliases: w.slugAliases || [],
       isActive: toBoolean(w.isActive, true)
     };
   }
@@ -370,6 +373,7 @@ if (typeof window !== 'undefined') {
       './workspaces/advokasi.js',
       './workspaces/muallaf.js',
       './workspaces/maktabah.js',
+      './workspaces/publikasi.js',
       './workspaces/audit.js',
       './workspaces/sistem.js',
       './app.js'

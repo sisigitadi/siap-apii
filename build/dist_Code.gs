@@ -2,10 +2,158 @@
  * SIAP APII v3.0.0 Enterprise - dist_Code.gs (Bundled Distribution)
  * Single-File Distribution untuk Google Apps Script Web App
  * 
- * Tanggal Kompilasi: 2026-12-12T00:37:41.708Z
+ * Tanggal Kompilasi: 2026-12-24T09:30:21.900Z
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Yayasan Apologet Islam Indonesia (APII)
  */
+
+
+// ============================================================================
+// BERKAS: ../portal/lib/wilayah.js
+// ============================================================================
+
+// Shared by the demo and the GAS bundle. Caller supplies the authenticated actor
+// and the latest stored decision. No authority or status comes from the form.
+var WilayahPolicy = (function () {
+  function initial(active) {
+    return { version: 0, phase: active ? 'LIVE' : 'DRAFT', status: 'IDLE' };
+  }
+
+  function profile(region) {
+    return JSON.stringify([region.code, region.name, region.slug, region.address || '']);
+  }
+
+  function allowed(actor) {
+    return actor && actor.id && actor.tenant === 'DPP_PUSAT' &&
+      ['sekretaris', 'ketua', 'superadmin'].includes(actor.role);
+  }
+
+  function next(region, state, actor, input) {
+    function deny(code, error) { return { ok: false, code: code, error: error }; }
+    if (!allowed(actor) || !region || region.code === 'DPP_PUSAT') {
+      return deny('FORBIDDEN_ROLE', 'Keputusan DPW hanya tersedia untuk petugas DPP.');
+    }
+    if (input.version !== state.version || !Number.isSafeInteger(state.version)) {
+      return deny('STALE_VERSION', 'Keputusan telah berubah. Muat ulang wilayah.');
+    }
+    var action = String(input.action_type || '');
+    var note = String(input.note || '').trim();
+    var snapshot = profile(region);
+    var result = Object.assign({}, state, {
+      version: state.version + 1, actor: actor.id, action: action, at: new Date().toISOString()
+    });
+    if (note.length < 5 || note.length > 240 || /[<>\u0000-\u001f]/.test(note)) {
+      return deny('VALIDATION', 'Isi alasan atau nomor keputusan sepanjang 5 sampai 240 karakter.');
+    }
+    result.note = note;
+    if (action === 'PROPOSE' && actor.role === 'sekretaris') {
+      if (state.phase === 'LIVE' || ['PENDING', 'APPROVED'].includes(state.status)) {
+        return deny('INVALID_STATE', 'Wilayah sudah beroperasi atau pengajuan masih berjalan.');
+      }
+      Object.assign(result, {
+        status: 'PENDING', target: state.phase === 'PORTAL' ? 'SITE' : 'PORTAL',
+        proposer: actor.id, proposal: note, snapshot: snapshot, approver: '', reference: ''
+      });
+    } else if ((action === 'APPROVE' || action === 'RETURN') && actor.role === 'ketua') {
+      if (state.status !== 'PENDING' || state.snapshot !== snapshot) return deny('STALE_VERSION', 'Periksa kembali versi pengajuan wilayah.');
+      if (!state.proposer || state.proposer === actor.id) return deny('SELF_APPROVAL', 'Pengaju tidak dapat memutuskan pengajuannya sendiri.');
+      Object.assign(result, {
+        status: action === 'APPROVE' ? 'APPROVED' : 'RETURNED',
+        approver: actor.id, reference: note
+      });
+    } else if (action === 'EXECUTE' && actor.role === 'superadmin') {
+      if (state.status !== 'APPROVED' || state.snapshot !== snapshot ||
+          !state.reference || !state.approver || !state.proposer ||
+          new Set([state.approver, state.proposer, actor.id]).size !== 3 ||
+          state.target !== (state.phase === 'PORTAL' ? 'SITE' : 'PORTAL')) {
+        return deny('DECISION_REQUIRED', 'Diperlukan keputusan terpisah untuk versi dan pelaksana ini.');
+      }
+      result.phase = state.target === 'SITE' ? 'LIVE' : 'PORTAL';
+      result.status = 'EXECUTED';
+    } else if (action === 'PAUSE' && actor.role === 'superadmin' && state.phase === 'LIVE') {
+      result.phase = 'PAUSED';
+      result.status = 'IDLE';
+    } else if (action === 'FREEZE' && actor.role === 'superadmin' && ['LIVE', 'PORTAL', 'PAUSED'].includes(state.phase)) {
+      result.phase = 'FROZEN';
+      result.status = 'IDLE';
+    } else {
+      return deny('FORBIDDEN_ROLE', 'Tindakan tidak tersedia untuk jabatan atau status ini.');
+    }
+    return { ok: true, state: result };
+  }
+
+  function revised(state) {
+    return { phase: state.phase, version: state.version + 1, status: 'IDLE', action: 'EDIT', at: new Date().toISOString() };
+  }
+  return { initial: initial, allowed: allowed, next: next, revised: revised };
+})();
+
+
+// ============================================================================
+// BERKAS: ../portal/lib/payment-destinations.js
+// ============================================================================
+
+// One event stream per tenant. The public DTO excludes private evidence and actor IDs.
+var PaymentDestinations = (function () {
+  function current(events) {
+    var records = new Map();
+    events.forEach(function(event) {
+      var previous = records.get(event.id);
+      if (event.version !== (previous ? previous.version + 1 : 1)) throw new Error('Versi tujuan dana tidak berurutan.');
+      records.set(event.id, event);
+    });
+    return Array.from(records.values());
+  }
+
+  function published(events) {
+    return current(events).filter(function(row) { return row.status === 'ACTIVE'; }).map(function(row) {
+      return { id: row.id, wilayah_id: row.wilayah_id, nama_akun: row.nama_akun,
+        no_rekening: row.no_rekening, atas_nama: row.atas_nama, tipe_akun: row.tipe_akun };
+    });
+  }
+
+  function process(actor, input, events, newId) {
+    function reject(code, error) { return { ok: false, code: code, error: error }; }
+    if (!actor.id || !['bendahara', 'ketua'].includes(actor.role) || !actor.tenant || actor.tenant !== input.wilayah_id) {
+      return reject('FORBIDDEN_ROLE', 'Gunakan jabatan Ketua atau Bendahara di wilayah sendiri.');
+    }
+    var rows = current(events);
+    if (input.action_type === 'LIST') return { ok: true, data: { list: rows } };
+    var note = String(input.note || '').trim();
+    if (note.length < 5 || note.length > 160 || /[<>\u0000-\u001f]/.test(note)) return reject('VALIDATION', 'Cantumkan referensi bukti atau alasan 5 sampai 160 karakter.');
+    var event;
+    if (input.action_type === 'PROPOSE' && actor.role === 'bendahara') {
+      var name = String(input.nama_akun || '').trim();
+      var holder = String(input.atas_nama || '').trim();
+      var number = String(input.no_rekening || '').trim();
+      var type = input.tipe_akun;
+      if (![name, holder].every(function(value) { return value.length >= 3 && value.length <= 100 && !/[<>\u0000-\u001f]/.test(value); }) ||
+          !(type === 'BANK' ? /^\d{6,30}$/.test(number) : type === 'QRIS' && /^[A-Z0-9-]{6,40}$/.test(number))) {
+        return reject('VALIDATION', 'Periksa nama penerima, bank, nomor rekening atau ID merchant simulasi.');
+      }
+      if (rows.some(function(row) { return row.tipe_akun === type && row.no_rekening === number && ['PENDING', 'ACTIVE'].includes(row.status); })) {
+        return reject('DUPLICATE', 'Tujuan dana ini sudah diajukan atau aktif.');
+      }
+      event = { id: newId, version: 1, wilayah_id: actor.tenant, nama_akun: name, atas_nama: holder,
+        no_rekening: number, tipe_akun: type, proposed_by: actor.id, evidence: note, status: 'PENDING' };
+    } else {
+      var previous = rows.find(function(row) { return row.id === input.id && row.wilayah_id === actor.tenant; });
+      if (!previous || input.version !== previous.version) return reject('STALE_VERSION', 'Muat ulang daftar tujuan dana.');
+      var status;
+      if (input.action_type === 'FREEZE' && previous.status === 'ACTIVE') status = 'FROZEN';
+      else if (['APPROVE', 'REJECT'].includes(input.action_type) && actor.role === 'ketua' && previous.status === 'PENDING') {
+        if (previous.proposed_by === actor.id) return reject('SELF_APPROVAL', 'Pengaju dan pengesah harus berbeda.');
+        status = input.action_type === 'APPROVE' ? 'ACTIVE' : 'REJECTED';
+      } else return reject('INVALID_STATE', 'Tindakan tidak tersedia untuk jabatan atau status ini.');
+      event = Object.assign({}, previous, { version: previous.version + 1, status: status });
+    }
+    event.at = new Date().toISOString();
+    event.actor = actor.id;
+    event.note = note;
+    return { ok: true, data: { event: event } };
+  }
+  return { process: process, published: published };
+})();
 
 
 // ============================================================================
@@ -14,7 +162,7 @@
 
 /**
  * SIAP APII v3.0.0 Enterprise - Database.gs
- * ACID Wrapper 28 Tabel Google Sheets dengan Atomic Mutex Lock & Index-Based Column Mapping
+ * Database wrapper untuk 40 tabel Google Sheets dengan atomic lock dan pemetaan kolom berbasis indeks
  * 
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII)
@@ -25,7 +173,10 @@
 
 var COL_WILAYAH = { ID: 0, NAMA: 1, KODE: 2, SLUG: 3, ALAMAT: 4, IS_ACTIVE: 5 };
 var COL_USERS = { USER_ID: 0, WILAYAH_ID: 1, USERNAME: 2, FULLNAME: 3, EMAIL: 4, PHONE: 5, PASSWORD_HASH: 6, ROLE: 7, PERMISSIONS: 8, IS_ACTIVE: 9, CREATED_AT: 10, DIVISI: 11, MUST_CHANGE_PASSWORD: 12 };
-var COL_SESSIONS = { TOKEN: 0, USER_ID: 1, USERNAME: 2, ROLE: 3, WILAYAH_ID: 4, EXPIRES_AT: 5, DIVISI: 6, FULLNAME: 7, DEVICE: 8, IP_ADDRESS: 9, LOGIN_AT: 10 };
+var COL_SESSIONS = { TOKEN: 0, USER_ID: 1, USERNAME: 2, ROLE: 3, WILAYAH_ID: 4, EXPIRES_AT: 5, DIVISI: 6, FULLNAME: 7, DEVICE: 8, IP_ADDRESS: 9, LOGIN_AT: 10, MANDATE_ID: 11, MANDATE_VERSION: 12 };
+var COL_MANDATES = { ID: 0, USER_ID: 1, ROLE: 2, WILAYAH_ID: 3, DIVISI: 4, STATUS: 5, VALID_FROM: 6, VALID_UNTIL: 7, DECISION_ID: 8, PROPOSED_BY: 9, APPROVED_BY: 10, APPROVED_AT: 11, REVOKED_BY: 12, REVOKED_AT: 13, VERSION: 14, CREATED_AT: 15, UPDATED_AT: 16 };
+var COL_MANDATE_DECISIONS = { ID: 0, REFERENCE_NO: 1, MEETING_DATE: 2, SUMMARY: 3, EVIDENCE_FILE_ID: 4, EVIDENCE_SHA256: 5, PROPOSED_BY: 6, STATUS: 7, CREATED_AT: 8, UPDATED_AT: 9 };
+var COL_MANDATE_APPROVALS = { ID: 0, DECISION_ID: 1, MANDATE_ID: 2, APPROVER_USER_ID: 3, ACTION: 4, REASON: 5, CREATED_AT: 6 };
 var COL_SETTINGS = { KEY: 0, VALUE: 1, WILAYAH_ID: 2, UPDATED_BY: 3, UPDATED_AT: 4 };
 var COL_SETTINGS_AUDIT = { ID: 0, KEY: 1, OLD_VALUE: 2, NEW_VALUE: 3, CHANGED_BY: 4, TIMESTAMP: 5 };
 var COL_SEQUENCES = { TENANT_ID: 0, COUNTER_TYPE: 1, CURRENT_VAL: 2, LAST_UPDATED: 3 };
@@ -38,6 +189,7 @@ var COL_TEMPLATES = { ID: 0, WILAYAH_ID: 1, KODE_TEMPLATE: 2, JUDUL: 3, STRUKTUR
 
 var COL_KEUANGAN = { ID: 0, WILAYAH_ID: 1, NO_VOUCHER: 2, TIPE: 3, KANTONG_SYARIAH: 4, KATEGORI: 5, NOMINAL: 6, TANGGAL: 7, KETERANGAN: 8, BUKTI_URL: 9, STATUS_APPROVAL: 10, VERIFIED_BENDAHARA_BY: 11, APPROVED_KETUA_BY: 12, NO_KWITANSI: 13, CREATED_AT: 14, CREATED_BY: 15 };
 var COL_ACCOUNTS = { ID: 0, WILAYAH_ID: 1, NAMA_AKUN: 2, NO_REKENING: 3, ATAS_NAMA: 4, TIPE_AKUN: 5, IS_ACTIVE: 6 };
+var COL_WILAYAH_ALIASES = { SLUG: 0, WILAYAH_ID: 1, CREATED_AT: 2, CREATED_BY: 3, REASON: 4 };
 var COL_KAS_SIMULATOR = { ID: 0, WILAYAH_ID: 1, NAMA_SIMULASI: 2, SCENARIO_JSON: 3, CREATED_BY: 4, CREATED_AT: 5 };
 var COL_CAUSES = { ID: 0, WILAYAH_ID: 1, JUDUL_PROGRAM: 2, DIVISI_KODE: 3, TARGET_NOMINAL: 4, TERKUMPUL_NOMINAL: 5, DESKRIPSI: 6, BANNER_URL: 7, STATUS: 8, EXPIRES_AT: 9 };
 
@@ -47,15 +199,20 @@ var COL_KTA_NASIONAL = { NIA: 0, WILAYAH_ID: 1, PENDAFTAR_ID: 2, NAMA_LENGKAP: 3
 var COL_ATTENDANCE = { ID: 0, WILAYAH_ID: 1, EVENT_NAMA: 2, TANGGAL: 3, NIA: 4, NAMA_ANGGOTA: 5, SCAN_TIMESTAMP: 6, VERIFIED_BY: 7 };
 
 var COL_EDITORIAL_HISTORY = { ID: 0, WILAYAH_ID: 1, KATEGORI: 2, JUDUL: 3, KONTEN: 4, AUTHOR: 5, UPDATED_AT: 6, STATUS: 7, SLUG: 8 };
+var COL_EDITORIAL_REVISIONS = { REVISION_ID: 0, CONTENT_ID: 1, WILAYAH_ID: 2, REVISION_NO: 3, KATEGORI: 4, JUDUL: 5, KONTEN: 6, AUTHOR: 7, UPDATED_AT: 8, STATUS: 9, SLUG: 10, CHANGED_BY: 11, CHANGE_REASON: 12, PUBLISH_AT: 13, EXPIRE_AT: 14, TIMEZONE: 15 };
+var COL_EDITORIAL_SCHEDULE = { CONTENT_ID: 0, WILAYAH_ID: 1, PUBLISH_AT: 2, EXPIRE_AT: 3, TIMEZONE: 4, UPDATED_BY: 5, UPDATED_AT: 6, REVIEW_AT: 7, REVIEW_OWNER: 8, REVIEW_CYCLE: 9 };
+var COL_EDITORIAL_DISTRIBUTION = { DISTRIBUTION_ID: 0, CONTENT_ID: 1, SOURCE_WILAYAH_ID: 2, TARGET_WILAYAH_ID: 3, STATUS: 4, APPROVED_BY: 5, APPROVED_AT: 6, WITHDRAWN_BY: 7, WITHDRAWN_AT: 8, REASON: 9, UPDATED_AT: 10 };
 var COL_VISITORS = { ID: 0, WILAYAH_ID: 1, TIMESTAMP: 2, IP_HASH: 3, USER_AGENT: 4, PAGE_VIEWED: 5 };
 var COL_VAULT_FILES = { ID: 0, FILE_ID: 1, WILAYAH_ID: 2, FOLDER: 3, NAME: 4, MIME_TYPE: 5, SIZE_BYTES: 6, ACCESS: 7, URL: 8, UPLOADED_BY: 9, UPLOADED_AT: 10 };
-var COL_AGENDA_RSVPS = { ID: 0, AGENDA_ID: 1, WILAYAH_ID: 2, NAMA: 3, WHATSAPP: 4, EMAIL: 5, JUMLAH_PESERTA: 6, CONFIRMATION_CODE: 7, CREATED_AT: 8 };
+var COL_PUBLIC_HEALTH_TASKS = { ID: 0, WILAYAH_ID: 1, ISSUE_KEY: 2, ISSUE_TYPE: 3, TARGET_REF: 4, TITLE: 5, STATUS: 6, OWNER: 7, CREATED_AT: 8, UPDATED_AT: 9, CHECKED_AT: 10, RESOLUTION_NOTE: 11, UPDATED_BY: 12 };
+var COL_AGENDA_RSVPS = { ID: 0, AGENDA_ID: 1, WILAYAH_ID: 2, NAMA: 3, WHATSAPP: 4, EMAIL: 5, JUMLAH_PESERTA: 6, CONFIRMATION_CODE: 7, CREATED_AT: 8, STATUS: 9, STATUS_UPDATED_AT: 10, CONFIRMATION_DEADLINE: 11 };
+var COL_AGENDA_REGISTRATION = { AGENDA_ID: 0, WILAYAH_ID: 1, CAPACITY: 2, WAITLIST_CAPACITY: 3, REGISTRATION_CLOSES_AT: 4, UPDATED_BY: 5, UPDATED_AT: 6, PROMOTION_WINDOW_HOURS: 7, EVENT_START_AT: 8, EVENT_STATE: 9, EVENT_CHANGE_NOTE: 10, NOTICE_CYCLE: 11, NOTICE_COMPLETED_AT: 12, NOTICE_COMPLETED_BY: 13 };
 
 var COL_ADVOKASI = { ID: 0, WILAYAH_ID: 1, TIKET_NO: 2, NAMA_DAI: 3, KONTAK: 4, LOKASI: 5, KRONOLOGI: 6, URGENSI: 7, BUKTI_URL: 8, STATUS: 9, CATATAN_LBH: 10, UPDATED_AT: 11 };
 var COL_MUALLAF = { ID: 0, WILAYAH_ID: 1, REG_NO: 2, NAMA_ASLI: 3, NAMA_HIJRAH: 4, TGL_SYAHADAT: 5, PEMBIMBING: 6, SERTIFIKAT_URL: 7, STATUS_ZAKAT: 8, CREATED_AT: 9, STATUS: 10, HASH_SHA256: 11 };
 var COL_ASSETS = { ID: 0, WILAYAH_ID: 1, KODE_ASET: 2, NAMA_BARANG: 3, KATEGORI: 4, KONDISI: 5, LOKASI_SIMPAN: 6, QR_URL: 7, CREATED_AT: 8 };
 var COL_ASSET_LOANS = { ID: 0, WILAYAH_ID: 1, ASET_ID: 2, DIVISI_PEMINJAM: 3, PENANGGUNG_JAWAB: 4, TGL_PINJAM: 5, TGL_KEMBALI_RENCANA: 6, TGL_KEMBALI_AKTUAL: 7, STATUS: 8 };
-var COL_CONSULTATIONS = { ID: 0, TOKEN_HASH: 1, TIKET_NO: 2, TOPIK: 3, PERTANYAAN: 4, JAWABAN: 5, STATUS: 6, CREATED_AT: 7, ANSWERED_AT: 8 };
+var COL_CONSULTATIONS = { ID: 0, TOKEN_HASH: 1, TIKET_NO: 2, TOPIK: 3, PERTANYAAN: 4, JAWABAN: 5, STATUS: 6, CREATED_AT: 7, ANSWERED_AT: 8, WILAYAH_ID: 9 };
 var COL_KNOWLEDGE_BASE = { ID: 0, KATEGORI: 1, TOPIK: 2, DALIL_TEXT: 3, SUMBER_REFERENSI: 4, KATA_KUNCI: 5, CURATED_BY: 6, UPDATED_AT: 7 };
 var COL_MEETINGS = { ID: 0, WILAYAH_ID: 1, JUDUL_RAPAT: 2, TANGGAL: 3, NOTULEN_TEXT: 4, ACTION_ITEMS_JSON: 5, DOKUMENTASI_URL: 6, PARAF_PIMPINAN: 7, CREATED_BY: 8 };
 var COL_TABAYYUN = { ID: 0, WILAYAH_ID: 1, JUDUL: 2, KATEGORI_ISU: 3, KLARIFIKASI: 4, SUMBER_RUJUKAN: 5, STATUS: 6, AUTHOR: 7, CREATED_AT: 8, UPDATED_AT: 9 };
@@ -63,8 +220,13 @@ var COL_TABAYYUN = { ID: 0, WILAYAH_ID: 1, JUDUL: 2, KATEGORI_ISU: 3, KLARIFIKAS
 // Definisi Skema Tabel Google Sheets
 var TABLES_SCHEMA = {
   Sheet_Wilayah: ['id', 'nama', 'kode', 'slug', 'alamat', 'is_active'],
+  Sheet_WilayahDecisions: ['wilayah_id', 'version', 'event_json'],
+  Sheet_Wilayah_Aliases: ['slug', 'wilayah_id', 'created_at', 'created_by', 'reason'],
   Sheet_Users: ['user_id', 'wilayah_id', 'username', 'fullname', 'email', 'phone', 'password_hash', 'role', 'permissions', 'is_active', 'created_at', 'divisi', 'must_change_password'],
-  Sheet_Sessions: ['token', 'user_id', 'username', 'role', 'wilayah_id', 'expires_at', 'divisi', 'fullname', 'device', 'ip_address', 'login_at'],
+  Sheet_Sessions: ['token', 'user_id', 'username', 'role', 'wilayah_id', 'expires_at', 'divisi', 'fullname', 'device', 'ip_address', 'login_at', 'mandate_id', 'mandate_version'],
+  Sheet_Mandates: ['mandate_id', 'user_id', 'role', 'wilayah_id', 'divisi', 'status', 'valid_from', 'valid_until', 'decision_id', 'proposed_by', 'approved_by', 'approved_at', 'revoked_by', 'revoked_at', 'version', 'created_at', 'updated_at'],
+  Sheet_MandateDecisions: ['decision_id', 'reference_no', 'meeting_date', 'summary', 'evidence_file_id', 'evidence_sha256', 'proposed_by', 'status', 'created_at', 'updated_at'],
+  Sheet_MandateApprovals: ['approval_id', 'decision_id', 'mandate_id', 'approver_user_id', 'action', 'reason', 'created_at'],
   Sheet_Settings: ['key', 'value', 'wilayah_id', 'updated_by', 'updated_at'],
   Sheet_Settings_Audit: ['id', 'key', 'old_value', 'new_value', 'changed_by', 'timestamp'],
   Sheet_Sequences: ['tenant_id', 'counter_type', 'current_val', 'last_updated'],
@@ -74,6 +236,7 @@ var TABLES_SCHEMA = {
   Sheet_Disposisi: ['id', 'wilayah_id', 'surat_masuk_id', 'draf_rekomendasi_sekretaris', 'instruksi_ketua', 'tujuan_divisi_pejabat', 'tingkat_urgensi', 'batas_waktu', 'catatan_tambahan', 'paraf_ketua', 'status', 'laporan_tindak_lanjut', 'updated_at', 'laporan_per_divisi'],
   Sheet_Templates: ['id', 'wilayah_id', 'kode_template', 'judul', 'struktur_json', 'is_default'],
   Sheet_Keuangan: ['id', 'wilayah_id', 'no_voucher', 'tipe', 'kantong_syariah', 'kategori', 'nominal', 'tanggal', 'keterangan', 'bukti_url', 'status_approval', 'verified_bendahara_by', 'approved_ketua_by', 'no_kwitansi', 'created_at', 'created_by'],
+  Sheet_PaymentDecisions: ['wilayah_id', 'destination_id', 'version', 'event_json'],
   Sheet_Accounts: ['id', 'wilayah_id', 'nama_akun', 'no_rekening', 'atas_nama', 'tipe_akun', 'is_active'],
   Sheet_Kas_Simulator: ['id', 'wilayah_id', 'nama_simulasi', 'scenario_json', 'created_by', 'created_at'],
   Sheet_Causes: ['id', 'wilayah_id', 'judul_program', 'divisi_kode', 'target_nominal', 'terkumpul_nominal', 'deskripsi', 'banner_url', 'status', 'expires_at'],
@@ -82,14 +245,19 @@ var TABLES_SCHEMA = {
   Sheet_KTA_Nasional: ['nia', 'wilayah_id', 'pendaftar_id', 'nama_lengkap', 'tingkat_lisensi', 'tgl_terbit', 'tgl_kedaluwarsa', 'kode_etik_versi', 'kta_drive_url', 'qr_verify_url', 'is_active'],
   Sheet_Attendance: ['id', 'wilayah_id', 'event_nama', 'tanggal', 'nia', 'nama_anggota', 'scan_timestamp', 'verified_by'],
   Sheet_EditorialHistory: ['id', 'wilayah_id', 'kategori', 'judul', 'konten', 'author', 'updated_at', 'status', 'slug'],
+  Sheet_EditorialRevisions: ['revision_id', 'content_id', 'wilayah_id', 'revision_no', 'kategori', 'judul', 'konten', 'author', 'updated_at', 'status', 'slug', 'changed_by', 'change_reason', 'publish_at', 'expire_at', 'timezone'],
+  Sheet_EditorialSchedule: ['content_id', 'wilayah_id', 'publish_at', 'expire_at', 'timezone', 'updated_by', 'updated_at', 'review_at', 'review_owner', 'review_cycle'],
+  Sheet_EditorialDistribution: ['distribution_id', 'content_id', 'source_wilayah_id', 'target_wilayah_id', 'status', 'approved_by', 'approved_at', 'withdrawn_by', 'withdrawn_at', 'reason', 'updated_at'],
   Sheet_Visitors: ['id', 'wilayah_id', 'timestamp', 'ip_hash', 'user_agent', 'page_viewed'],
   Sheet_Vault_Files: ['id', 'file_id', 'wilayah_id', 'folder', 'name', 'mime_type', 'size_bytes', 'access', 'url', 'uploaded_by', 'uploaded_at'],
-  Sheet_Agenda_Rsvps: ['id', 'agenda_id', 'wilayah_id', 'nama', 'whatsapp', 'email', 'jumlah_peserta', 'confirmation_code', 'created_at'],
+  Sheet_PublicHealthTasks: ['id', 'wilayah_id', 'issue_key', 'issue_type', 'target_ref', 'title', 'status', 'owner', 'created_at', 'updated_at', 'checked_at', 'resolution_note', 'updated_by'],
+  Sheet_Agenda_Rsvps: ['id', 'agenda_id', 'wilayah_id', 'nama', 'whatsapp', 'email', 'jumlah_peserta', 'confirmation_code', 'created_at', 'status', 'status_updated_at', 'confirmation_deadline'],
+  Sheet_Agenda_Registration: ['agenda_id', 'wilayah_id', 'capacity', 'waitlist_capacity', 'registration_closes_at', 'updated_by', 'updated_at', 'promotion_window_hours', 'event_start_at', 'event_state', 'event_change_note', 'notice_cycle', 'notice_completed_at', 'notice_completed_by'],
   Sheet_Advokasi: ['id', 'wilayah_id', 'tiket_no', 'nama_dai', 'kontak', 'lokasi', 'kronologi', 'urgensi', 'bukti_url', 'status', 'catatan_lbh', 'updated_at'],
   Sheet_Muallaf: ['id', 'wilayah_id', 'reg_no', 'nama_asli', 'nama_hijrah', 'tgl_syahadat', 'pembimbing', 'sertifikat_url', 'status_zakat', 'created_at', 'status', 'hash_sha256'],
   Sheet_Assets: ['id', 'wilayah_id', 'kode_aset', 'nama_barang', 'kategori', 'kondisi', 'lokasi_simpan', 'qr_url', 'created_at'],
   Sheet_Asset_Loans: ['id', 'wilayah_id', 'aset_id', 'divisi_peminjam', 'penanggung_jawab', 'tgl_pinjam', 'tgl_kembali_rencana', 'tgl_kembali_aktual', 'status'],
-  Sheet_Consultations: ['id', 'token_hash', 'tiket_no', 'topik', 'pertanyaan', 'jawaban', 'status', 'created_at', 'answered_at'],
+  Sheet_Consultations: ['id', 'token_hash', 'tiket_no', 'topik', 'pertanyaan', 'jawaban', 'status', 'created_at', 'answered_at', 'wilayah_id'],
   Sheet_Knowledge_Base: ['id', 'kategori', 'topik', 'dalil_text', 'sumber_referensi', 'kata_kunci', 'curated_by', 'updated_at'],
   Sheet_Meetings: ['id', 'wilayah_id', 'judul_rapat', 'tanggal', 'notulen_text', 'action_items_json', 'dokumentasi_url', 'paraf_pimpinan', 'created_by'],
   Sheet_Tabayyun: ['id', 'wilayah_id', 'judul', 'kategori_isu', 'klarifikasi', 'sumber_rujukan', 'status', 'author', 'created_at', 'updated_at']
@@ -201,6 +369,16 @@ function withScriptLock_(fn, timeoutMs) {
  */
 function sha256Hex_(input) {
   var rawBytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(input === undefined || input === null ? '' : input), Utilities.Charset.UTF_8);
+  var hexStr = '';
+  for (var i = 0; i < rawBytes.length; i++) {
+    var byteVal = (rawBytes[i] < 0 ? rawBytes[i] + 256 : rawBytes[i]).toString(16);
+    hexStr += (byteVal.length === 1 ? '0' : '') + byteVal;
+  }
+  return hexStr;
+}
+
+function sha256HexBytes_(inputBytes) {
+  var rawBytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, inputBytes || []);
   var hexStr = '';
   for (var i = 0; i < rawBytes.length; i++) {
     var byteVal = (rawBytes[i] < 0 ? rawBytes[i] + 256 : rawBytes[i]).toString(16);
@@ -466,7 +644,7 @@ function getNextSequence(tenantId, counterType) {
 }
 
 /**
- * Pencatatan Log Audit Permanen WORM (Write-Once-Read-Many)
+ * Pencatatan audit aplikasi. Google Sheets tidak memberi jaminan WORM.
  */
 function logAudit(userId, wilayahId, action, entity, recordId, detailsObj, ipAddress) {
   try {
@@ -521,12 +699,14 @@ function apiOk_(data) {
   return { ok: true, data: data === undefined ? {} : data };
 }
 
-function apiErr_(code, error) {
-  return {
+function apiErr_(code, error, data) {
+  var response = {
     ok: false,
     code: code || 'VALIDATION',
     error: error || 'Terjadi kesalahan pada permintaan.'
   };
+  if (data !== undefined) response.data = data;
+  return response;
 }
 
 function isTrueFlag_(val) {
@@ -586,6 +766,86 @@ function getCashBufferLimit_() {
     Logger.log('getCashBufferLimit_ error: ' + e.message);
   }
   return 2000000;
+}
+
+
+// ============================================================================
+// BERKAS: Wilayah.gs
+// ============================================================================
+
+function wilayahDecisionMap_() {
+  var result = Object.create(null);
+  dbFind('Sheet_WilayahDecisions', null).forEach(function(row) {
+    var id = row[0];
+    var event = JSON.parse(row[2]);
+    var expected = result[id] ? result[id].version + 1 : 1;
+    if (!id || Number(row[1]) !== expected || event.version !== expected ||
+        ['DRAFT', 'PORTAL', 'LIVE', 'PAUSED', 'FROZEN'].indexOf(event.phase) < 0) {
+      throw new Error('Riwayat keputusan wilayah perlu direkonsiliasi.');
+    }
+    result[id] = event;
+  });
+  return result;
+}
+
+function appendWilayahDecision_(id, event) {
+  dbInsert('Sheet_WilayahDecisions', [id, event.version, JSON.stringify(event)]);
+}
+
+function isWilayahPortalOpen_(id) {
+  var row = dbFindOne('Sheet_Wilayah', { id: id });
+  if (!row || !isTrueFlag_(row[COL_WILAYAH.IS_ACTIVE])) return false;
+  if (id === 'DPP_PUSAT') return true;
+  var state = wilayahDecisionMap_()[id];
+  return !state || state.phase === 'PORTAL' || state.phase === 'LIVE';
+}
+
+function wilayahActor_(session) {
+  return { id: session.userId, role: session.role, tenant: session.wilayahId };
+}
+
+function handleWilayahRegistry_(session) {
+  if (!WilayahPolicy.allowed(wilayahActor_(session))) return apiErr_('FORBIDDEN_ROLE', 'Register wilayah hanya untuk petugas DPP.');
+  var decisions = wilayahDecisionMap_();
+  return apiOk_({ list: dbFind('Sheet_Wilayah', null).map(function(row) {
+    var dto = mapWilayahRow_(row);
+    dto.decision = decisions[dto.id] || WilayahPolicy.initial(dto.is_active);
+    return dto;
+  }) });
+}
+
+function handleWilayahDecision_(session, payload) {
+  if (typeof SIAP_SYNTHETIC_RUNTIME === 'undefined' || SIAP_SYNTHETIC_RUNTIME !== true) {
+    return apiErr_('POLICY_PENDING', 'Kewenangan O01 dan cakupan O03 masih menunggu penetapan DPP.');
+  }
+  return withScriptLock_(function() {
+    var actor = wilayahActor_(session);
+    if (!WilayahPolicy.allowed(actor)) return apiErr_('FORBIDDEN_ROLE', 'Keputusan hanya untuk petugas DPP.');
+    var id = String(payload.id || '');
+    var row = dbFindOne('Sheet_Wilayah', { id: id });
+    if (!row) return apiErr_('NOT_FOUND', 'Wilayah tidak ditemukan.');
+    var dto = mapWilayahRow_(row);
+    var state = wilayahDecisionMap_()[id] || WilayahPolicy.initial(dto.is_active);
+    var region = { code: id, name: dto.nama, slug: dto.slug, address: dto.alamat };
+    var next = WilayahPolicy.next(region, state, actor, payload);
+    if (!next.ok) return next;
+    var event = next.state;
+    if (event.action === 'FREEZE' || event.action === 'PAUSE' || (event.action === 'EXECUTE' && event.phase === 'PORTAL')) {
+      dbDelete('Sheet_Sessions', { wilayah_id: id });
+      if (dbFindOne('Sheet_Sessions', { wilayah_id: id })) return apiErr_('SESSION_CONFLICT', 'Sesi wilayah belum dicabut.');
+    }
+    appendWilayahDecision_(id, event);
+    if (event.action === 'FREEZE' || event.action === 'EXECUTE') {
+      var changes = {};
+      changes[COL_WILAYAH.IS_ACTIVE] = event.phase === 'FROZEN' ? 'FALSE' : 'TRUE';
+      dbUpdate('Sheet_Wilayah', COL_WILAYAH.ID, id, changes);
+    }
+    logAudit(actor.id, 'DPP_PUSAT', 'WILAYAH_' + event.action, 'Wilayah', id,
+      { version: event.version, phase: event.phase, status: event.status });
+    var saved = mapWilayahRow_(dbFindOne('Sheet_Wilayah', { id: id }));
+    saved.decision = event;
+    return apiOk_({ wilayah: saved });
+  }, 10000);
 }
 
 
@@ -687,6 +947,46 @@ function checkRateLimit_(bucketKey, maxAttempts, windowSeconds, increment) {
   return { allowed: true, count: state.count };
 }
 
+// Resolve a canonical tenant before applying the shared public-form ceiling.
+function getPublicSubmissionTenantBucket_(payload) {
+  var requested = String(payload && payload.wilayah_id || '').trim();
+  if (!requested) return 'DPP_PUSAT';
+  return resolvePublicWilayahId_(requested) || 'UNKNOWN';
+}
+
+function getPublicAgendaSubmissionTenantBucket_(agendaId) {
+  var id = String(agendaId || '').trim();
+  if (!id) return 'UNKNOWN';
+  var row = dbFindOne('Sheet_EditorialHistory', { id: id });
+  if (!row || String(row[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase() !== 'AGENDA') return 'UNKNOWN';
+  return String(row[COL_EDITORIAL_HISTORY.WILAYAH_ID] || 'DPP_PUSAT');
+}
+
+function allowPublicSubmission_(action, scope, bucketScope) {
+  var windowSeconds = 600;
+  var maxPerForm = 120;
+  try {
+    return withScriptLock_(function() {
+      var properties = PropertiesService.getScriptProperties();
+      var normalizedBucket = String(bucketScope || 'DPP_PUSAT').trim().toUpperCase() || 'DPP_PUSAT';
+      var bucketHash = sha256Hex_(normalizedBucket).substring(0, 16);
+      var key = 'PUBLIC_SUBMISSIONS_' + action + '_' + bucketHash;
+      var now = Date.now();
+      var recent = JSON.parse(properties.getProperty(key) || '[]').filter(function(timestamp) {
+        return timestamp > now - windowSeconds * 1000;
+      });
+      if (recent.length >= maxPerForm) return false;
+      if (!checkRateLimit_('pub_post:' + action + ':' + scope, 20, windowSeconds, true).allowed) return false;
+      recent.push(now);
+      properties.setProperty(key, JSON.stringify(recent));
+      return true;
+    }, 5000);
+  } catch (e) {
+    Logger.log('Public submission limit unavailable for ' + action);
+    return false;
+  }
+}
+
 function resetRateLimit_(bucketKey) {
   var key = 'RL_' + sha256Hex_(String(bucketKey || 'global')).substring(0, 24);
   delete __RATE_LIMIT_MEM_[key];
@@ -765,6 +1065,46 @@ function assertRecordTenantAccess_(session, recordWilayahId) {
   return { ok: true };
 }
 
+/**
+ * Record-ID actions should not reveal whether another tenant owns the ID.
+ * Explicit tenant-scope requests keep using assertRecordTenantAccess_ so the
+ * caller can distinguish an invalid scope from a missing record.
+ */
+function assertExistingRecordTenantAccess_(session, recordWilayahId, notFoundMessage) {
+  var guard = assertRecordTenantAccess_(session, recordWilayahId);
+  if (guard.ok || guard.code !== 'FORBIDDEN_TENANT') return guard;
+  return apiErr_('NOT_FOUND', notFoundMessage || 'Data tidak ditemukan.');
+}
+
+/**
+ * Mutations on tenant-owned records stay within the actor's own tenant.
+ * National executives may oversee cross-tenant data, but only Superadmin can
+ * perform a cross-tenant write unless a handler defines a narrower delegation.
+ */
+function assertTenantRecordWriteAccess_(session, recordWilayahId, notFoundMessage) {
+  if (!session || !session.valid) return apiErr_('AUTH_EXPIRED', 'Sesi pengurus tidak valid.');
+  if (session.role === 'superadmin') return { ok: true };
+  if (!recordWilayahId || String(recordWilayahId) !== String(session.wilayahId || '')) {
+    return apiErr_('NOT_FOUND', notFoundMessage || 'Data tidak ditemukan.');
+  }
+  return { ok: true };
+}
+
+/**
+ * Transitional guard for legacy tables without a wilayah_id column.
+ * Keep these records in the DPP scope until their schema and migration add an
+ * explicit tenant key. Superadmin remains the cross-tenant control plane.
+ */
+function assertLegacyDppScope_(session, resourceLabel) {
+  if (!session || !session.valid) {
+    return apiErr_('AUTH_EXPIRED', 'Sesi pengurus tidak valid.');
+  }
+  if (session.role === 'superadmin' || String(session.wilayahId || '') === 'DPP_PUSAT') {
+    return { ok: true };
+  }
+  return apiErr_('FORBIDDEN_TENANT', 'Data ' + (resourceLabel || 'ini') + ' belum memiliki kolom wilayah dan sementara hanya dapat diakses dari lingkup DPP.');
+}
+
 function mapUserRow_(userRow) {
   var userRole = userRow[COL_USERS.ROLE] || 'anggota_divisi';
   var userWilayah = userRow[COL_USERS.WILAYAH_ID] || 'DPP_PUSAT';
@@ -793,11 +1133,11 @@ function getRolePermissionsMeta_(role, divisi) {
     },
     ketua: {
       permissions: ['surat:approve', 'surat:reject', 'kas:approve_dual', 'kta:approve', 'disposisi:instruct', 'proker:approve', 'report:view_all', 'risalah:paraf'],
-      allowed_workspaces: ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'maktabah']
+      allowed_workspaces: ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'maktabah', 'sistem']
     },
     sekretaris: {
       permissions: ['surat:compose', 'surat:revisi', 'sk:generate', 'surat_masuk:manage', 'disposisi:recommend', 'kta:verify', 'arsip:manage', 'cms:write', 'risalah:compose'],
-      allowed_workspaces: ['dashboard', 'surat', 'disposisi', 'keanggotaan', 'maktabah']
+      allowed_workspaces: ['dashboard', 'surat', 'disposisi', 'keanggotaan', 'maktabah', 'publikasi', 'sistem']
     },
     bendahara: {
       permissions: ['kas:record_bkm', 'kas:submit_bkk', 'kas:verify_dual', 'kwitansi:issue', 'keuangan:closing', 'lpj:audit', 'simulator:run', 'proker:view'],
@@ -827,7 +1167,10 @@ function getRolePermissionsMeta_(role, divisi) {
   var div = String(divisi || '').toLowerCase();
 
   if (role === 'ketua_divisi') {
-    if (div === 'hukum') {
+    if (div === 'humas') {
+      perms.push('cms:write');
+      workspaces.push('publikasi');
+    } else if (div === 'hukum') {
       perms.push('advokasi:manage');
       workspaces.push('advokasi');
     } else if (div === 'dakwah') {
@@ -841,7 +1184,71 @@ function getRolePermissionsMeta_(role, divisi) {
   return { permissions: perms, allowed_workspaces: workspaces };
 }
 
-function handleLogin_(username, password, requestedWilayahId, meta) {
+function getActiveMandatesForUser_(userId, now) {
+  var spreadsheet = getDbSpreadsheet_();
+  if (!spreadsheet || !spreadsheet.getSheetByName('Sheet_Mandates')) return [];
+  var rows = dbFind('Sheet_Mandates', { user_id: userId }) || [];
+  var currentTime = (now instanceof Date ? now : new Date()).getTime();
+  return rows.filter(function(row) {
+    if (String(row[COL_MANDATES.STATUS] || '').trim().toUpperCase() !== 'ACTIVE') return false;
+    var role = String(row[COL_MANDATES.ROLE] || '').trim().toLowerCase();
+    var tenantId = String(row[COL_MANDATES.WILAYAH_ID] || '').trim();
+    var version = Number(row[COL_MANDATES.VERSION]);
+    if (['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas', 'ketua_divisi', 'anggota_divisi'].indexOf(role) === -1 || !tenantId) return false;
+    if (!Number.isInteger(version) || version < 1) return false;
+    if (role === 'superadmin' && tenantId !== 'DPP_PUSAT') return false;
+    var tenant = dbFindOne('Sheet_Wilayah', { id: tenantId });
+    if (!tenant || !isTrueFlag_(tenant[COL_WILAYAH.IS_ACTIVE])) return false;
+    var decisionId = String(row[COL_MANDATES.DECISION_ID] || '').trim();
+    var decision = decisionId ? dbFindOne('Sheet_MandateDecisions', { decision_id: decisionId }) : null;
+    if (!decision || String(decision[COL_MANDATE_DECISIONS.STATUS] || '').toUpperCase() !== 'APPROVED') return false;
+    if (String(decision[COL_MANDATE_DECISIONS.PROPOSED_BY] || '') !== String(row[COL_MANDATES.PROPOSED_BY] || '')) return false;
+    if (!String(decision[COL_MANDATE_DECISIONS.REFERENCE_NO] || '').trim() || !String(decision[COL_MANDATE_DECISIONS.MEETING_DATE] || '').trim() || !String(decision[COL_MANDATE_DECISIONS.SUMMARY] || '').trim() || !String(decision[COL_MANDATE_DECISIONS.EVIDENCE_FILE_ID] || '').trim() || !String(decision[COL_MANDATE_DECISIONS.EVIDENCE_SHA256] || '').trim()) return false;
+    var evidence = dbFindOne('Sheet_Vault_Files', { file_id: decision[COL_MANDATE_DECISIONS.EVIDENCE_FILE_ID], wilayah_id: 'DPP_PUSAT' });
+    if (!evidence || String(evidence[COL_VAULT_FILES.ACCESS] || '').toUpperCase() !== 'PRIVATE') return false;
+    var liveEvidenceHash = getMandateEvidenceHash_(decision[COL_MANDATE_DECISIONS.EVIDENCE_FILE_ID]);
+    if (!liveEvidenceHash || liveEvidenceHash !== String(decision[COL_MANDATE_DECISIONS.EVIDENCE_SHA256] || '')) return false;
+    var approvals = dbFind('Sheet_MandateApprovals', { decision_id: decisionId, mandate_id: row[COL_MANDATES.ID], action: 'APPROVE' }) || [];
+    var hasIndependentApproval = approvals.some(function(approval) {
+      var approverId = String(approval[COL_MANDATE_APPROVALS.APPROVER_USER_ID] || '');
+      return approverId && approverId !== String(userId) && approverId !== String(row[COL_MANDATES.PROPOSED_BY] || '') && approverId === String(row[COL_MANDATES.APPROVED_BY] || '');
+    });
+    if (!hasIndependentApproval) return false;
+    var startText = String(row[COL_MANDATES.VALID_FROM] || '').trim();
+    var endText = String(row[COL_MANDATES.VALID_UNTIL] || '').trim();
+    var startDate = startText ? parseDateString_(startText) : null;
+    var endDate = endText ? parseDateString_(endText) : null;
+    if (startText && (!startDate || isNaN(startDate.getTime()) || startDate.getTime() > currentTime)) return false;
+    if (endText) {
+      if (!endDate || isNaN(endDate.getTime())) return false;
+      var endBoundary = endDate.getTime();
+      if (!/[T ]\d{2}:\d{2}/.test(endText)) endBoundary += 24 * 60 * 60 * 1000;
+      if (endBoundary <= currentTime) return false;
+    }
+    return true;
+  });
+}
+
+function userHasMandateGovernance_(userId) {
+  var spreadsheet = getDbSpreadsheet_();
+  if (!spreadsheet || !spreadsheet.getSheetByName('Sheet_Mandates')) return false;
+  var rows = dbFind('Sheet_Mandates', { user_id: userId }) || [];
+  return rows.some(function(row) {
+    var status = String(row[COL_MANDATES.STATUS] || '').trim().toUpperCase();
+    return ['ACTIVE', 'REVOKED', 'EXPIRED', 'SUSPENDED'].indexOf(status) !== -1;
+  });
+}
+
+function mapLoginMandateOption_(row) {
+  return {
+    mandate_id: String(row[COL_MANDATES.ID] || ''),
+    role: String(row[COL_MANDATES.ROLE] || ''),
+    wilayah_id: String(row[COL_MANDATES.WILAYAH_ID] || ''),
+    divisi: String(row[COL_MANDATES.DIVISI] || '')
+  };
+}
+
+function handleLogin_(username, password, requestedWilayahId, meta, requestedMandateId) {
   if (!username || !password) {
     return apiErr_('VALIDATION', 'Username dan kata sandi wajib diisi.');
   }
@@ -868,11 +1275,6 @@ function handleLogin_(username, password, requestedWilayahId, meta) {
     return apiErr_('RATE_LIMITED', 'Terlalu banyak percobaan masuk yang gagal. Silakan tunggu 10 menit sebelum mencoba lagi.');
   }
 
-  var userRole = userRow[COL_USERS.ROLE] || 'anggota_divisi';
-  if (userRole === 'kader_biasa') {
-    return apiErr_('FORBIDDEN_ROLE', 'Akses Ditolak: Akun kader non-pengurus tidak memiliki akses ke sistem SIAP APII.');
-  }
-
   if (!isTrueFlag_(userRow[COL_USERS.IS_ACTIVE])) {
     return apiErr_('AUTH_EXPIRED', 'Akun Anda dinonaktifkan oleh administrator. Silakan hubungi Sekretaris Jenderal atau Superadmin.');
   }
@@ -887,6 +1289,40 @@ function handleLogin_(username, password, requestedWilayahId, meta) {
 
   resetRateLimit_(loginKey);
   if (canonicalKey !== loginKey) resetRateLimit_(canonicalKey);
+
+  var activeMandates = getActiveMandatesForUser_(userRow[COL_USERS.USER_ID], new Date());
+  var selectedMandate = null;
+  if (requestedMandateId) {
+    for (var mandateIndex = 0; mandateIndex < activeMandates.length; mandateIndex++) {
+      if (String(activeMandates[mandateIndex][COL_MANDATES.ID]) === String(requestedMandateId)) {
+        selectedMandate = activeMandates[mandateIndex];
+        break;
+      }
+    }
+    if (!selectedMandate) {
+      if (activeMandates.length) {
+        return apiErr_('MANDATE_SELECTION_REQUIRED', 'Mandat yang dipilih sudah berubah. Pilih konteks aktif yang tersedia.', {
+          mandates: activeMandates.map(mapLoginMandateOption_)
+        });
+      }
+      return apiErr_('MANDATE_INVALID', 'Mandat yang dipilih tidak aktif atau tidak lagi berlaku. Masuk ulang dan pilih mandat yang tersedia.');
+    }
+  } else if (activeMandates.length > 1) {
+    return apiErr_('MANDATE_SELECTION_REQUIRED', 'Pilih satu jabatan dan wilayah untuk sesi ini.', {
+      mandates: activeMandates.map(mapLoginMandateOption_)
+    });
+  } else if (activeMandates.length === 1) {
+    selectedMandate = activeMandates[0];
+  }
+
+  if (!selectedMandate && userHasMandateGovernance_(userRow[COL_USERS.USER_ID])) {
+    return apiErr_('MANDATE_REQUIRED', 'Tidak ada mandat aktif yang dapat dipakai. Hubungi sekretariat untuk memeriksa masa tugas atau keputusan terbaru.');
+  }
+
+  var userRole = selectedMandate ? String(selectedMandate[COL_MANDATES.ROLE] || '') : (userRow[COL_USERS.ROLE] || 'anggota_divisi');
+  if (!userRole || userRole === 'kader_biasa') {
+    return apiErr_('FORBIDDEN_ROLE', 'Akses Ditolak: akun atau mandat ini tidak memberikan akses pengurus.');
+  }
 
   if (String(storedHash || '').indexOf('v2$') !== 0) {
     var upgradedHash = hashPassword_(password);
@@ -903,8 +1339,9 @@ function handleLogin_(username, password, requestedWilayahId, meta) {
   var loginAtStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
   var expireStr = Utilities.formatDate(expireDate, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
 
-  var userWilayah = userRow[COL_USERS.WILAYAH_ID] || 'DPP_PUSAT';
-  var userDivisi = userRow[COL_USERS.DIVISI] || '';
+  var userWilayah = selectedMandate ? String(selectedMandate[COL_MANDATES.WILAYAH_ID] || '') : (userRow[COL_USERS.WILAYAH_ID] || 'DPP_PUSAT');
+  if (!isWilayahPortalOpen_(userWilayah)) return apiErr_('PORTAL_CLOSED', 'Portal wilayah ini belum dibuka atau sedang dibekukan.');
+  var userDivisi = selectedMandate ? String(selectedMandate[COL_MANDATES.DIVISI] || '') : (userRow[COL_USERS.DIVISI] || '');
   var userFullname = userRow[COL_USERS.FULLNAME] || userRow[COL_USERS.USERNAME];
   var deviceLabel = (meta && meta.device) ? meta.device : 'Web Portal Browser';
   var ipAddr = (meta && meta.ipAddress) ? meta.ipAddress : 'GAS-WebApp';
@@ -920,14 +1357,23 @@ function handleLogin_(username, password, requestedWilayahId, meta) {
     userFullname,
     deviceLabel,
     ipAddr,
-    loginAtStr
+    loginAtStr,
+    selectedMandate ? String(selectedMandate[COL_MANDATES.ID] || '') : '',
+    selectedMandate ? String(selectedMandate[COL_MANDATES.VERSION] || '') : ''
   ]);
 
   purgeExpiredSessions_();
 
-  logAudit(userRow[COL_USERS.USER_ID], userWilayah, 'LOGIN_SUCCESS', 'Session', sessionId, { role: userRole, divisi: userDivisi });
+  logAudit(userRow[COL_USERS.USER_ID], userWilayah, 'LOGIN_SUCCESS', 'Session', sessionId, { role: userRole, divisi: userDivisi, mandate_id: selectedMandate ? String(selectedMandate[COL_MANDATES.ID] || '') : '' });
 
   var userDto = mapUserRow_(userRow);
+  if (selectedMandate) {
+    userDto.role = userRole;
+    userDto.wilayah_id = userWilayah;
+    userDto.divisi = userDivisi;
+    userDto.mandate_id = String(selectedMandate[COL_MANDATES.ID] || '');
+    userDto.is_national_executive = ['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas'].indexOf(userRole) !== -1 && userWilayah === 'DPP_PUSAT';
+  }
   return apiOk_({
     token: token,
     session_id: sessionId,
@@ -974,6 +1420,34 @@ function validateSession_(token) {
     return { valid: false, error: 'Akun telah dinonaktifkan (Demisioner).' };
   }
 
+  var sessionMandateId = String(session[COL_SESSIONS.MANDATE_ID] || '').trim();
+  var activeSessionMandate = null;
+  if (sessionMandateId) {
+    var activeMandates = getActiveMandatesForUser_(userRow[COL_USERS.USER_ID], now);
+    for (var activeMandateIndex = 0; activeMandateIndex < activeMandates.length; activeMandateIndex++) {
+      if (String(activeMandates[activeMandateIndex][COL_MANDATES.ID]) === sessionMandateId) {
+        activeSessionMandate = activeMandates[activeMandateIndex];
+        break;
+      }
+    }
+    if (!activeSessionMandate) {
+      dbDelete('Sheet_Sessions', COL_SESSIONS.TOKEN, storedTokenKey);
+      return { valid: false, error: 'Mandat sesi sudah tidak aktif atau tidak berlaku.' };
+    }
+    if (String(session[COL_SESSIONS.MANDATE_VERSION] || '') !== String(activeSessionMandate[COL_MANDATES.VERSION] || '')) {
+      dbDelete('Sheet_Sessions', COL_SESSIONS.TOKEN, storedTokenKey);
+      return { valid: false, error: 'Versi mandat berubah. Masuk kembali untuk mengesahkan konteks terbaru.' };
+    }
+  } else if (userHasMandateGovernance_(userRow[COL_USERS.USER_ID])) {
+    dbDelete('Sheet_Sessions', COL_SESSIONS.TOKEN, storedTokenKey);
+    return { valid: false, error: 'Sesi lama tanpa konteks mandat tidak lagi berlaku.' };
+  }
+
+  var sessionTenant = activeSessionMandate ? activeSessionMandate[COL_MANDATES.WILAYAH_ID] : userRow[COL_USERS.WILAYAH_ID];
+  if (!sessionTenant || sessionTenant !== session[COL_SESSIONS.WILAYAH_ID] || !isWilayahPortalOpen_(sessionTenant)) {
+    dbDelete('Sheet_Sessions', COL_SESSIONS.TOKEN, storedTokenKey);
+    return { valid: false, error: 'Akses wilayah berubah. Silakan masuk kembali.' };
+  }
   return {
     valid: true,
     token: rawToken,
@@ -982,9 +1456,10 @@ function validateSession_(token) {
     userId: userRow[COL_USERS.USER_ID],
     username: userRow[COL_USERS.USERNAME],
     fullname: userRow[COL_USERS.FULLNAME] || session[COL_SESSIONS.FULLNAME] || userRow[COL_USERS.USERNAME],
-    role: userRow[COL_USERS.ROLE] || session[COL_SESSIONS.ROLE],
-    divisi: userRow[COL_USERS.DIVISI] || session[COL_SESSIONS.DIVISI] || '',
-    wilayahId: userRow[COL_USERS.WILAYAH_ID] || session[COL_SESSIONS.WILAYAH_ID],
+    role: activeSessionMandate ? String(activeSessionMandate[COL_MANDATES.ROLE] || '') : (userRow[COL_USERS.ROLE] || session[COL_SESSIONS.ROLE]),
+    divisi: activeSessionMandate ? String(activeSessionMandate[COL_MANDATES.DIVISI] || '') : (userRow[COL_USERS.DIVISI] || session[COL_SESSIONS.DIVISI] || ''),
+    wilayahId: activeSessionMandate ? String(activeSessionMandate[COL_MANDATES.WILAYAH_ID] || '') : (userRow[COL_USERS.WILAYAH_ID] || session[COL_SESSIONS.WILAYAH_ID]),
+    mandateId: sessionMandateId,
     mustChangePassword: isTrueFlag_(userRow[COL_USERS.MUST_CHANGE_PASSWORD]),
     userRow: userRow
   };
@@ -1105,6 +1580,13 @@ function handleGetBootstrap_(session) {
     return apiErr_('AUTH_EXPIRED', 'Data pengguna tidak ditemukan.');
   }
   var userDto = mapUserRow_(userRow);
+  if (session.mandateId) {
+    userDto.role = session.role;
+    userDto.wilayah_id = session.wilayahId;
+    userDto.divisi = session.divisi || '';
+    userDto.mandate_id = session.mandateId;
+    userDto.is_national_executive = ['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas'].indexOf(session.role) !== -1 && session.wilayahId === 'DPP_PUSAT';
+  }
   var meta = getRolePermissionsMeta_(userDto.role, userDto.divisi);
 
   var rawWilayah = dbFind('Sheet_Wilayah', { is_active: 'TRUE' });
@@ -1119,10 +1601,19 @@ function handleGetBootstrap_(session) {
     };
   });
 
-  var settingsRows = dbFind('Sheet_Settings', null, 500);
+  var settingsRows = dbFind('Sheet_Settings', null);
   var settings = {};
   for (var i = 0; i < settingsRows.length; i++) {
-    settings[settingsRows[i][COL_SETTINGS.KEY]] = settingsRows[i][COL_SETTINGS.VALUE];
+    var settingKey = String(settingsRows[i][COL_SETTINGS.KEY] || '');
+    var settingWilayahId = String(settingsRows[i][COL_SETTINGS.WILAYAH_ID] || 'DPP_PUSAT');
+    var tenantSettingMatch = settingKey.match(/^TENANT:([^:]+):/);
+    if (session.role !== 'superadmin' && settingWilayahId !== String(session.wilayahId || 'DPP_PUSAT')) {
+      continue;
+    }
+    if (tenantSettingMatch && session.role !== 'superadmin' && tenantSettingMatch[1] !== String(session.wilayahId || 'DPP_PUSAT')) {
+      continue;
+    }
+    settings[settingKey] = settingsRows[i][COL_SETTINGS.VALUE];
   }
 
   return apiOk_({
@@ -1443,6 +1934,13 @@ function getKonsideranSKStruktur(wilayahNama, periodeTahun) {
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII)
  */
 
+function suratApprovalVersion_(row) {
+  var parts = [COL_SURAT_KELUAR.ID, COL_SURAT_KELUAR.WILAYAH_ID, COL_SURAT_KELUAR.NOMOR_SURAT, COL_SURAT_KELUAR.TIPE, COL_SURAT_KELUAR.PERIHAL, COL_SURAT_KELUAR.TUJUAN, COL_SURAT_KELUAR.TANGGAL, COL_SURAT_KELUAR.KONTEN_JSON, COL_SURAT_KELUAR.STATUS, COL_SURAT_KELUAR.CREATED_BY].map(function(index) {
+    return String(row[index] === undefined || row[index] === null ? '' : row[index]);
+  });
+  return sha256Hex_(parts.join('|')).substring(0, 32);
+}
+
 function mapSuratRow_(row) {
   return {
     id: row[COL_SURAT_KELUAR.ID],
@@ -1460,11 +1958,15 @@ function mapSuratRow_(row) {
     pdf_drive_url: row[COL_SURAT_KELUAR.PDF_DRIVE_URL] || '',
     created_by: row[COL_SURAT_KELUAR.CREATED_BY] || '',
     created_at: row[COL_SURAT_KELUAR.CREATED_AT] || '',
+    version: suratApprovalVersion_(row),
     catatan_revisi: row[COL_SURAT_KELUAR.CATATAN_REVISI] || ''
   };
 }
 
 function handleGetSuratList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'pengawas']);
+  if (!roleGuard.ok) return roleGuard;
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -1497,7 +1999,7 @@ function handleSaveSurat_(session, payload) {
 
     var existing = dbFindOne('Sheet_Surat', { id: suratId });
     if (existing) {
-      var tenantGuard = assertRecordTenantAccess_(session, existing[COL_SURAT_KELUAR.WILAYAH_ID]);
+      var tenantGuard = assertExistingRecordTenantAccess_(session, existing[COL_SURAT_KELUAR.WILAYAH_ID], 'Naskah surat tidak ditemukan.');
       if (!tenantGuard.ok) return tenantGuard;
 
       if (String(existing[COL_SURAT_KELUAR.STATUS] || '').toUpperCase() === 'APPROVED') {
@@ -1571,8 +2073,12 @@ function handleApproveSurat_(session, payload) {
     }
 
     var wilayahId = suratRow[COL_SURAT_KELUAR.WILAYAH_ID];
-    var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, wilayahId, 'Naskah surat tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
+
+    if (payload && payload.expected_version && String(payload.expected_version) !== suratApprovalVersion_(suratRow)) return apiErr_('STALE_RECORD', 'Naskah berubah setelah konfirmasi dibuka. Muat ulang detail sebelum memutuskan.');
+    var originalAuthor = String(suratRow[COL_SURAT_KELUAR.CREATED_BY] || '').trim();
+    if (isApproved && session.role !== 'superadmin' && originalAuthor && originalAuthor === String(session.username || '')) return apiErr_('FORBIDDEN_ROLE', 'Pemisahan tugas: pembuat naskah tidak dapat mengesahkan naskah yang sama.');
 
     var curStatus = String(suratRow[COL_SURAT_KELUAR.STATUS] || '').toUpperCase();
     if (curStatus === 'APPROVED') {
@@ -1609,7 +2115,7 @@ function handleApproveSurat_(session, payload) {
 
     var counterType = 'SURAT_' + kodeTipe;
     var seqNum = getNextSequence(wilayahId, counterType);
-    var padSeq = ('000' + seqNum).slice(-3);
+    var padSeq = String(seqNum).padStart(3, '0');
     var jktParts = getJakartaDateParts_(now);
     var romanMonth = toRomanMonth(jktParts.month);
     var year = jktParts.year;
@@ -1787,6 +2293,18 @@ function mapDisposisiSummary_(dRow) {
   };
 }
 
+function mapDisposisiSummaryForSession_(dRow, session) {
+  var dto = mapDisposisiSummary_(dRow);
+  if (!dto || !session || session.role !== 'ketua_divisi') return dto;
+  var divisi = String(session.divisi || '').toLowerCase();
+  var targetList = dto.target_divisi || [];
+  if (!divisi || targetList.map(function(value) { return String(value).toLowerCase(); }).indexOf(divisi) === -1) return null;
+  var ownReport = dto.laporan_per_divisi && dto.laporan_per_divisi[divisi] ? dto.laporan_per_divisi[divisi] : null;
+  dto.laporan_per_divisi = ownReport ? (function() { var out = {}; out[divisi] = ownReport; return out; })() : {};
+  dto.laporan_tindak_lanjut = ownReport ? String(ownReport.text || ownReport.laporan || '') : '';
+  return dto;
+}
+
 function mapSuratMasukRow_(row, dispSummary) {
   var pdfUrl = row[COL_SURAT_MASUK.PDF_FILE_URL] || '';
   return {
@@ -1808,6 +2326,9 @@ function mapSuratMasukRow_(row, dispSummary) {
 }
 
 function handleGetSuratMasukList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -1816,11 +2337,21 @@ function handleGetSuratMasukList_(session, payload) {
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
   var rawList = dbFind('Sheet_Surat_Masuk', filter);
   var rawDisposisi = dbFind('Sheet_Disposisi', filter);
+  if (session.role === 'ketua_divisi') {
+    var requestedDivisi = String(session.divisi || '').toLowerCase();
+    if (!requestedDivisi) return apiErr_('DIVISION_FORBIDDEN', 'Akun Ketua Divisi belum terikat ke divisi kerja.');
+    rawDisposisi = rawDisposisi.filter(function(row) {
+      return String(row[COL_DISPOSISI.TUJUAN_DIVISI_PEJABAT] || '').split(',').some(function(name) { return String(name).trim().toLowerCase() === requestedDivisi; });
+    });
+    var targetedIds = {};
+    rawDisposisi.forEach(function(row) { targetedIds[String(row[COL_DISPOSISI.SURAT_MASUK_ID] || '')] = true; });
+    rawList = rawList.filter(function(row) { return targetedIds[String(row[COL_SURAT_MASUK.ID] || '')] === true; });
+  }
 
   var dispBySuratMasuk = {};
   for (var i = 0; i < rawDisposisi.length; i++) {
     var dRow = rawDisposisi[i];
-    dispBySuratMasuk[dRow[COL_DISPOSISI.SURAT_MASUK_ID]] = mapDisposisiSummary_(dRow);
+    dispBySuratMasuk[dRow[COL_DISPOSISI.SURAT_MASUK_ID]] = mapDisposisiSummaryForSession_(dRow, session);
   }
 
   var list = rawList.map(function(row) {
@@ -1872,7 +2403,9 @@ function handleSaveSuratMasuk_(session, payload) {
   }
 
   return withScriptLock_(function() {
-    var suratMasukId = (payload && payload.id) || ('SM-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().substring(0, 6).toUpperCase());
+    // Surat masuk is create-only. Generate the ID server-side so callers cannot
+    // collide with a private record or cause the response to read that record.
+    var suratMasukId = 'SM-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().substring(0, 6).toUpperCase();
     var now = new Date();
 
     var seqAgenda = getNextSequence(wilayahId, 'AGENDA_MASUK');
@@ -1957,6 +2490,9 @@ function handleSaveSuratMasuk_(session, payload) {
  */
 
 function handleGetDisposisiList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -1964,6 +2500,13 @@ function handleGetDisposisiList_(session, payload) {
 
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
   var rawDisposisi = dbFind('Sheet_Disposisi', filter);
+  if (session.role === 'ketua_divisi') {
+    var requestedDivisi = String(session.divisi || '').toLowerCase();
+    if (!requestedDivisi) return apiErr_('DIVISION_FORBIDDEN', 'Akun Ketua Divisi belum terikat ke divisi kerja.');
+    rawDisposisi = rawDisposisi.filter(function(row) {
+      return String(row[COL_DISPOSISI.TUJUAN_DIVISI_PEJABAT] || '').split(',').some(function(name) { return String(name).trim().toLowerCase() === requestedDivisi; });
+    });
+  }
   var rawSm = dbFind('Sheet_Surat_Masuk', filter);
 
   var smById = {};
@@ -1972,7 +2515,7 @@ function handleGetDisposisiList_(session, payload) {
   }
 
   var list = rawDisposisi.map(function(dRow) {
-    var dto = mapDisposisiSummary_(dRow);
+    var dto = mapDisposisiSummaryForSession_(dRow, session);
     var sm = smById[dto.surat_masuk_id];
     if (sm) {
       dto.no_agenda = sm[COL_SURAT_MASUK.NO_AGENDA];
@@ -2001,10 +2544,10 @@ function handleSaveDisposisi_(session, payload) {
     }
 
     var wilayahId = smRow[COL_SURAT_MASUK.WILAYAH_ID];
-    var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, wilayahId, 'Agenda surat masuk tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
-    var disposisiId = payload.disposisi_id || ('DSP-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().substring(0, 6).toUpperCase());
+    var disposisiId = 'DSP-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().substring(0, 6).toUpperCase();
     var now = new Date();
     var nowStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
     var rawDivisi = payload.tujuan_divisi_pejabat || payload.target_divisi || payload.targetDivisi;
@@ -2082,7 +2625,7 @@ function handleUpdateDisposisiProgress_(session, payload) {
     }
 
     var recordWilayah = dispRow ? dispRow[COL_DISPOSISI.WILAYAH_ID] : smRow[COL_SURAT_MASUK.WILAYAH_ID];
-    var tenantGuard = assertRecordTenantAccess_(session, recordWilayah);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, recordWilayah, 'Data disposisi atau surat masuk tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     var targetStr = dispRow ? String(dispRow[COL_DISPOSISI.TUJUAN_DIVISI_PEJABAT] || '') : '';
@@ -2164,7 +2707,7 @@ function handleUpdateDisposisiProgress_(session, payload) {
 
     var savedDisp = dbFindOne('Sheet_Disposisi', { surat_masuk_id: suratMasukId });
     var savedSm = dbFindOne('Sheet_Surat_Masuk', { id: suratMasukId });
-    var dispDto = savedDisp ? mapDisposisiSummary_(savedDisp) : null;
+    var dispDto = savedDisp ? mapDisposisiSummaryForSession_(savedDisp, session) : null;
 
     logAudit(session.userId, recordWilayah, 'UPDATE_DISPOSISI_PROGRESS', 'Disposisi', suratMasukId, {
       divisi: divisiKode,
@@ -2380,6 +2923,25 @@ function mapKeuanganRow_(row) {
   };
 }
 
+function validateExpectedKasState_(row, payload) {
+  if (!payload) return { ok: true };
+  var checks = [
+    ['expected_status', COL_KEUANGAN.STATUS_APPROVAL],
+    ['expected_nominal', COL_KEUANGAN.NOMINAL],
+    ['expected_wilayah_id', COL_KEUANGAN.WILAYAH_ID]
+  ];
+  for (var i = 0; i < checks.length; i++) {
+    var key = checks[i][0];
+    var col = checks[i][1];
+    if (payload[key] === undefined || payload[key] === null || payload[key] === '') continue;
+    var same = key === 'expected_nominal'
+      ? Number(payload[key]) === Number(row[col] || 0)
+      : String(payload[key]) === String(row[col] || '');
+    if (!same) return apiErr_('STALE_RECORD', 'Transaksi berubah setelah konfirmasi dibuka. Muat ulang data sebelum memutuskan.');
+  }
+  return { ok: true };
+}
+
 function computeKasBalancesForRows_(rawRows) {
   var total = { total: 0, zakat: 0, infaq_dakwah: 0, wakaf: 0, amil_operasional: 0 };
   var byWilayah = {};
@@ -2433,6 +2995,8 @@ function validateCashBufferRule_(metode, nominal) {
 }
 
 function handleGetKeuanganList_(session, payload) {
+  var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua', 'bendahara', 'pembina', 'pengawas']);
+  if (!roleGuard.ok) return roleGuard;
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -2451,6 +3015,8 @@ function handleGetKeuanganList_(session, payload) {
 }
 
 function handleGetKasBalances_(session, payload) {
+  var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua', 'bendahara', 'pembina', 'pengawas']);
+  if (!roleGuard.ok) return roleGuard;
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -2476,7 +3042,7 @@ function recordInternalKasMasuk_(wilayahId, nominal, kantong, kategori, keterang
     }
 
     var seqBkm = getNextSequence(wilayahId, 'KAS_BKM');
-    var padSeq = ('000' + seqBkm).slice(-3);
+    var padSeq = kasSequenceLabel_(wilayahId, seqBkm);
     var ym = Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMM');
     var noVoucher = 'BKM-' + ym + '-' + padSeq;
     var finalStatus = statusOverride === 'VERIFIKASI_BENDAHARA' ? 'VERIFIKASI_BENDAHARA' : 'APPROVED';
@@ -2621,13 +3187,64 @@ function handleAjukanKasKeluar_(session, payload) {
   }, 10000);
 }
 
+function paymentDecisionEvents_(id) {
+  return dbFind('Sheet_PaymentDecisions', { wilayah_id: id }).map(function(row) {
+    var event = JSON.parse(row[3]);
+    if (event.wilayah_id !== id || event.id !== row[1] || event.version !== Number(row[2])) throw new Error('Tujuan dana perlu direkonsiliasi.');
+    return event;
+  });
+}
+
+function handlePaymentRegistry_(session, payload, readOnly) {
+  var guard = assertAllowedRoles_(session, ['ketua', 'bendahara']);
+  if (!guard.ok) return guard;
+  if (typeof SIAP_SYNTHETIC_RUNTIME === 'undefined' || SIAP_SYNTHETIC_RUNTIME !== true) return apiErr_('POLICY_PENDING', 'Simulasi lokal saja. Penetapan O05 dan O08 masih diperlukan.');
+  var id = session.wilayahId;
+  if (!id || id !== payload.wilayah_id) return apiErr_('FORBIDDEN_TENANT', 'Pilih wilayah mandat aktif.');
+  return withScriptLock_(function() {
+    if (!isWilayahPortalOpen_(id)) return apiErr_('PORTAL_CLOSED', 'Portal wilayah tidak aktif.');
+    var input = readOnly ? { action_type: 'LIST', wilayah_id: id } : payload;
+    var result = PaymentDestinations.process(wilayahActor_(session), input, paymentDecisionEvents_(id), 'PAY-' + Utilities.getUuid());
+    if (!result.ok || !result.data.event) return result;
+    var event = result.data.event;
+    dbInsert('Sheet_PaymentDecisions', [id, event.id, event.version, JSON.stringify(event)]);
+    logAudit(session.userId, id, 'DESTINATION_' + event.status, 'PaymentDestination', event.id, { version: event.version });
+    return apiOk_(result.data);
+  }, 10000);
+}
+
+function kasSequenceLabel_(wilayahId, sequence) {
+  if (!wilayahId || !Number.isSafeInteger(sequence) || sequence < 1) throw new Error('Urutan kas tidak valid.');
+  return (wilayahId === 'DPP_PUSAT' ? '' : wilayahId + '-') + String(sequence).padStart(3, '0');
+}
+
+function isOpenDonationCause_(row, wilayahId) {
+  if (!row || row[COL_CAUSES.WILAYAH_ID] !== wilayahId || String(row[COL_CAUSES.STATUS]).toUpperCase() !== 'AKTIF') return false;
+  var end = row[COL_CAUSES.EXPIRES_AT];
+  if (!end) return true;
+  // A date without a time is inclusive through the end of that WIB day.
+  var date = String(end).trim().replace(/^(\d{2})-(\d{2})-(\d{4})$/, '$3-$2-$1');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) date += 'T23:59:59.999+07:00';
+  return new Date(date).getTime() >= Date.now();
+}
+
+function hasDonationBank_(wilayahId, destinationId) {
+  var accounts = dbFind('Sheet_Accounts', { wilayah_id: wilayahId }) || [];
+  return accounts.some(function(account) {
+    return (!destinationId || account[COL_ACCOUNTS.ID] === destinationId) &&
+      isTrueFlag_(account[COL_ACCOUNTS.IS_ACTIVE]) && String(account[COL_ACCOUNTS.TIPE_AKUN]).trim().toUpperCase() === 'BANK';
+  }) || PaymentDestinations.published(paymentDecisionEvents_(wilayahId)).some(function(account) {
+    return destinationId === account.id && account.tipe_akun === 'BANK';
+  });
+}
+
 function handleSubmitPublicDonationIntent_(payload) {
   if (!payload) {
     return apiErr_('VALIDATION', 'Data konfirmasi donasi wajib diisi.');
   }
   var nominal = Number(payload.nominal) || 0;
-  if (nominal <= 0) {
-    return apiErr_('VALIDATION', 'Nominal donasi harus lebih besar dari 0.');
+  if (!Number.isSafeInteger(nominal) || nominal <= 0) {
+    return apiErr_('VALIDATION', 'Nominal donasi harus berupa rupiah bulat positif.');
   }
   var donorName = String(payload.donor_name || payload.nama_donatur || payload.nama || '').trim();
   if (!donorName) {
@@ -2639,29 +3256,58 @@ function handleSubmitPublicDonationIntent_(payload) {
   if (!wilRow || !isTrueFlag_(wilRow[COL_WILAYAH.IS_ACTIVE])) {
     return apiErr_('VALIDATION', 'Wilayah tujuan donasi "' + wilayahId + '" tidak terdaftar atau nonaktif.');
   }
-
+  var publicConfig = getPublicPortalConfig_(wilayahId);
+  if (!publicConfig.show_donasi) return apiErr_('FEATURE_DISABLED', 'Layanan donasi untuk wilayah ini sedang tidak tersedia.');
+  if (publicConfig.site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Penerimaan donasi publik wilayah ini sedang ditutup.');
   var validWallets = ['ZAKAT', 'INFAQ_DAKWAH', 'WAKAF', 'AMIL_OPERASIONAL'];
   var kantong = String(payload.kantong_syariah || 'INFAQ_DAKWAH').trim().toUpperCase();
   if (validWallets.indexOf(kantong) === -1) {
     return apiErr_('VALIDATION', 'Pos kantong syariah "' + kantong + '" tidak valid.');
   }
 
-  var causeId = String(payload.cause_id || '').trim().replace(/[^A-Za-z0-9_-]/g, '');
+  var causeId = String(payload.cause_id || '').trim();
+  if (causeId && !/^[A-Za-z0-9_-]+$/.test(causeId)) return apiErr_('CAUSE_UNAVAILABLE', 'Kode program tidak valid.');
   var catatan = String(payload.catatan || '').trim().replace(/\[(?:CAUSE:)?[A-Za-z0-9_-]+\]/gi, '');
+  var idempotencyRef = String(payload.inv_id || '').trim();
+  if (idempotencyRef.length > 120) return apiErr_('VALIDATION', 'Referensi donasi terlalu panjang.');
 
   return withScriptLock_(function() {
     var now = new Date();
     var uid = Utilities.getUuid().substring(0, 6).toUpperCase();
     var id = 'KEU-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + uid;
-    var noVoucher = 'PUB-DON-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMdd') + '-' + uid;
     if (causeId) {
       var causePre = dbFindOne('Sheet_Causes', { id: causeId });
-      if (!causePre || String(causePre[COL_CAUSES.WILAYAH_ID] || '') !== wilayahId || String(causePre[COL_CAUSES.STATUS] || 'AKTIF').toUpperCase() !== 'AKTIF') {
-        causeId = '';
+      if (!isOpenDonationCause_(causePre, wilayahId)) {
+        return apiErr_('CAUSE_UNAVAILABLE', 'Program donasi tidak ditemukan, tidak aktif, atau berada di wilayah lain.');
       }
     }
+    var destinationId = String(payload.destination_id || '').trim();
+    var currentConfig = getPublicPortalConfig_(wilayahId);
+    if (!currentConfig.show_donasi || currentConfig.site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Layanan donasi sedang ditutup.');
+    if (!hasDonationBank_(wilayahId, destinationId)) return apiErr_('PAYMENT_DESTINATION_UNAVAILABLE', 'Rekening donasi tidak tersedia di wilayah ini.');
     var kategori = causeId ? ('Donasi Publik Program [' + causeId + ']') : 'Donasi Publik Portal';
-    var keterangan = 'Donasi Publik a.n. ' + donorName + (causeId ? (' [CAUSE:' + causeId + ']') : '') + (catatan ? (' - ' + catatan) : '');
+    var keterangan = (destinationId ? '[DEST:' + destinationId + '] ' : '') + 'Donasi Publik a.n. ' + donorName + (causeId ? (' [CAUSE:' + causeId + ']') : '') + (catatan ? (' - ' + catatan) : '');
+    var noVoucher = idempotencyRef
+      ? 'PUB-DON-' + sha256Hex_(wilayahId + '|' + idempotencyRef).substring(0, 24).toUpperCase()
+      : 'PUB-DON-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMdd') + '-' + uid;
+
+    if (idempotencyRef) {
+      var prior = dbFindOne('Sheet_Keuangan', { no_voucher: noVoucher });
+      if (prior) {
+        var sameIntent = Number(prior[COL_KEUANGAN.NOMINAL]) === nominal &&
+          String(prior[COL_KEUANGAN.WILAYAH_ID] || '') === wilayahId &&
+          String(prior[COL_KEUANGAN.KANTONG_SYARIAH] || 'INFAQ_DAKWAH') === kantong &&
+          String(prior[COL_KEUANGAN.KATEGORI] || '') === kategori &&
+          String(prior[COL_KEUANGAN.KETERANGAN] || '') === keterangan &&
+          String(prior[COL_KEUANGAN.CREATED_BY] || '').toUpperCase() === 'PUBLIK';
+        if (!sameIntent) return apiErr_('IDEMPOTENCY_CONFLICT', 'Referensi donasi sudah digunakan untuk nominal atau isi yang berbeda.');
+        return apiOk_({
+          transaction: mapKeuanganRow_(prior),
+          no_voucher: prior[COL_KEUANGAN.NO_VOUCHER],
+          message: 'Konfirmasi donasi ini sudah tercatat dan dikembalikan tanpa membuat transaksi baru.'
+        });
+      }
+    }
 
     dbInsert('Sheet_Keuangan', [
       id,
@@ -2710,8 +3356,11 @@ function handleVerifyKasBendahara_(session, payload) {
     if (!row) return apiErr_('NOT_FOUND', 'Voucher kas tidak ditemukan.');
 
     var wilayahId = row[COL_KEUANGAN.WILAYAH_ID];
-    var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, wilayahId, 'Voucher kas tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
+
+    var expectedState = validateExpectedKasState_(row, payload);
+    if (!expectedState.ok) return expectedState;
 
     var currentStatus = row[COL_KEUANGAN.STATUS_APPROVAL];
     if (currentStatus !== 'VERIFIKASI_BENDAHARA') {
@@ -2727,10 +3376,32 @@ function handleVerifyKasBendahara_(session, payload) {
     var catatan = payload.catatan || '';
     var isPublicInbound = (row[COL_KEUANGAN.TIPE] === 'MASUK' && submitter.toUpperCase() === 'PUBLIK');
 
+    if (isPublicInbound && (session.role !== 'bendahara' || session.wilayahId !== wilayahId)) {
+      return apiErr_('FORBIDDEN_ROLE', 'Hanya Bendahara wilayah penerima yang dapat mencocokkan donasi.');
+    }
     if (isVerified && isPublicInbound) {
+      // The server owns the category. Free text and the review form cannot redirect funds.
+      var category = String(row[COL_KEUANGAN.KATEGORI] || '');
+      var match = category.match(/^Donasi Publik Program \[([A-Za-z0-9_-]+)\]$/);
+      var targetCauseId = match ? match[1] : '';
+      if ((!match && category !== 'Donasi Publik Portal') || (payload.cause_id && payload.cause_id !== targetCauseId)) {
+        return apiErr_('CAUSE_UNAVAILABLE', 'Tujuan program perlu direkonsiliasi.');
+      }
+      var dest = String(row[COL_KEUANGAN.KETERANGAN] || '').match(/^\[DEST:([^\]]+)\] /);
+      if (dest && !hasDonationBank_(wilayahId, dest[1])) {
+        return apiErr_('PAYMENT_DESTINATION_UNAVAILABLE', 'Rekening berubah. Tinjau mutasi secara terpisah.');
+      }
+      var amount = Number(row[COL_KEUANGAN.NOMINAL]);
+      if (!Number.isSafeInteger(amount) || amount <= 0) return apiErr_('VALIDATION', 'Periksa nominal donasi.');
+      if (targetCauseId) {
+        var causeRow = dbFindOne('Sheet_Causes', { id: targetCauseId });
+        if (!isOpenDonationCause_(causeRow, wilayahId)) return apiErr_('CAUSE_UNAVAILABLE', 'Program telah berubah. Tinjau mutasi secara terpisah.');
+        var nextCollected = Number(causeRow[COL_CAUSES.TERKUMPUL_NOMINAL] || 0) + amount;
+        if (!Number.isSafeInteger(nextCollected)) return apiErr_('VALIDATION', 'Periksa jumlah donasi program.');
+      }
       var now = new Date();
       var seqBkm = getNextSequence(wilayahId, 'KAS_BKM');
-      var padSeq = ('000' + seqBkm).slice(-3);
+      var padSeq = kasSequenceLabel_(wilayahId, seqBkm);
       var ym = Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMM');
       var noKwitansi = 'KW/BKM/' + ym + '/' + padSeq;
       var existingVoucher = String(row[COL_KEUANGAN.NO_VOUCHER] || '').trim();
@@ -2744,19 +3415,8 @@ function handleVerifyKasBendahara_(session, payload) {
       pubUpdate[COL_KEUANGAN.NO_KWITANSI] = noKwitansi;
       dbUpdate('Sheet_Keuangan', COL_KEUANGAN.ID, keuId, pubUpdate);
 
-      var textSrc = String(row[COL_KEUANGAN.KATEGORI] || '') + ' ' + String(row[COL_KEUANGAN.KETERANGAN] || '');
-      var causeMatch = textSrc.match(/\[(?:CAUSE:)?([A-Za-z0-9_-]+)\]/i);
-      var targetCauseId = (payload && payload.cause_id) || (causeMatch ? causeMatch[1] : '');
       if (targetCauseId) {
-        var causeRow = dbFindOne('Sheet_Causes', { id: targetCauseId });
-        if (causeRow &&
-            String(causeRow[COL_CAUSES.WILAYAH_ID] || '') === String(wilayahId) &&
-            String(causeRow[COL_CAUSES.STATUS] || 'AKTIF').toUpperCase() === 'AKTIF') {
-          var nextCollected = (Number(causeRow[COL_CAUSES.TERKUMPUL_NOMINAL]) || 0) + (Number(row[COL_KEUANGAN.NOMINAL]) || 0);
-          dbUpdate('Sheet_Causes', COL_CAUSES.ID, targetCauseId, {
-            terkumpul_nominal: nextCollected
-          });
-        }
+        dbUpdate('Sheet_Causes', COL_CAUSES.ID, targetCauseId, { terkumpul_nominal: nextCollected });
       }
 
       var verifiedPubRow = dbFindOne('Sheet_Keuangan', { id: keuId });
@@ -2805,8 +3465,11 @@ function handleApproveKasKetua_(session, payload) {
     if (!row) return apiErr_('NOT_FOUND', 'Voucher kas tidak ditemukan.');
 
     var wilayahId = row[COL_KEUANGAN.WILAYAH_ID];
-    var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, wilayahId, 'Voucher kas tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
+
+    var expectedState = validateExpectedKasState_(row, payload);
+    if (!expectedState.ok) return expectedState;
 
     var currentStatus = row[COL_KEUANGAN.STATUS_APPROVAL];
     if (currentStatus === 'APPROVED') {
@@ -2864,7 +3527,7 @@ function handleApproveKasKetua_(session, payload) {
     }
 
     var seqBkk = getNextSequence(wilayahId, 'KAS_BKK');
-    var padSeq = ('000' + seqBkk).slice(-3);
+    var padSeq = kasSequenceLabel_(wilayahId, seqBkk);
     var ym = Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMM');
     var noVoucherResmi = 'BKK-' + ym + '-' + padSeq;
     var noKwitansi = 'KW-OUT-' + ym + '-' + padSeq;
@@ -2953,6 +3616,9 @@ function mapDivisiProgramRow_(row) {
 }
 
 function handleGetDivisiPrograms_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'bendahara', 'pembina', 'pengawas', 'ketua_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -2960,6 +3626,11 @@ function handleGetDivisiPrograms_(session, payload) {
 
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
   var rawList = dbFind('Sheet_Divisi', filter);
+  if (session.role === 'ketua_divisi') {
+    var requestedDivisi = String(session.divisi || '').toLowerCase();
+    if (!requestedDivisi) return apiErr_('DIVISION_FORBIDDEN', 'Akun Ketua Divisi belum terikat ke divisi kerja.');
+    rawList = rawList.filter(function(row) { return String(row[COL_DIVISI.DIVISI_KODE] || '').toLowerCase() === requestedDivisi; });
+  }
   return apiOk_({ list: rawList.map(mapDivisiProgramRow_) });
 }
 
@@ -2985,7 +3656,7 @@ function handleSaveDivisiProgram_(session, payload) {
     var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
     var existing = dbFindOne('Sheet_Divisi', { id: programId });
     if (existing) {
-      var tenantGuard = assertRecordTenantAccess_(session, existing[COL_DIVISI.WILAYAH_ID]);
+      var tenantGuard = assertExistingRecordTenantAccess_(session, existing[COL_DIVISI.WILAYAH_ID], 'Program kerja tidak ditemukan.');
       if (!tenantGuard.ok) return tenantGuard;
 
       if (session.role === 'ketua_divisi' && (!session.divisi || String(existing[COL_DIVISI.DIVISI_KODE]).toLowerCase() !== String(session.divisi).toLowerCase())) {
@@ -3044,7 +3715,7 @@ function handleApproveDivisiProgram_(session, payload) {
     var row = dbFindOne('Sheet_Divisi', { id: programId });
     if (!row) return apiErr_('NOT_FOUND', 'Program kerja tidak ditemukan.');
 
-    var tenantGuard = assertRecordTenantAccess_(session, row[COL_DIVISI.WILAYAH_ID]);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, row[COL_DIVISI.WILAYAH_ID], 'Program kerja tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     var isApproved = payload.is_approved !== false;
@@ -3081,7 +3752,7 @@ function handleRequestProkerDisbursement_(session, payload) {
     if (!row) return apiErr_('NOT_FOUND', 'Program kerja tidak ditemukan.');
 
     var wilayahId = row[COL_DIVISI.WILAYAH_ID];
-    var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, wilayahId, 'Program kerja tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     if (session.role === 'ketua_divisi' && (!session.divisi || String(row[COL_DIVISI.DIVISI_KODE]).toLowerCase() !== String(session.divisi).toLowerCase())) {
@@ -3178,7 +3849,7 @@ function handleSubmitDivisiLPJ_(session, payload) {
   if (!preRow) return apiErr_('NOT_FOUND', 'Program kerja tidak ditemukan.');
 
   var preWilayahId = preRow[COL_DIVISI.WILAYAH_ID];
-  var preTenantGuard = assertRecordTenantAccess_(session, preWilayahId);
+  var preTenantGuard = assertExistingRecordTenantAccess_(session, preWilayahId, 'Program kerja tidak ditemukan.');
   if (!preTenantGuard.ok) return preTenantGuard;
 
   if (session.role === 'ketua_divisi' && (!session.divisi || String(preRow[COL_DIVISI.DIVISI_KODE]).toLowerCase() !== String(session.divisi).toLowerCase())) {
@@ -3215,7 +3886,7 @@ function handleSubmitDivisiLPJ_(session, payload) {
     if (!row) return apiErr_('NOT_FOUND', 'Program kerja tidak ditemukan.');
 
     var wilayahId = row[COL_DIVISI.WILAYAH_ID];
-    var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, wilayahId, 'Program kerja tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     if (session.role === 'ketua_divisi' && (!session.divisi || String(row[COL_DIVISI.DIVISI_KODE]).toLowerCase() !== String(session.divisi).toLowerCase())) {
@@ -3384,7 +4055,12 @@ function mapKtaRow_(row) {
 }
 
 function handleRegisterMember_(payload) {
-  var pubCfg = getPublicPortalConfig_();
+  var requestedWilayah = String((payload && payload.wilayah_id) || 'DPW_JABO').trim();
+  var pubCfg = getPublicPortalConfig_(requestedWilayah);
+  if (pubCfg.site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Pendaftaran publik wilayah ini sedang ditutup.');
+  if (!pubCfg.show_daftar) {
+    return apiErr_('FEATURE_DISABLED', 'Pendaftaran KTA sedang tidak tersedia.');
+  }
   if (pubCfg.kta_status === 'PENDING') {
     return apiErr_('REGISTRATION_PENDING', pubCfg.kta_message || 'Pendaftaran KTA sedang ditunda sementara.');
   }
@@ -3403,7 +4079,7 @@ function handleRegisterMember_(payload) {
     return apiErr_('VALIDATION', 'Persetujuan pemrosesan data pribadi sesuai UU PDP No. 27/2022 wajib dicentang (pdp_consent_accepted).');
   }
 
-  var wilayahId = payload.wilayah_id || 'DPW_JABO';
+  var wilayahId = requestedWilayah;
   var wilRow = dbFindOne('Sheet_Wilayah', { id: wilayahId });
   if (!wilRow || !isTrueFlag_(wilRow[COL_WILAYAH.IS_ACTIVE])) {
     return apiErr_('VALIDATION', 'Wilayah pendaftaran "' + wilayahId + '" tidak terdaftar atau tidak aktif.');
@@ -3477,7 +4153,6 @@ function handleRegisterMember_(payload) {
 
     var savedRow = dbFindOne('Sheet_Pendaftar', { id: pendaftarId });
     logAudit('PUBLIC_APPLICANT', wilayahId, 'REGISTER_MEMBER', 'Pendaftar', pendaftarId, {
-      nama: payload.nama,
       pdp_consent_accepted: true,
       pdp_consent_at: consentAt,
       pdp_consent_version: consentVersion
@@ -3491,6 +4166,9 @@ function handleRegisterMember_(payload) {
 }
 
 function handleGetPendaftarList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'pembina', 'anggota_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -3501,7 +4179,7 @@ function handleGetPendaftarList_(session, payload) {
     var ownList = [];
     for (var j = 0; j < allRows.length; j++) {
       var candidate = allRows[j];
-      if (isPendaftarOwnedBySession_(candidate, session)) {
+      if (String(candidate[COL_PENDAFTAR.WILAYAH_ID] || '') === String(targetWilayah) && isPendaftarOwnedBySession_(candidate, session)) {
         ownList.push(candidate);
       }
     }
@@ -3514,6 +4192,9 @@ function handleGetPendaftarList_(session, payload) {
 }
 
 function handleGetKtaList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'pembina', 'anggota_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -3521,6 +4202,14 @@ function handleGetKtaList_(session, payload) {
 
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
   var rawList = dbFind('Sheet_KTA_Nasional', filter);
+  if (session.role === 'anggota_divisi') {
+    var ownedPendaftar = dbFind('Sheet_Pendaftar', null).filter(function(row) {
+      return isPendaftarOwnedBySession_(row, session);
+    });
+    var ownedIds = {};
+    ownedPendaftar.forEach(function(row) { ownedIds[String(row[COL_PENDAFTAR.ID] || '')] = true; });
+    rawList = rawList.filter(function(row) { return ownedIds[String(row[COL_KTA_NASIONAL.PENDAFTAR_ID] || '')] === true; });
+  }
   return apiOk_({ list: rawList.map(mapKtaRow_) });
 }
 
@@ -3536,9 +4225,8 @@ function handleVerifyPendaftarSekretaris_(session, payload) {
     if (!pendaftarRow) return apiErr_('NOT_FOUND', 'Data pendaftar tidak ditemukan.');
 
     var pendaftarWilayahId = String(pendaftarRow[COL_PENDAFTAR.WILAYAH_ID] || '');
-    if (session.role !== 'superadmin' && String(session.wilayahId || '') !== pendaftarWilayahId) {
-      return apiErr_('FORBIDDEN_TENANT', 'Akses Tenant Ditolak: Verifikasi KTA hanya dapat dilakukan oleh Sekretaris wilayah "' + pendaftarWilayahId + '" atau Superadmin.');
-    }
+    var tenantGuard = assertTenantRecordWriteAccess_(session, pendaftarWilayahId, 'Data pendaftar tidak ditemukan.');
+    if (!tenantGuard.ok) return tenantGuard;
 
     var isLolos = payload.is_lolos !== false;
     var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
@@ -3631,9 +4319,8 @@ function handleApproveAnggotaKetua_(session, payload) {
     if (!pendaftarRow) return apiErr_('NOT_FOUND', 'Data pendaftar tidak ditemukan.');
 
     var pendaftarWilayahId = String(pendaftarRow[COL_PENDAFTAR.WILAYAH_ID] || '');
-    if (session.role !== 'superadmin' && String(session.wilayahId || '') !== pendaftarWilayahId) {
-      return apiErr_('FORBIDDEN_TENANT', 'Akses Tenant Ditolak: Pengesahan KTA hanya dapat dilakukan oleh Ketua wilayah "' + pendaftarWilayahId + '" atau Superadmin.');
-    }
+    var tenantGuard = assertTenantRecordWriteAccess_(session, pendaftarWilayahId, 'Data pendaftar tidak ditemukan.');
+    if (!tenantGuard.ok) return tenantGuard;
 
     var pendStatus = String(pendaftarRow[COL_PENDAFTAR.STATUS] || '').toUpperCase();
     if (pendStatus === 'APPROVED' && pendaftarRow[COL_PENDAFTAR.NIA_ASSIGNED]) {
@@ -3741,6 +4428,7 @@ function mapAttendanceRow_(row) {
 function mapConsultationRow_(row) {
   return {
     id: row[COL_CONSULTATIONS.ID],
+    wilayah_id: row[COL_CONSULTATIONS.WILAYAH_ID] || 'DPP_PUSAT',
     tiket_no: row[COL_CONSULTATIONS.TIKET_NO],
     topik: row[COL_CONSULTATIONS.TOPIK],
     pertanyaan: row[COL_CONSULTATIONS.PERTANYAAN],
@@ -3780,9 +4468,13 @@ function handleSubmitAdvokasiIntake_(payload) {
 
   var wilayahId = payload.wilayah_id || 'DPP_PUSAT';
   var wilRow = dbFindOne('Sheet_Wilayah', { id: wilayahId });
-  if (!wilRow) {
-    return apiErr_('VALIDATION', 'Wilayah laporan advokasi "' + wilayahId + '" tidak terdaftar.');
+  if (!wilRow || !isTrueFlag_(wilRow[COL_WILAYAH.IS_ACTIVE])) {
+    return apiErr_('VALIDATION', 'Wilayah laporan advokasi "' + wilayahId + '" tidak terdaftar atau tidak aktif.');
   }
+  if (!getPublicPortalConfig_(wilayahId).show_advokasi) {
+    return apiErr_('FEATURE_DISABLED', 'Layanan advokasi untuk wilayah ini sedang tidak tersedia.');
+  }
+  if (getPublicPortalConfig_(wilayahId).site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Penerimaan laporan publik wilayah ini sedang ditutup.');
 
   var buktiUrl = payload.bukti_url || '';
   if (payload.bukti_base64) {
@@ -3827,6 +4519,12 @@ function handleSubmitAdvokasiIntake_(payload) {
 }
 
 function handleGetAdvokasiList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'ketua_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+  if (session.role === 'ketua_divisi' && String(session.divisi || '').toLowerCase() !== 'hukum') {
+    return apiErr_('DIVISION_FORBIDDEN', 'Daftar perkara advokasi hanya tersedia bagi Ketua Divisi Hukum.');
+  }
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -3851,7 +4549,7 @@ function handleUpdateAdvokasiStatus_(session, payload) {
     var row = dbFindOne('Sheet_Advokasi', { id: id });
     if (!row) return apiErr_('NOT_FOUND', 'Kasus advokasi tidak ditemukan.');
 
-    var tenantGuard = assertRecordTenantAccess_(session, row[COL_ADVOKASI.WILAYAH_ID]);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, row[COL_ADVOKASI.WILAYAH_ID], 'Kasus advokasi tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     var status = payload.status || 'PENDAMPINGAN_BERJALAN';
@@ -3874,6 +4572,11 @@ function handleUpdateAdvokasiStatus_(session, payload) {
 }
 
 function handleGetTabayyunList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+  if (session.role === 'ketua_divisi' && ['humas', 'litbang', 'sosmed', 'hukum'].indexOf(String(session.divisi || '').toLowerCase()) === -1) {
+    return apiErr_('DIVISION_FORBIDDEN', 'Data Radar Tabayyun hanya tersedia bagi Divisi Humas, Litbang, Sosmed, atau Hukum.');
+  }
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -3904,7 +4607,7 @@ function handleSaveTabayyun_(session, payload) {
 
     var existing = dbFindOne('Sheet_Tabayyun', { id: id });
     if (existing) {
-      var tenantGuard = assertRecordTenantAccess_(session, existing[COL_TABAYYUN.WILAYAH_ID]);
+      var tenantGuard = assertExistingRecordTenantAccess_(session, existing[COL_TABAYYUN.WILAYAH_ID], 'Klarifikasi tidak ditemukan.');
       if (!tenantGuard.ok) return tenantGuard;
 
       var updateMap = {};
@@ -3942,6 +4645,12 @@ function handleSaveTabayyun_(session, payload) {
 // Modul Muallaf Care & E-Sertifikat Ikrar Syahadat
 
 function handleGetMuallafList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'ketua_divisi', 'anggota_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+  if ((session.role === 'ketua_divisi' || session.role === 'anggota_divisi') && String(session.divisi || '').toLowerCase() !== 'dakwah') {
+    return apiErr_('DIVISION_FORBIDDEN', 'Data pembinaan Muallaf hanya tersedia bagi pengurus Divisi Dakwah.');
+  }
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -4021,7 +4730,7 @@ function handleSaveMuallaf_(session, payload) {
     }
 
     var saved = dbFindOne('Sheet_Muallaf', { id: id });
-    logAudit(session.userId, wilayahId, 'REGISTER_MUALLAF', 'Muallaf', regNo, { nama: src.nama_asli, zakat_draft_id: zakatDraft ? zakatDraft.id : null });
+    logAudit(session.userId, wilayahId, 'REGISTER_MUALLAF', 'Muallaf', regNo, { zakat_draft_id: zakatDraft ? zakatDraft.id : null });
 
     return apiOk_({
       muallaf: mapMuallafRow_(saved),
@@ -4047,7 +4756,7 @@ function handleUpdateMuallafProgress_(session, payload) {
     if (!row) row = dbFindOne('Sheet_Muallaf', { reg_no: targetId });
     if (!row) return apiErr_('NOT_FOUND', 'Data muallaf tidak ditemukan.');
 
-    var tenantGuard = assertRecordTenantAccess_(session, row[COL_MUALLAF.WILAYAH_ID]);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, row[COL_MUALLAF.WILAYAH_ID], 'Data muallaf tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     var updateMap = {};
@@ -4071,6 +4780,11 @@ function handleUpdateMuallafProgress_(session, payload) {
 // Presensi Digital Acara Via Scan QR KTA
 
 function handleGetAttendanceList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+  if (session.role === 'ketua_divisi' && ['dakwah', 'umum'].indexOf(String(session.divisi || '').toLowerCase()) === -1) {
+    return apiErr_('DIVISION_FORBIDDEN', 'Daftar presensi hanya tersedia bagi Ketua Divisi Dakwah dan Umum.');
+  }
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -4157,6 +4871,8 @@ function mapAssetLoanRow_(row) {
 }
 
 function handleGetAssetsList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi']);
+  if (!roleGuard.ok) return roleGuard;
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -4220,9 +4936,9 @@ function handleSaveAssetLoan_(session, payload) {
   return withScriptLock_(function() {
     var reqAsetId = String(payload.aset_id);
     var assetRow = dbFindOne('Sheet_Assets', { id: reqAsetId }) || dbFindOne('Sheet_Assets', { kode_aset: reqAsetId });
-    if (assetRow && String(assetRow[COL_ASSETS.WILAYAH_ID] || '') !== String(wilayahId)) {
-      return apiErr_('FORBIDDEN_TENANT', 'Akses Tenant Ditolak: Aset ini berada di wilayah "' + assetRow[COL_ASSETS.WILAYAH_ID] + '".');
-    }
+    if (!assetRow) return apiErr_('NOT_FOUND', 'Aset logistik tidak ditemukan.');
+    var assetTenantGuard = assertExistingRecordTenantAccess_(session, assetRow[COL_ASSETS.WILAYAH_ID], 'Aset logistik tidak ditemukan.');
+    if (!assetTenantGuard.ok) return assetTenantGuard;
     var candidateIds = [reqAsetId];
     if (assetRow) {
       if (candidateIds.indexOf(String(assetRow[COL_ASSETS.ID])) === -1) candidateIds.push(String(assetRow[COL_ASSETS.ID]));
@@ -4241,7 +4957,7 @@ function handleSaveAssetLoan_(session, payload) {
     dbInsert('Sheet_Asset_Loans', [
       id,
       wilayahId,
-      payload.aset_id,
+      assetRow[COL_ASSETS.ID],
       payload.divisi_peminjam || session.divisi || 'dakwah',
       payload.penanggung_jawab || session.username,
       payload.tgl_pinjam || Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy'),
@@ -4298,7 +5014,7 @@ function handleReturnAssetLoan_(session, payload) {
     }
 
     var loanWilayah = loanRow[COL_ASSET_LOANS.WILAYAH_ID] || 'DPP_PUSAT';
-    var tenantGuard = assertRecordTenantAccess_(session, loanWilayah);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, loanWilayah, 'Data peminjaman aktif tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     var actualLoanId = loanRow[COL_ASSET_LOANS.ID];
@@ -4358,6 +5074,15 @@ function handleSubmitConsultation_(payload) {
   if (!payload || !payload.pertanyaan) {
     return apiErr_('VALIDATION', 'Pertanyaan konsultasi wajib diisi.');
   }
+  var wilayahId = String(payload.wilayah_id || 'DPP_PUSAT').trim();
+  var wilayahRow = dbFindOne('Sheet_Wilayah', { id: wilayahId });
+  if (!wilayahRow || !isTrueFlag_(wilayahRow[COL_WILAYAH.IS_ACTIVE])) {
+    return apiErr_('VALIDATION', 'Wilayah tujuan konsultasi tidak terdaftar atau tidak aktif.');
+  }
+  if (!getPublicPortalConfig_(wilayahId).show_konsultasi) {
+    return apiErr_('FEATURE_DISABLED', 'Layanan konsultasi untuk wilayah ini sedang tidak tersedia.');
+  }
+  if (getPublicPortalConfig_(wilayahId).site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Penerimaan konsultasi publik wilayah ini sedang ditutup.');
 
   return withScriptLock_(function() {
     var now = new Date();
@@ -4376,7 +5101,8 @@ function handleSubmitConsultation_(payload) {
       '',
       'MENUNGGU_JAWABAN',
       Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss'),
-      ''
+      '',
+      wilayahId
     ]);
 
     var saved = dbFindOne('Sheet_Consultations', { id: id });
@@ -4401,6 +5127,9 @@ function handleCheckConsultation_(ticketNo, secretToken) {
   if (row[COL_CONSULTATIONS.TOKEN_HASH] !== tokenHash) {
     return apiErr_('VALIDATION', 'Kunci rahasia tiket tidak cocok.');
   }
+  if (!getPublicPortalConfig_(row[COL_CONSULTATIONS.WILAYAH_ID] || 'DPP_PUSAT').show_konsultasi) {
+    return apiErr_('FEATURE_DISABLED', 'Layanan konsultasi wilayah ini sedang tidak tersedia.');
+  }
 
   return apiOk_(mapConsultationRow_(row));
 }
@@ -4410,6 +5139,8 @@ function handleGetConsultationsList_(session, payload) {
   if (allowedRead.indexOf(session.role) === -1) {
     return apiErr_('FORBIDDEN_ROLE', 'Anda tidak memiliki akses ke Meja Konsultasi Aqidah.');
   }
+  var wilGuard = assertAuthorizedWilayah_(session, payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId);
+  if (!wilGuard.ok) return wilGuard;
   if (session.role === 'ketua_divisi') {
     var div = String(session.divisi || '').toLowerCase();
     if (div !== 'litbang' && div !== 'dakwah') {
@@ -4417,7 +5148,16 @@ function handleGetConsultationsList_(session, payload) {
     }
   }
 
-  var rawList = dbFind('Sheet_Consultations', null, 200);
+  var rawList;
+  if (wilGuard.wilayah_id === 'ALL') {
+    rawList = dbFind('Sheet_Consultations', null, 200);
+  } else if (wilGuard.wilayah_id === 'DPP_PUSAT') {
+    rawList = dbFind('Sheet_Consultations', null).filter(function(row) {
+      return !row[COL_CONSULTATIONS.WILAYAH_ID] || String(row[COL_CONSULTATIONS.WILAYAH_ID]) === 'DPP_PUSAT';
+    }).slice(0, 200);
+  } else {
+    rawList = dbFind('Sheet_Consultations', { wilayah_id: wilGuard.wilayah_id }, 200);
+  }
   return apiOk_({ list: rawList.map(mapConsultationRow_) });
 }
 
@@ -4443,6 +5183,9 @@ function handleAnswerConsultation_(session, payload) {
     if (!row) {
       return apiErr_('NOT_FOUND', 'Tiket konsultasi tidak ditemukan.');
     }
+    var consultationWilayahId = row[COL_CONSULTATIONS.WILAYAH_ID] || 'DPP_PUSAT';
+    var tenantGuard = assertExistingRecordTenantAccess_(session, consultationWilayahId, 'Tiket konsultasi tidak ditemukan.');
+    if (!tenantGuard.ok) return tenantGuard;
 
     var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
     var updateMap = {};
@@ -4452,7 +5195,7 @@ function handleAnswerConsultation_(session, payload) {
     dbUpdate('Sheet_Consultations', COL_CONSULTATIONS.ID, row[COL_CONSULTATIONS.ID], updateMap);
 
     var updated = dbFindOne('Sheet_Consultations', { id: row[COL_CONSULTATIONS.ID] });
-    logAudit(session.userId, session.wilayahId, 'ANSWER_CONSULTATION', 'Consultation', row[COL_CONSULTATIONS.TIKET_NO], {});
+    logAudit(session.userId, consultationWilayahId, 'ANSWER_CONSULTATION', 'Consultation', row[COL_CONSULTATIONS.TIKET_NO], {});
     return apiOk_({
       consultation: mapConsultationRow_(updated),
       message: 'Jawaban konsultasi rahasia telah disimpan dan dapat diakses penanya melalui tiket.'
@@ -4463,6 +5206,8 @@ function handleAnswerConsultation_(session, payload) {
 // Risalah Musyawarah Digital (Digital Plenary Ledger)
 
 function handleGetMeetingsList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas', 'ketua_divisi', 'anggota_divisi']);
+  if (!roleGuard.ok) return roleGuard;
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -4522,7 +5267,7 @@ function handleParafMeetingPlenary_(session, payload) {
     }
 
     var wilayahId = row[COL_MEETINGS.WILAYAH_ID] || 'DPP_PUSAT';
-    var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, wilayahId, 'Risalah rapat tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     var parafText = String((payload && payload.paraf_ketua) || session.fullname || session.username || 'Ketua').trim();
@@ -5033,7 +5778,7 @@ function resolveDriveTenantIds_(wilayahId) {
   return ids;
 }
 
-function computeDriveVaultState_(wilayahId, filterCategory) {
+function computeDriveVaultState_(wilayahId, filterCategory, session) {
   var tenantIds = resolveDriveTenantIds_(wilayahId);
   var metaMap = getVaultMetadataByFileId_();
   var allFiles = [];
@@ -5066,11 +5811,7 @@ function computeDriveVaultState_(wilayahId, filterCategory) {
           var uploadedAt = sheetMeta.uploaded_at || dateCreatedStr;
           var uploadedBy = sheetMeta.uploaded_by || 'Sistem / Pengurus';
 
-          totalBytes += sizeBytes;
-          folderStats[cat].file_count++;
-          folderStats[cat].used_bytes += sizeBytes;
-
-          allFiles.push({
+          var fileItem = {
             id: fid,
             file_id: fid,
             wilayah_id: wId,
@@ -5085,7 +5826,13 @@ function computeDriveVaultState_(wilayahId, filterCategory) {
             created_at: uploadedAt,
             url: f.getUrl(),
             access: isPrivate ? 'PRIVATE' : 'ANYONE_WITH_LINK'
-          });
+          };
+          if (!session || isVaultFileMetadataAccessible_(fileItem, session)) {
+            totalBytes += sizeBytes;
+            folderStats[cat].file_count++;
+            folderStats[cat].used_bytes += sizeBytes;
+            allFiles.push(fileItem);
+          }
         }
       } catch (e) {
         Logger.log('computeDriveVaultState_ category error [' + wId + '/' + cat + ']: ' + e.message);
@@ -5142,7 +5889,7 @@ function handleListDriveFiles_(session, payload) {
     return apiErr_('VALIDATION', 'Kategori folder Drive Vault tidak dikenali.');
   }
 
-  var state = computeDriveVaultState_(wilayahId, category);
+  var state = computeDriveVaultState_(wilayahId, category, session);
   return apiOk_({
     wilayah_id: state.wilayah_id,
     categories: state.categories,
@@ -5158,7 +5905,7 @@ function handleGetDriveVaultSummary_(session, payload) {
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
   var wilayahId = wilGuard.wilayah_id;
-  var state = computeDriveVaultState_(wilayahId, '');
+  var state = computeDriveVaultState_(wilayahId, '', session);
 
   return apiOk_({
     wilayah_id: state.wilayah_id,
@@ -5177,8 +5924,373 @@ function handleGetDriveVaultSummary_(session, payload) {
   });
 }
 
+/**
+ * Pustaka media CMS hanya menampilkan gambar publik milik wilayah yang dipilih.
+ * Dokumen privat dan berkas pada folder Vault lain tidak pernah dikembalikan.
+ */
+function handleGetCmsMediaLibrary_(session, payload) {
+  if (!session || !session.valid) return apiErr_('AUTH_EXPIRED', 'Sesi pengurus tidak valid atau telah kedaluwarsa.');
+  var isSuperadmin = String(session.role || '') === 'superadmin';
+  var isHumasEditor = String(session.role || '') === 'ketua_divisi' && String(session.divisi || '').toLowerCase() === 'humas';
+  if (!isSuperadmin && !isHumasEditor) {
+    return apiErr_('FORBIDDEN_ROLE', 'Pustaka media situs hanya tersedia bagi Superadmin dan Ketua Divisi Humas.');
+  }
+  var requested = payload && payload.wilayah_id ? String(payload.wilayah_id) : String(session.wilayahId || 'DPP_PUSAT');
+  if (requested.toUpperCase() === 'ALL') return apiErr_('VALIDATION', 'Pilih satu wilayah untuk membuka pustaka media.');
+  var guard = assertAuthorizedWilayah_(session, requested);
+  if (!guard.ok) return guard;
+  var wilayahId = String(guard.wilayah_id || requested);
+  var rows = dbFind('Sheet_Vault_Files', { wilayah_id: wilayahId }) || [];
+  var settingRows = dbFind('Sheet_Settings', { wilayah_id: wilayahId }) || [];
+  var moduleSettings = settingRows.filter(function(row) { return ['PUBLIC_MODULE_LAYOUT', 'PUBLIC_MODULE_LAYOUT_DRAFT', 'PUBLIC_BRANDING', 'PUBLIC_BRANDING_DRAFT'].indexOf(String(row[COL_SETTINGS.KEY] || '').toUpperCase()) !== -1; });
+  var editorialRows = dbFind('Sheet_EditorialHistory', { wilayah_id: wilayahId }) || [];
+  var files = [];
+  for (var i = 0; i < rows.length && files.length < 200; i++) {
+    var row = rows[i];
+    var category = String(row[COL_VAULT_FILES.FOLDER] || '');
+    var mime = String(row[COL_VAULT_FILES.MIME_TYPE] || '').toLowerCase();
+    var access = String(row[COL_VAULT_FILES.ACCESS] || '').toUpperCase();
+    var fileId = String(row[COL_VAULT_FILES.FILE_ID] || '').trim();
+    if (category !== '06_ASSET_CMS' || access !== 'ANYONE_WITH_LINK' || !/^image\/(?:jpeg|png|webp)$/.test(mime) || !fileId) continue;
+    var usages = [];
+    moduleSettings.forEach(function(settingRow) {
+      var layout = null;
+      try { layout = JSON.parse(String(settingRow[COL_SETTINGS.VALUE] || '')); } catch (_e) { layout = null; }
+      var settingKey = String(settingRow[COL_SETTINGS.KEY] || '').toUpperCase();
+      if (settingKey.indexOf('PUBLIC_BRANDING') === 0 && String(settingRow[COL_SETTINGS.VALUE] || '').indexOf(fileId) !== -1) {
+        usages.push({ type: settingKey === 'PUBLIC_BRANDING_DRAFT' ? 'draf branding' : 'branding' });
+        return;
+      }
+      var modules = Array.isArray(layout) ? layout : (layout && Array.isArray(layout.modules) ? layout.modules : []);
+      modules.forEach(function(module) {
+        if (!module || typeof module !== 'object') return;
+        var moduleId = String(module.id || 'modul');
+        if (String(module.image_url || '').indexOf(fileId) !== -1) usages.push({ type: String(settingRow[COL_SETTINGS.KEY]).toUpperCase() === 'PUBLIC_MODULE_LAYOUT_DRAFT' ? 'draf modul' : 'modul aktif', module_id: moduleId });
+        (Array.isArray(module.items) ? module.items : []).forEach(function(item, itemIndex) {
+          if (item && [item.media_url, item.image_url].some(function(url) { return String(url || '').indexOf(fileId) !== -1; })) usages.push({ type: String(settingRow[COL_SETTINGS.KEY]).toUpperCase() === 'PUBLIC_MODULE_LAYOUT_DRAFT' ? 'draf modul' : 'modul aktif', module_id: moduleId, item_index: itemIndex + 1 });
+        });
+      });
+    });
+    editorialRows.forEach(function(editorial) {
+      if (String(editorial[COL_EDITORIAL_HISTORY.KONTEN] || '').indexOf(fileId) !== -1) usages.push({ type: 'konten editorial', content_id: String(editorial[COL_EDITORIAL_HISTORY.ID] || ''), title: String(editorial[COL_EDITORIAL_HISTORY.JUDUL] || '') });
+    });
+    files.push({
+      file_id: fileId,
+      wilayah_id: wilayahId,
+      name: String(row[COL_VAULT_FILES.NAME] || 'Media CMS'),
+      mime_type: mime,
+      size_bytes: Number(row[COL_VAULT_FILES.SIZE_BYTES]) || 0,
+      uploaded_by: String(row[COL_VAULT_FILES.UPLOADED_BY] || ''),
+      uploaded_at: String(row[COL_VAULT_FILES.UPLOADED_AT] || ''),
+      url: 'https://drive.google.com/uc?export=view&id=' + encodeURIComponent(fileId),
+      usage_count: usages.length,
+      usages: usages.slice(0, 40)
+    });
+  }
+  files.sort(function(a, b) { return String(b.uploaded_at).localeCompare(String(a.uploaded_at)); });
+  return apiOk_({ wilayah_id: wilayahId, files: files });
+}
+
+function publicReferenceIssueKey_(wilayahId, issueType, targetRef) {
+  return sha256Hex_(String(wilayahId) + '|' + String(issueType) + '|' + String(targetRef)).substring(0, 64).toUpperCase();
+}
+
+function scanPublicReferenceHealth_(wilayahId) {
+  var issues = [];
+  var manualChecks = [];
+  var seen = {};
+  var knownRoutes = { '#/': true, '#/beranda': true, '#/tentang': true, '#/profil': true, '#/warta': true, '#/agenda': true, '#/infaq': true, '#/daftar': true, '#/konsultasi': true, '#/advokasi': true, '#/verifikasi': true, '#/kontak': true, '#/privasi': true };
+  var vaultRows = dbFind('Sheet_Vault_Files', { wilayah_id: wilayahId }) || [];
+  var vaultById = {};
+  vaultRows.forEach(function(row) {
+    if (String(row[COL_VAULT_FILES.FOLDER] || '') !== '06_ASSET_CMS') return;
+    vaultById[String(row[COL_VAULT_FILES.FILE_ID] || '')] = row;
+  });
+  function addIssue(type, target, title, location, fix) {
+    var cleanTarget = String(target || '').substring(0, 1000);
+    var key = type + '|' + cleanTarget;
+    if (seen[key]) return;
+    seen[key] = true;
+    issues.push({ issue_key: publicReferenceIssueKey_(wilayahId, type, cleanTarget), issue_type: type, target_ref: cleanTarget, title: String(title || '').substring(0, 200), location: String(location || '').substring(0, 240), fix_hint: String(fix || '').substring(0, 300) });
+  }
+  function inspectUrl(rawUrl, title, location) {
+    var value = String(rawUrl || '').trim().replace(/[),.;]+$/, '');
+    if (!value) return;
+    if (/^#\//.test(value)) {
+      var route = value.split('?')[0];
+      if (!knownRoutes[route]) addIssue('BROKEN_INTERNAL_ROUTE', route, title || 'Rute internal tidak dikenal', location, 'Pilih rute yang tersedia di situs publik lalu periksa kembali.');
+      return;
+    }
+    if (/^(?:javascript|data|vbscript):/i.test(value) || /^(?:https?:)?\/\//i.test(value) && !/^https:\/\//i.test(value)) {
+      addIssue('UNSAFE_URL', value, title || 'URL tidak aman', location, 'Ganti dengan tautan HTTPS tepercaya atau rute internal situs.');
+      return;
+    }
+    if (/^https:\/\//i.test(value)) {
+      var driveMatch = value.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]{10,})/i) || value.match(/[?&]id=([A-Za-z0-9_-]{10,})/i);
+      if (driveMatch) {
+        var fileId = driveMatch[1];
+        var vault = vaultById[fileId];
+        if (!vault) addIssue('MEDIA_REFERENCE_MISSING', value, title || 'Referensi aset tidak tercatat', location, 'Unggah ulang aset ke pustaka media tenant atau ganti URL dengan aset yang tersedia.');
+        else if (String(vault[COL_VAULT_FILES.ACCESS] || '').toUpperCase() !== 'ANYONE_WITH_LINK') addIssue('MEDIA_NOT_PUBLIC', value, title || 'Aset tidak dapat dibaca publik', location, 'Pastikan akses aset publik sesuai kebijakan sebelum menerbitkan ulang.');
+        else {
+          try {
+            if (!DriveApp.getFileById(fileId).getName()) throw new Error('empty file');
+          } catch (_driveError) {
+            addIssue('MEDIA_FILE_MISSING', value, title || 'Berkas Drive tidak ditemukan', location, 'Pulihkan berkas atau ganti dengan media yang tersedia di pustaka tenant.');
+          }
+        }
+      } else {
+        var host = value.match(/^https:\/\/([^/?#]+)/i);
+        manualChecks.push({ url: value.substring(0, 1000), host: host ? host[1].toLowerCase() : '', title: String(title || '').substring(0, 200), location: String(location || '').substring(0, 240), reason: 'Tautan eksternal tidak diperiksa dari server; verifikasi tujuan dan pengalihannya secara manual.' });
+      }
+      return;
+    }
+    if (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@%/-]+(?:\?[A-Za-z0-9._~!$&'()*+,;=:@%/?-]*)?$/.test(value) && !/(^|\/)\.\.(?:\/|$)/.test(value)) {
+      var localPath = value.replace(/^\//, '').split('?')[0];
+      if (localPath && localPath.replace(/^\.\//, '') !== 'logo_apii.png') {
+        // Tenant content can use local routes only; filesystem paths are not fetched by GAS.
+        addIssue('LOCAL_ASSET_NEEDS_REVIEW', value, title || 'Aset lokal perlu diperiksa', location, 'Pastikan berkas ada pada paket publik dan tidak memakai path privat workspace.');
+      }
+    }
+  }
+  function inspectValue(value, title, location) {
+    if (typeof value !== 'string' || !value) return;
+    var urls = value.match(/https?:\/\/[^\s"'<>]+|#\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*(?:\?[^\s"'<>]*)?|(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@%/-]+/g) || [];
+    var attributes = value.match(/(?:href|src)\s*=\s*["'][^"']+["']/gi) || [];
+    attributes.forEach(function(attribute) {
+      var match = attribute.match(/=["']([^"']+)["']/);
+      if (match && /^(?:javascript|data|vbscript):/i.test(match[1])) urls.push(match[1]);
+    });
+    urls.forEach(function(url) { inspectUrl(url, title, location); });
+  }
+
+  var settingsRows = dbFind('Sheet_Settings', { wilayah_id: wilayahId }) || [];
+  settingsRows.forEach(function(row) {
+    var key = String(row[COL_SETTINGS.KEY] || '').toUpperCase();
+    if (['PUBLIC_BRANDING', 'PUBLIC_BRANDING_DRAFT', 'PUBLIC_MODULE_LAYOUT', 'PUBLIC_MODULE_LAYOUT_DRAFT'].indexOf(key) === -1) return;
+    var parsed = null;
+    try { parsed = JSON.parse(String(row[COL_SETTINGS.VALUE] || '')); } catch (_e) { return; }
+    inspectValue(String(row[COL_SETTINGS.VALUE] || ''), 'Media atau tautan identitas/modul', key);
+    var modules = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.modules) ? parsed.modules : []);
+    modules.forEach(function(module, index) {
+      if (!module || typeof module !== 'object') return;
+      inspectUrl(module.route, module.title || module.id || 'Rute modul', key + ' · modul ' + (module.id || index + 1));
+      inspectValue(module.image_url, module.title || module.id || 'Gambar modul', key + ' · modul ' + (module.id || index + 1));
+      (Array.isArray(module.items) ? module.items : []).forEach(function(item, itemIndex) {
+        if (!item || typeof item !== 'object') return;
+        inspectValue(item.media_url || item.image_url, item.title || 'Gambar item modul', key + ' · modul ' + (module.id || index + 1) + ' item ' + (itemIndex + 1));
+      });
+    });
+  });
+  (dbFind('Sheet_EditorialHistory', { wilayah_id: wilayahId }) || []).forEach(function(row) {
+    var title = String(row[COL_EDITORIAL_HISTORY.JUDUL] || 'Konten tanpa judul');
+    var status = String(row[COL_EDITORIAL_HISTORY.STATUS] || 'PUBLISHED').toUpperCase();
+    inspectValue(String(row[COL_EDITORIAL_HISTORY.KONTEN] || ''), title, 'Editorial ' + status + ' · ' + String(row[COL_EDITORIAL_HISTORY.ID] || ''));
+  });
+  return { issues: issues.slice(0, 200), manual_checks: manualChecks.slice(0, 100) };
+}
+
+function assertPublicHealthAccess_(session, requestedWilayah) {
+  if (!session || !session.valid) return apiErr_('AUTH_EXPIRED', 'Sesi pengurus tidak valid atau telah kedaluwarsa.');
+  var isHumas = String(session.role || '') === 'ketua_divisi' && String(session.divisi || '').toLowerCase() === 'humas';
+  if (String(session.role || '') !== 'superadmin' && !isHumas) return apiErr_('FORBIDDEN_ROLE', 'Audit tautan publik hanya tersedia bagi Superadmin dan Ketua Divisi Humas.');
+  return assertAuthorizedWilayah_(session, requestedWilayah || session.wilayahId || 'DPP_PUSAT');
+}
+
+function handleAuditPublicReferences_(session, payload) {
+  var requested = String(payload && payload.wilayah_id || session && session.wilayahId || 'DPP_PUSAT');
+  var guard = assertPublicHealthAccess_(session, requested);
+  if (!guard.ok) return guard;
+  var wilayahId = String(guard.wilayah_id || requested);
+  var scan = scanPublicReferenceHealth_(wilayahId);
+  var tasks = dbFind('Sheet_PublicHealthTasks', { wilayah_id: wilayahId }) || [];
+  var activeKeys = {};
+  scan.issues.forEach(function(issue) { activeKeys[issue.issue_key] = true; });
+  var now = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+  tasks.forEach(function(task) {
+    if (String(task[COL_PUBLIC_HEALTH_TASKS.STATUS] || '').toUpperCase() === 'RESOLVED') return;
+    var update = { checked_at: now };
+    if (!activeKeys[String(task[COL_PUBLIC_HEALTH_TASKS.ISSUE_KEY] || '')]) {
+      update.status = 'RESOLVED';
+      update.resolution_note = String(task[COL_PUBLIC_HEALTH_TASKS.RESOLUTION_NOTE] || '') || 'Referensi tidak lagi ditemukan saat pemeriksaan ulang.';
+    }
+    dbUpdate('Sheet_PublicHealthTasks', COL_PUBLIC_HEALTH_TASKS.ID, task[COL_PUBLIC_HEALTH_TASKS.ID], update);
+  });
+  var refreshedTasks = dbFind('Sheet_PublicHealthTasks', { wilayah_id: wilayahId }) || [];
+  return apiOk_({ wilayah_id: wilayahId, checked_at: now, issues: scan.issues, manual_checks: scan.manual_checks, tasks: refreshedTasks.map(function(row) { return { id: row[COL_PUBLIC_HEALTH_TASKS.ID], issue_key: row[COL_PUBLIC_HEALTH_TASKS.ISSUE_KEY], issue_type: row[COL_PUBLIC_HEALTH_TASKS.ISSUE_TYPE], target_ref: row[COL_PUBLIC_HEALTH_TASKS.TARGET_REF], title: row[COL_PUBLIC_HEALTH_TASKS.TITLE], status: row[COL_PUBLIC_HEALTH_TASKS.STATUS], owner: row[COL_PUBLIC_HEALTH_TASKS.OWNER], checked_at: row[COL_PUBLIC_HEALTH_TASKS.CHECKED_AT], resolution_note: row[COL_PUBLIC_HEALTH_TASKS.RESOLUTION_NOTE] }; }) });
+}
+
+function handleSavePublicHealthTask_(session, payload) {
+  payload = payload || {};
+  var requested = String(payload.wilayah_id || session && session.wilayahId || 'DPP_PUSAT');
+  var guard = assertPublicHealthAccess_(session, requested);
+  if (!guard.ok) return guard;
+  var wilayahId = String(guard.wilayah_id || requested);
+  var issueKey = String(payload.issue_key || '').trim().toUpperCase();
+  var issueType = String(payload.issue_type || '').trim().toUpperCase();
+  var allowedTypes = ['BROKEN_INTERNAL_ROUTE', 'UNSAFE_URL', 'MEDIA_REFERENCE_MISSING', 'MEDIA_NOT_PUBLIC', 'MEDIA_FILE_MISSING', 'LOCAL_ASSET_NEEDS_REVIEW'];
+  var targetRef = String(payload.target_ref || '').trim();
+  var title = String(payload.title || '').replace(/[<>]/g, '').trim().substring(0, 200);
+  var owner = String(payload.owner || '').trim();
+  if (!/^[A-F0-9]{64}$/.test(issueKey) || allowedTypes.indexOf(issueType) === -1 || !targetRef || targetRef.length > 1000 || !title || !owner) return apiErr_('VALIDATION', 'Temuan, judul, dan pengurus penanggung jawab yang valid wajib dipilih.');
+  var serverIssue = scanPublicReferenceHealth_(wilayahId).issues.filter(function(issue) { return issue.issue_key === issueKey; })[0];
+  if (!serverIssue || serverIssue.issue_type !== issueType || serverIssue.target_ref !== targetRef) return apiErr_('VALIDATION', 'Temuan tidak lagi muncul pada audit tenant. Jalankan audit ulang sebelum membuat tugas.');
+  var ownerRow = dbFindOne('Sheet_Users', { username: owner, wilayah_id: wilayahId });
+  if (!ownerRow || !isTrueFlag_(ownerRow[COL_USERS.IS_ACTIVE])) return apiErr_('VALIDATION', 'Penanggung jawab harus pengurus aktif pada wilayah yang sama.');
+  return withScriptLock_(function() {
+    var existing = dbFindOne('Sheet_PublicHealthTasks', { issue_key: issueKey, wilayah_id: wilayahId });
+    var now = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+    if (existing && String(existing[COL_PUBLIC_HEALTH_TASKS.STATUS] || '').toUpperCase() !== 'RESOLVED') return apiErr_('DUPLICATE_TASK', 'Temuan ini sudah memiliki tugas tindak lanjut.');
+    var id = existing ? existing[COL_PUBLIC_HEALTH_TASKS.ID] : ('PHT-' + Utilities.getUuid());
+    var values = { issue_type: issueType, target_ref: targetRef, title: title, status: 'OPEN', owner: owner, updated_at: now, checked_at: now, resolution_note: '', updated_by: session.username };
+    if (existing) dbUpdate('Sheet_PublicHealthTasks', COL_PUBLIC_HEALTH_TASKS.ID, id, values);
+    else dbInsert('Sheet_PublicHealthTasks', [id, wilayahId, issueKey, issueType, targetRef, title, 'OPEN', owner, now, now, now, '', session.username]);
+    logAudit(session.userId, wilayahId, existing ? 'REOPEN_PUBLIC_HEALTH_TASK' : 'CREATE_PUBLIC_HEALTH_TASK', 'PublicHealthTask', id, { issue_type: issueType, owner: owner });
+    return apiOk_({ task: { id: id, wilayah_id: wilayahId, issue_key: issueKey, issue_type: issueType, target_ref: targetRef, title: title, status: 'OPEN', owner: owner }, message: 'Tugas kesehatan tautan publik ditetapkan kepada pengurus aktif wilayah.' });
+  }, 10000);
+}
+
+function handleUpdatePublicHealthTask_(session, payload) {
+  payload = payload || {};
+  var taskId = String(payload.task_id || '').trim();
+  var scopeGuard = assertPublicHealthAccess_(session, session && session.wilayahId || 'DPP_PUSAT');
+  if (!scopeGuard.ok) return scopeGuard;
+  var isSuperadmin = String(session.role || '') === 'superadmin';
+  var task = dbFindOne('Sheet_PublicHealthTasks', { id: taskId });
+  if (!task || (!isSuperadmin && String(task[COL_PUBLIC_HEALTH_TASKS.WILAYAH_ID] || '') !== String(scopeGuard.wilayah_id || ''))) {
+    return apiErr_('NOT_FOUND', 'Tugas pemeriksaan tautan publik tidak ditemukan.');
+  }
+  var status = String(payload.status || '').trim().toUpperCase();
+  if (['OPEN', 'IN_PROGRESS'].indexOf(status) === -1) return apiErr_('VALIDATION', 'Status tugas hanya dapat diubah menjadi OPEN atau IN_PROGRESS. Tugas selesai ditetapkan melalui pemeriksaan ulang.');
+  var owner = String(payload.owner || task[COL_PUBLIC_HEALTH_TASKS.OWNER] || '').trim();
+  var ownerRow = dbFindOne('Sheet_Users', { username: owner, wilayah_id: task[COL_PUBLIC_HEALTH_TASKS.WILAYAH_ID] });
+  if (!ownerRow || !isTrueFlag_(ownerRow[COL_USERS.IS_ACTIVE])) return apiErr_('VALIDATION', 'Penanggung jawab harus pengurus aktif pada wilayah yang sama.');
+  return withScriptLock_(function() {
+    var current = dbFindOne('Sheet_PublicHealthTasks', { id: taskId });
+    if (!current) return apiErr_('NOT_FOUND', 'Tugas pemeriksaan tautan publik tidak ditemukan.');
+    var now = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+    dbUpdate('Sheet_PublicHealthTasks', COL_PUBLIC_HEALTH_TASKS.ID, taskId, { status: status, owner: owner, updated_at: now, updated_by: session.username });
+    logAudit(session.userId, task[COL_PUBLIC_HEALTH_TASKS.WILAYAH_ID], 'UPDATE_PUBLIC_HEALTH_TASK', 'PublicHealthTask', taskId, { status: status, owner: owner });
+    return apiOk_({ task_id: taskId, status: status, owner: owner, message: 'Tugas diperbarui. Jalankan audit ulang setelah perbaikan untuk memastikan tautan pulih.' });
+  }, 10000);
+}
+
+function getCmsTenantSettingDescriptor_(row) {
+  var storedKey = String(row && row[COL_SETTINGS.KEY] || '');
+  var rowWilayah = String(row && row[COL_SETTINGS.WILAYAH_ID] || 'DPP_PUSAT');
+  var match = storedKey.match(/^TENANT:([^:]+):(.+)$/i);
+  return {
+    stored_key: storedKey,
+    row_wilayah_id: rowWilayah,
+    wilayah_id: match ? String(match[1]).toUpperCase() : rowWilayah,
+    setting_key: match ? String(match[2]).toUpperCase() : storedKey.toUpperCase(),
+    scope_mismatch: Boolean(match && String(match[1]).toUpperCase() !== rowWilayah.toUpperCase())
+  };
+}
+
+function handleReplaceCmsMediaReferences_(session, payload) {
+  if (!session || !session.valid) return apiErr_('AUTH_EXPIRED', 'Sesi pengurus tidak valid atau telah kedaluwarsa.');
+  var isSuperadmin = String(session.role || '') === 'superadmin';
+  var isHumasEditor = String(session.role || '') === 'ketua_divisi' && String(session.divisi || '').toLowerCase() === 'humas';
+  if (!isSuperadmin && !isHumasEditor) return apiErr_('FORBIDDEN_ROLE', 'Penggantian aset CMS hanya tersedia bagi Superadmin dan Ketua Divisi Humas.');
+  var wilayahId = String(payload && payload.wilayah_id || session.wilayahId || 'DPP_PUSAT');
+  var tenantGuard = assertAuthorizedWilayah_(session, wilayahId);
+  if (!tenantGuard.ok) return tenantGuard;
+  wilayahId = String(tenantGuard.wilayah_id || wilayahId);
+  var sourceId = String(payload && payload.source_file_id || '').trim();
+  var targetId = String(payload && payload.target_file_id || '').trim();
+  if (!/^[A-Za-z0-9_-]{8,200}$/.test(sourceId) || !/^[A-Za-z0-9_-]{8,200}$/.test(targetId) || sourceId === targetId) return apiErr_('VALIDATION', 'Pilih dua aset CMS berbeda yang memiliki ID valid.');
+  var assets = dbFind('Sheet_Vault_Files', { wilayah_id: wilayahId }) || [];
+  function isPublicCmsAsset(row, id) {
+    return String(row[COL_VAULT_FILES.FILE_ID] || '') === id && String(row[COL_VAULT_FILES.FOLDER] || '') === '06_ASSET_CMS' && String(row[COL_VAULT_FILES.ACCESS] || '').toUpperCase() === 'ANYONE_WITH_LINK' && /^image\/(?:jpeg|png|webp)$/i.test(String(row[COL_VAULT_FILES.MIME_TYPE] || ''));
+  }
+  if (!assets.some(function(row) { return isPublicCmsAsset(row, sourceId); }) || !assets.some(function(row) { return isPublicCmsAsset(row, targetId); })) return apiErr_('MEDIA_NOT_AVAILABLE', 'Aset sumber dan pengganti harus berupa gambar publik CMS dari wilayah yang sama.');
+  var targetUrl = 'https://drive.google.com/uc?export=view&id=' + targetId;
+  var sourcePattern = new RegExp('https://drive\\.google\\.com/(?:uc\\?export=view&id=|file/d/|open\\?id=)' + sourceId + '(?:/view)?', 'g');
+  return withScriptLock_(function() {
+    var changedSettings = 0, changedEditorial = 0;
+    var settings = [];
+    var tenantSettingRows = dbFind('Sheet_Settings', null) || [];
+    for (var settingIndex = 0; settingIndex < tenantSettingRows.length; settingIndex++) {
+      var settingRow = tenantSettingRows[settingIndex];
+      var settingDescriptor = getCmsTenantSettingDescriptor_(settingRow);
+      if (settingDescriptor.scope_mismatch && settingDescriptor.setting_key.indexOf('PUBLIC_') === 0 && String(settingRow[COL_SETTINGS.VALUE] || '').indexOf(sourceId) !== -1) return apiErr_('DATA_INTEGRITY', 'Cakupan kunci pengaturan publik yang memakai aset tidak cocok dengan tenant; penggantian dibatalkan.');
+      if (settingDescriptor.wilayah_id === wilayahId && ['PUBLIC_MODULE_LAYOUT', 'PUBLIC_MODULE_LAYOUT_DRAFT', 'PUBLIC_BRANDING', 'PUBLIC_BRANDING_DRAFT'].indexOf(settingDescriptor.setting_key) !== -1) {
+        settings.push({ row: settingRow, descriptor: settingDescriptor });
+      }
+    }
+    var seenKeys = {};
+    for (var i = 0; i < settings.length; i++) {
+      var setting = settings[i];
+      var key = setting.descriptor.setting_key;
+      if (seenKeys[key]) return apiErr_('DATA_INTEGRITY', 'Pengaturan tata letak modul ganda ditemukan; penggantian dibatalkan tanpa perubahan.');
+      seenKeys[key] = true;
+      var raw = String(setting.row[COL_SETTINGS.VALUE] || '');
+      if (raw.indexOf(sourceId) === -1) continue;
+      var layout;
+      try { layout = JSON.parse(raw); } catch (_e) { return apiErr_('DATA_INTEGRITY', 'Tata letak modul wilayah tidak dapat dibaca; penggantian dibatalkan tanpa perubahan.'); }
+      if (!layout || typeof layout !== 'object') return apiErr_('DATA_INTEGRITY', 'Pengaturan media wilayah tidak sesuai skema; penggantian dibatalkan tanpa perubahan.');
+      var replaceDeep = function(value) {
+        if (typeof value === 'string') return value.replace(sourcePattern, targetUrl);
+        if (Array.isArray(value)) return value.map(replaceDeep);
+        if (value && typeof value === 'object') { Object.keys(value).forEach(function(childKey) { value[childKey] = replaceDeep(value[childKey]); }); }
+        return value;
+      };
+      layout = replaceDeep(layout);
+      dbUpdate('Sheet_Settings', { key: setting.descriptor.stored_key, wilayah_id: setting.descriptor.row_wilayah_id }, { value: JSON.stringify(layout), updated_by: session.username, updated_at: Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss') });
+      changedSettings++;
+    }
+    var editorialRows = dbFind('Sheet_EditorialHistory', { wilayah_id: wilayahId }) || [];
+    editorialRows.forEach(function(row) {
+      var oldContent = String(row[COL_EDITORIAL_HISTORY.KONTEN] || '');
+      if (oldContent.indexOf(sourceId) === -1) return;
+      appendEditorialRevision_(row, session, 'Penggantian aset media CMS');
+      dbUpdate('Sheet_EditorialHistory', COL_EDITORIAL_HISTORY.ID, row[COL_EDITORIAL_HISTORY.ID], {
+        konten: oldContent.replace(sourcePattern, targetUrl),
+        updated_at: Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss')
+      });
+      changedEditorial++;
+    });
+    if (changedSettings || changedEditorial) logAudit(session.userId, wilayahId, 'REPLACE_CMS_MEDIA_REFERENCES', 'CmsMedia', sourceId, { target_file_id: targetId, setting_records: changedSettings, editorial_records: changedEditorial });
+    return apiOk_({ wilayah_id: wilayahId, source_file_id: sourceId, target_file_id: targetId, changed_settings: changedSettings, changed_editorial: changedEditorial, message: (changedSettings + changedEditorial) ? 'Pemakaian aset pada modul dan konten editorial wilayah diganti.' : 'Tidak ada pemakaian aset aktif/draf di wilayah ini.' });
+  }, 10000);
+}
+
+function handleRevokeCmsMediaPublicAccess_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin']);
+  if (!roleGuard.ok) return roleGuard;
+  var wilayahId = String(payload && payload.wilayah_id || '').trim();
+  var fileId = String(payload && payload.file_id || '').trim();
+  if (!wilayahId || wilayahId.toUpperCase() === 'ALL' || !/^[A-Za-z0-9_-]{8,200}$/.test(fileId)) return apiErr_('VALIDATION', 'Satu wilayah dan ID aset CMS yang valid wajib dipilih.');
+  var tenantGuard = assertAuthorizedWilayah_(session, wilayahId);
+  if (!tenantGuard.ok) return tenantGuard;
+  wilayahId = String(tenantGuard.wilayah_id || wilayahId);
+  return withScriptLock_(function() {
+    var refs = [];
+    (dbFind('Sheet_Settings', null) || []).forEach(function(row) {
+      var descriptor = getCmsTenantSettingDescriptor_(row);
+      if (['PUBLIC_MODULE_LAYOUT', 'PUBLIC_MODULE_LAYOUT_DRAFT', 'PUBLIC_BRANDING', 'PUBLIC_BRANDING_DRAFT'].indexOf(descriptor.setting_key) !== -1 && String(row[COL_SETTINGS.VALUE] || '').indexOf(fileId) !== -1) refs.push({ type: descriptor.setting_key, wilayah_id: descriptor.wilayah_id, row_wilayah_id: descriptor.row_wilayah_id, scope_mismatch: descriptor.scope_mismatch });
+    });
+    (dbFind('Sheet_EditorialHistory', null) || []).forEach(function(row) {
+      if (String(row[COL_EDITORIAL_HISTORY.KONTEN] || '').indexOf(fileId) !== -1) refs.push({ type: 'EDITORIAL', wilayah_id: row[COL_EDITORIAL_HISTORY.WILAYAH_ID] || 'DPP_PUSAT', content_id: row[COL_EDITORIAL_HISTORY.ID] });
+    });
+    if (refs.length) return apiErr_('MEDIA_IN_USE', 'Akses tidak dicabut karena aset masih dipakai. Ganti seluruh pemakaian terkontrol terlebih dahulu.', { usage_count: refs.length, usages: refs.slice(0, 40) });
+    var rows = dbFind('Sheet_Vault_Files', { wilayah_id: wilayahId }) || [];
+    var asset = rows.find(function(row) { return String(row[COL_VAULT_FILES.FILE_ID] || '') === fileId && String(row[COL_VAULT_FILES.FOLDER] || '') === '06_ASSET_CMS'; });
+    if (!asset || String(asset[COL_VAULT_FILES.ACCESS] || '').toUpperCase() !== 'ANYONE_WITH_LINK') return apiErr_('MEDIA_NOT_AVAILABLE', 'Aset publik CMS tidak ditemukan di wilayah ini.');
+    try {
+      DriveApp.getFileById(fileId).setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+    } catch (err) {
+      return apiErr_('DRIVE_PERMISSION_UPDATE_FAILED', 'Akses Drive tidak berubah. Periksa izin file dan coba kembali.');
+    }
+    dbUpdate('Sheet_Vault_Files', { file_id: fileId, wilayah_id: wilayahId }, { access: 'PRIVATE' });
+    logAudit(session.userId, wilayahId, 'REVOKE_CMS_MEDIA_PUBLIC_ACCESS', 'CmsMedia', fileId, { affected_active_references: 0 });
+    return apiOk_({ file_id: fileId, wilayah_id: wilayahId, access: 'PRIVATE', message: 'Akses publik aset dicabut setelah pemeriksaan seluruh pemakaian terkontrol.' });
+  }, 10000);
+}
+
 function handleUploadDriveFile_(session, payload) {
-  var roleGuard = assertAllowedRoles_(session, ['superadmin']);
+  var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua_divisi']);
   if (!roleGuard.ok) return roleGuard;
 
   var wilGuard = assertAuthorizedWilayah_(session, payload && payload.wilayah_id);
@@ -5187,6 +6299,10 @@ function handleUploadDriveFile_(session, payload) {
   if (wilayahId === 'ALL') wilayahId = session.wilayahId || 'DPP_PUSAT';
 
   var category = payload && payload.category ? String(payload.category) : '';
+  var humasBrandingEditor = String(session.role || '') === 'ketua_divisi' && String(session.divisi || '').toLowerCase() === 'humas';
+  if (String(session.role || '') !== 'superadmin' && (!humasBrandingEditor || category !== '06_ASSET_CMS')) {
+    return apiErr_('FORBIDDEN_ROLE', 'Ketua Divisi Humas hanya dapat mengunggah aset branding wilayah pada folder aset CMS.');
+  }
   var fileName = (payload && (payload.file_name || payload.fileName)) || ('dokumen-' + new Date().getTime());
   var base64Data = payload && (payload.base64_data || payload.base64Data);
   var mimeType = payload && (payload.mime_type || payload.mimeType);
@@ -5200,6 +6316,9 @@ function handleUploadDriveFile_(session, payload) {
     isKtp: Boolean(payload && payload.is_ktp)
   });
   if (!validated.ok) return validated;
+  if (humasBrandingEditor && (String(validated.mimeType || '').indexOf('image/') !== 0 || Number(validated.size || 0) >= 500 * 1024)) {
+    return apiErr_('VALIDATION', 'Aset branding Humas hanya boleh berupa gambar maksimal 500 KB.');
+  }
 
   var forcePrivate = Boolean(payload && payload.is_private);
   var uploader = session.fullname || session.username || session.userId;
@@ -5213,7 +6332,7 @@ function handleUploadDriveFile_(session, payload) {
     size: res.size
   });
 
-  var updatedState = computeDriveVaultState_(wilayahId, '');
+  var updatedState = computeDriveVaultState_(wilayahId, '', session);
   return apiOk_({
     file: {
       id: res.fileId,
@@ -5283,6 +6402,25 @@ function isVaultCategoryRoleAllowed_(category, session) {
     return ['ketua', 'sekretaris', 'pembina', 'pengawas'].indexOf(role) !== -1;
   }
   return true;
+}
+
+function isVaultFileMetadataAccessible_(file, session) {
+  if (!file || !session || !session.valid) return false;
+  var category = String(file.category || file.folder || '');
+  var wilayahId = String(file.wilayah_id || '');
+  if (!wilayahId || (!isNationalExecutive_(session) && String(session.wilayahId || '') !== wilayahId)) return false;
+
+  var fileNameLower = String(file.name || '').toLowerCase();
+  var isKtpOrKta = category === '05_BERKAS_KTA' || fileNameLower.indexOf('ktp') !== -1;
+  if (isKtpOrKta) {
+    if (session.role === 'superadmin') return true;
+    if (['ketua', 'sekretaris', 'bendahara'].indexOf(session.role) !== -1) {
+      return String(session.wilayahId || '') === wilayahId;
+    }
+    return session.role === 'anggota_divisi' && isVaultKtaFileOwnedBySession_(file.file_id || file.id, session);
+  }
+
+  return isVaultCategoryRoleAllowed_(category, session);
 }
 
 function handleGetDriveFile_(session, payload) {
@@ -5372,6 +6510,12 @@ function setup() {
   if (!ss) {
     throw new Error('Spreadsheet aktif tidak ditemukan. Pastikan skrip terpasang di Google Sheets.');
   }
+
+  // Validate every existing table before creating or changing any sheet. The
+  // index-based database layer cannot safely tolerate an old/reordered header.
+  // This guard prevents a partial setup from appending headers and then reading
+  // the wrong values as tenant IDs or other fields.
+  validateSetupSchemaPreflight_(ss);
 
   Logger.log('=== MEMULAI SETUP IDEMPOTEN SIAP APII v3.2.0 ENTERPRISE ===');
 
@@ -5497,6 +6641,79 @@ function setup() {
     setupRes.temp_password = createdTempPass;
   }
   return apiOk_(setupRes);
+}
+
+/**
+ * Read-only schema gate for setup(). Existing columns must match the declared
+ * schema at the same positions. Trailing columns are tolerated for forward
+ * compatibility, but missing/reordered/renamed required columns stop setup
+ * before the first workbook mutation.
+ */
+function validateSetupSchemaPreflight_(ss) {
+  var issues = [];
+  for (var tableName in TABLES_SCHEMA) {
+    if (!Object.prototype.hasOwnProperty.call(TABLES_SCHEMA, tableName)) continue;
+    var sheet = ss.getSheetByName(tableName);
+    if (!sheet || sheet.getLastRow() === 0 || sheet.getLastColumn() === 0) continue;
+
+    var expected = TABLES_SCHEMA[tableName];
+    var actual = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0];
+    for (var i = 0; i < expected.length; i++) {
+      var got = String(actual[i] || '').trim().toLowerCase();
+      var want = String(expected[i]).trim().toLowerCase();
+      if (got !== want) {
+        issues.push(tableName + ' kolom ' + (i + 1) + ': mengharapkan "' + want + '", menemukan "' + (got || '(kosong)') + '"');
+        break;
+      }
+    }
+  }
+
+  if (issues.length) {
+    throw new Error(
+      'SETUP_SCHEMA_MISMATCH: setup() dibatalkan sebelum perubahan apa pun. ' +
+      'Header workbook tidak cocok dengan skema kode. Periksa salinan, lalu siapkan migrasi eksplisit. ' +
+      issues.slice(0, 8).join('; ')
+    );
+  }
+  return { ok: true, checked: true };
+}
+
+/**
+ * Migrasi terarah untuk menambahkan kolom tenant konsultasi pada workbook lama.
+ * Tidak mengubah atau mengisi ulang baris lama; wilayah kosong tetap dibaca sebagai DPP.
+ * Jalankan hanya setelah header workbook diperiksa pada salinan yang berizin.
+ */
+function migrateConsultationTenantColumn_() {
+  var sheet = getTableSheet_('Sheet_Consultations');
+  var expectedLegacyHeaders = [
+    'id', 'token_hash', 'tiket_no', 'topik', 'pertanyaan',
+    'jawaban', 'status', 'created_at', 'answered_at'
+  ];
+  var lastCol = sheet.getLastColumn();
+  var headers = lastCol > 0 ? sheet.getRange(1, 1, 1, lastCol).getDisplayValues()[0] : [];
+
+  if (headers.indexOf('wilayah_id') === 9) {
+    return { ok: true, changed: false, message: 'Kolom wilayah_id sudah tersedia pada posisi yang diharapkan.' };
+  }
+  if (headers.indexOf('wilayah_id') !== -1) {
+    throw new Error('Migrasi dibatalkan: header wilayah_id sudah ada pada posisi yang tidak sesuai. Periksa workbook secara manual.');
+  }
+  if (lastCol !== expectedLegacyHeaders.length) {
+    throw new Error('Migrasi dibatalkan: jumlah kolom Sheet_Consultations tidak cocok dengan skema lama 9 kolom.');
+  }
+  for (var i = 0; i < expectedLegacyHeaders.length; i++) {
+    if (String(headers[i] || '').trim().toLowerCase() !== expectedLegacyHeaders[i]) {
+      throw new Error('Migrasi dibatalkan: header Sheet_Consultations berbeda pada kolom ' + (i + 1) + '.');
+    }
+  }
+
+  var target = sheet.getRange(1, 10);
+  target.setValue('wilayah_id');
+  target.setBackground('#064E3B');
+  target.setFontColor('#FFFFFF');
+  target.setFontWeight('bold');
+  SpreadsheetApp.flush();
+  return { ok: true, changed: true, message: 'Kolom wilayah_id ditambahkan di akhir skema konsultasi.' };
 }
 
 function relativeDateObj_(daysOffset) {
@@ -5752,7 +6969,7 @@ function seedDevFixtures_() {
 
   var sheetCns = ss.getSheetByName('Sheet_Consultations');
   if (sheetCns.getLastRow() <= 1) {
-    sheetCns.appendRow(['CSL-001', sha256Hex_('DEMO1234:APII_CONSULT'), 'TKT-20261108-001', 'Ketuhanan Yesus & Naskah Yohanes 1:1', 'Bagaimana kajian bahasa Yunani asli pada Yohanes 1:1?', 'Dalam teks Yunani kuno, Theos kedua tanpa artikel penentu menunjukkan kualitas ilahi.', 'TERJAWAB', dMinus2Time, dMinus1Time]);
+    sheetCns.appendRow(['CSL-001', sha256Hex_('DEMO1234:APII_CONSULT'), 'TKT-20261108-001', 'Ketuhanan Yesus & Naskah Yohanes 1:1', 'Bagaimana kajian bahasa Yunani asli pada Yohanes 1:1?', 'Dalam teks Yunani kuno, Theos kedua tanpa artikel penentu menunjukkan kualitas ilahi.', 'TERJAWAB', dMinus2Time, dMinus1Time, 'DPP_PUSAT']);
   }
 
   var sheetMtg = ss.getSheetByName('Sheet_Meetings');
@@ -5836,10 +7053,33 @@ function extractAgendaEventDate_(row) {
   if (mYmd) {
     return parseDateString_(mYmd[0]);
   }
-  return row[COL_EDITORIAL_HISTORY.UPDATED_AT] ? parseDateString_(row[COL_EDITORIAL_HISTORY.UPDATED_AT]) : null;
+  // Do not treat an editorial edit timestamp as an event date. Agenda records
+  // without an explicit date stay undated until an editor supplies one.
+  return null;
 }
 
-function mapPublicContentRow_(r) {
+function editorialTimestamp_(row) {
+  var value = row && row[COL_EDITORIAL_HISTORY.UPDATED_AT];
+  var date = value ? parseDateString_(value) : null;
+  return date && !isNaN(date.getTime()) ? date.getTime() : 0;
+}
+
+function sortPublishedEditorialRows_(rows, isAgenda) {
+  return rows.slice().sort(function(a, b) {
+    if (isAgenda) {
+      var dateA = extractAgendaEventDate_(a);
+      var dateB = extractAgendaEventDate_(b);
+      var timeA = dateA && !isNaN(dateA.getTime()) ? dateA.getTime() : Number.MAX_SAFE_INTEGER;
+      var timeB = dateB && !isNaN(dateB.getTime()) ? dateB.getTime() : Number.MAX_SAFE_INTEGER;
+      if (timeA !== timeB) return timeA - timeB;
+    }
+    var updatedDelta = editorialTimestamp_(b) - editorialTimestamp_(a);
+    if (updatedDelta) return updatedDelta;
+    return String(b[COL_EDITORIAL_HISTORY.ID] || '').localeCompare(String(a[COL_EDITORIAL_HISTORY.ID] || ''));
+  });
+}
+
+function mapPublicContentRow_(r, scheduleMap) {
   var kategori = r[COL_EDITORIAL_HISTORY.KATEGORI] || 'WARTA';
   var status = r[COL_EDITORIAL_HISTORY.STATUS] || 'PUBLISHED';
   var slug = r[COL_EDITORIAL_HISTORY.SLUG] || slugify_(r[COL_EDITORIAL_HISTORY.JUDUL] || r[COL_EDITORIAL_HISTORY.ID]);
@@ -5854,6 +7094,16 @@ function mapPublicContentRow_(r) {
     status: status,
     slug: slug
   };
+  var contentSchedule = scheduleMap && scheduleMap[String(r[COL_EDITORIAL_HISTORY.ID] || '')];
+  if (contentSchedule && !contentSchedule.ambiguous) {
+    dto.publish_at = contentSchedule.publish_at || '';
+    dto.expire_at = contentSchedule.expire_at || '';
+    dto.timezone = contentSchedule.timezone || 'Asia/Jakarta';
+  } else {
+    dto.publish_at = '';
+    dto.expire_at = '';
+    dto.timezone = 'Asia/Jakarta';
+  }
   if (String(kategori).toUpperCase() === 'AGENDA') {
     var evDate = extractAgendaEventDate_(r);
     var todayStart = getJakartaTodayStart_();
@@ -5898,10 +7148,15 @@ function resolvePublicWilayahId_(wilayahParam) {
   var param = String(wilayahParam || '').trim();
   if (!param) return 'DPP_PUSAT';
   var bySlug = dbFindOne('Sheet_Wilayah', { slug: param });
-  if (bySlug) return bySlug[COL_WILAYAH.ID];
+  if (bySlug && isTrueFlag_(bySlug[COL_WILAYAH.IS_ACTIVE])) return bySlug[COL_WILAYAH.ID];
   var byId = dbFindOne('Sheet_Wilayah', { id: param });
-  if (byId) return byId[COL_WILAYAH.ID];
-  return 'DPP_PUSAT';
+  if (byId && isTrueFlag_(byId[COL_WILAYAH.IS_ACTIVE])) return byId[COL_WILAYAH.ID];
+  var alias = dbFindOne('Sheet_Wilayah_Aliases', { slug: param.toLowerCase() });
+  if (alias) {
+    var aliasTenant = dbFindOne('Sheet_Wilayah', { id: alias[COL_WILAYAH_ALIASES.WILAYAH_ID] });
+    if (aliasTenant && isTrueFlag_(aliasTenant[COL_WILAYAH.IS_ACTIVE])) return aliasTenant[COL_WILAYAH.ID];
+  }
+  return '';
 }
 
 function verifyPendingErr_(errorMsg, dataObj) {
@@ -5921,6 +7176,9 @@ function handleVerifyPublicDoc_(token, expectedHash) {
 
   var kta = dbFindOne('Sheet_KTA_Nasional', { nia: cleanToken });
   if (kta) {
+    if (!getPublicPortalConfig_(kta[COL_KTA_NASIONAL.WILAYAH_ID] || 'DPP_PUSAT').show_verifikasi) {
+      return apiErr_('FEATURE_DISABLED', 'Layanan verifikasi wilayah ini sedang tidak tersedia.');
+    }
     if (!isTrueFlag_(kta[COL_KTA_NASIONAL.IS_ACTIVE])) {
       return verifyPendingErr_('KTA Anggota tidak aktif atau telah dicabut.', {
         tipe: 'KTA_ANGGOTA',
@@ -5970,6 +7228,9 @@ function handleVerifyPublicDoc_(token, expectedHash) {
 
   var pendPending = dbFindOne('Sheet_Pendaftar', { id: cleanToken });
   if (pendPending && pendPending[COL_PENDAFTAR.STATUS] !== 'APPROVED') {
+    if (!getPublicPortalConfig_(pendPending[COL_PENDAFTAR.WILAYAH_ID] || 'DPP_PUSAT').show_verifikasi) {
+      return apiErr_('FEATURE_DISABLED', 'Layanan verifikasi wilayah ini sedang tidak tersedia.');
+    }
     return verifyPendingErr_('KTA anggota belum disahkan Ketua (Status saat ini: MENUNGGU_PENGESAHAN).', {
       tipe: 'KTA_ANGGOTA',
       id: pendPending[COL_PENDAFTAR.ID],
@@ -5984,6 +7245,9 @@ function handleVerifyPublicDoc_(token, expectedHash) {
   if (!surat) surat = dbFindOne('Sheet_Surat', { id: cleanToken });
 
   if (surat) {
+    if (!getPublicPortalConfig_(surat[COL_SURAT_KELUAR.WILAYAH_ID] || 'DPP_PUSAT').show_verifikasi) {
+      return apiErr_('FEATURE_DISABLED', 'Layanan verifikasi wilayah ini sedang tidak tersedia.');
+    }
     var suratStatus = surat[COL_SURAT_KELUAR.STATUS];
     if (suratStatus !== 'APPROVED') {
       var mappedSuratStatus = (suratStatus === 'AJUKAN' || suratStatus === 'PENDING_KETUA' || suratStatus === 'DRAFT')
@@ -6042,6 +7306,9 @@ function handleVerifyPublicDoc_(token, expectedHash) {
 
   var muallaf = dbFindOne('Sheet_Muallaf', { reg_no: cleanToken });
   if (muallaf) {
+    if (!getPublicPortalConfig_(muallaf[COL_MUALLAF.WILAYAH_ID] || 'DPP_PUSAT').show_verifikasi) {
+      return apiErr_('FEATURE_DISABLED', 'Layanan verifikasi wilayah ini sedang tidak tersedia.');
+    }
     var mlfStatus = String(muallaf[COL_MUALLAF.STATUS] || 'APPROVED').toUpperCase();
     if (mlfStatus === 'REJECTED' || mlfStatus === 'REVOKED' || mlfStatus === 'DICABUT') {
       return verifyPendingErr_('Piagam Ikrar Syahadat Muallaf tidak aktif atau dicabut.', {
@@ -6084,10 +7351,17 @@ function handleVerifyPublicDoc_(token, expectedHash) {
     });
   }
 
-  var kas = dbFindOne('Sheet_Keuangan', { no_voucher: cleanToken });
-  if (!kas) kas = dbFindOne('Sheet_Keuangan', { no_kwitansi: cleanToken });
-  if (!kas) kas = dbFindOne('Sheet_Keuangan', { id: cleanToken });
+  var matchesKas = dbFind('Sheet_Keuangan', null).filter(function(record) {
+    return [COL_KEUANGAN.NO_VOUCHER, COL_KEUANGAN.NO_KWITANSI, COL_KEUANGAN.ID].some(function(key) {
+      return cleanToken && record[key] === cleanToken;
+    });
+  });
+  if (matchesKas.length > 1) return apiErr_('AMBIGUOUS_REFERENCE', 'Referensi perlu diperiksa oleh Bendahara.');
+  var kas = matchesKas[0];
   if (kas) {
+    if (!getPublicPortalConfig_(kas[COL_KEUANGAN.WILAYAH_ID] || 'DPP_PUSAT').show_verifikasi) {
+      return apiErr_('FEATURE_DISABLED', 'Layanan verifikasi wilayah ini sedang tidak tersedia.');
+    }
     var kasStatus = kas[COL_KEUANGAN.STATUS_APPROVAL];
     if (kasStatus !== 'APPROVED') {
       if (kasStatus === 'REJECTED' || kasStatus === 'DITOLAK') {
@@ -6125,9 +7399,149 @@ function handleVerifyPublicDoc_(token, expectedHash) {
   return apiErr_('NOT_FOUND', 'Nomor atau kode verifikasi tidak ditemukan di basis data resmi Yayasan APII.');
 }
 
-function isPublicPublishedRow_(r) {
+function parseEditorialDateTime_(value) {
+  var raw = String(value || '').trim();
+  if (!raw) return { ok: true, date: null };
+  var match = raw.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+  var date;
+  if (match) {
+    var y = Number(match[1]), mo = Number(match[2]), d = Number(match[3]), h = Number(match[4]), mi = Number(match[5]);
+    var check = new Date(Date.UTC(y, mo - 1, d, h, mi));
+    if (check.getUTCFullYear() !== y || check.getUTCMonth() + 1 !== mo || check.getUTCDate() !== d || h > 23 || mi > 59) {
+      return { ok: false, error: 'Tanggal atau jam publikasi tidak valid.' };
+    }
+    date = new Date(y + '-' + ('0' + mo).slice(-2) + '-' + ('0' + d).slice(-2) + 'T' + ('0' + h).slice(-2) + ':' + ('0' + mi).slice(-2) + ':00+07:00');
+  } else {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/.test(raw)) return { ok: false, error: 'Gunakan tanggal dan jam ISO atau waktu lokal Asia/Jakarta.' };
+    date = new Date(raw);
+  }
+  return date && !isNaN(date.getTime()) ? { ok: true, date: date } : { ok: false, error: 'Tanggal atau jam publikasi tidak valid.' };
+}
+
+function getEditorialScheduleMap_(wilayahId) {
+  var filter = wilayahId ? { wilayah_id: wilayahId } : null;
+  var rows = dbFind('Sheet_EditorialSchedule', filter);
+  var map = {};
+  rows.forEach(function(row) {
+    var id = String(row[COL_EDITORIAL_SCHEDULE.CONTENT_ID] || '');
+    if (!id) return;
+    if (map[id]) {
+      map[id] = { ambiguous: true };
+      return;
+    }
+    map[id] = {
+      publish_at: row[COL_EDITORIAL_SCHEDULE.PUBLISH_AT] || '',
+      expire_at: row[COL_EDITORIAL_SCHEDULE.EXPIRE_AT] || '',
+      timezone: row[COL_EDITORIAL_SCHEDULE.TIMEZONE] || 'Asia/Jakarta',
+      review_at: row[COL_EDITORIAL_SCHEDULE.REVIEW_AT] || '',
+      review_owner: row[COL_EDITORIAL_SCHEDULE.REVIEW_OWNER] || '',
+      review_cycle: Number(row[COL_EDITORIAL_SCHEDULE.REVIEW_CYCLE]) || 0
+    };
+  });
+  return map;
+}
+
+function upsertEditorialSchedule_(contentId, wilayahId, payload, session) {
+  var shouldAssignOwner = !!(payload && String(payload.status || '').toUpperCase() === 'PUBLISHED');
+  if (!payload || (!shouldAssignOwner && payload.publish_at === undefined && payload.expire_at === undefined && payload.timezone === undefined && payload.review_at === undefined)) return { ok: true };
+  var hasPublish = payload.publish_at !== undefined;
+  var hasExpire = payload.expire_at !== undefined;
+  var rows = dbFind('Sheet_EditorialSchedule', { content_id: contentId });
+  if (rows.length > 1) return apiErr_('DATA_INTEGRITY', 'Jadwal konten memiliki lebih dari satu rekaman. Minta Superadmin memeriksa data sebelum menyimpan.');
+  var publish = hasPublish ? parseEditorialDateTime_(payload.publish_at) : { ok: true, date: null };
+  var expire = hasExpire ? parseEditorialDateTime_(payload.expire_at) : { ok: true, date: null };
+  if (!publish.ok) return apiErr_('VALIDATION', publish.error);
+  if (!expire.ok) return apiErr_('VALIDATION', expire.error);
+  var timezone = String(payload.timezone || (rows.length ? rows[0][COL_EDITORIAL_SCHEDULE.TIMEZONE] : '') || 'Asia/Jakarta');
+  if (timezone !== 'Asia/Jakarta') return apiErr_('VALIDATION', 'Zona waktu publikasi untuk situs APII harus Asia/Jakarta.');
+  var priorPublish = rows.length ? String(rows[0][COL_EDITORIAL_SCHEDULE.PUBLISH_AT] || '') : '';
+  var priorExpire = rows.length ? String(rows[0][COL_EDITORIAL_SCHEDULE.EXPIRE_AT] || '') : '';
+  var priorReviewOwner = rows.length ? String(rows[0][COL_EDITORIAL_SCHEDULE.REVIEW_OWNER] || '') : '';
+  var priorReviewOwnerUser = priorReviewOwner ? dbFindOne('Sheet_Users', { username: priorReviewOwner, wilayah_id: wilayahId }) : null;
+  var priorReviewOwnerActive = !!(priorReviewOwnerUser && isTrueFlag_(priorReviewOwnerUser[COL_USERS.IS_ACTIVE]));
+  var publishAt = hasPublish ? (publish.date ? publish.date.toISOString() : '') : priorPublish;
+  var expireAt = hasExpire ? (expire.date ? expire.date.toISOString() : '') : priorExpire;
+  var publishInstant = publishAt ? new Date(publishAt).getTime() : NaN;
+  var expireInstant = expireAt ? new Date(expireAt).getTime() : NaN;
+  if (isFinite(publishInstant) && isFinite(expireInstant) && publishInstant >= expireInstant) {
+    return apiErr_('VALIDATION', 'Waktu akhir publikasi harus lebih lambat dari waktu mulai.');
+  }
+  var hasReview = payload.review_at !== undefined;
+  var review = hasReview ? parseEditorialDateTime_(payload.review_at) : { ok: true, date: null };
+  if (!review.ok) return apiErr_('VALIDATION', review.error);
+  var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+  var priorReviewAt = rows.length ? String(rows[0][COL_EDITORIAL_SCHEDULE.REVIEW_AT] || '') : '';
+  var reviewAt = hasReview ? (review.date ? review.date.toISOString() : '') : priorReviewAt;
+  var reviewCycle = rows.length ? (Number(rows[0][COL_EDITORIAL_SCHEDULE.REVIEW_CYCLE]) || 0) : 0;
+  if (hasReview && reviewAt && reviewAt !== priorReviewAt) reviewCycle += 1;
+  if (hasReview && !reviewAt) reviewCycle = 0;
+  var values = {
+    publish_at: publishAt,
+    expire_at: expireAt,
+    timezone: timezone,
+    updated_by: session.username,
+    updated_at: nowStr,
+    review_at: reviewAt,
+    review_owner: hasReview ? (reviewAt ? (rows.length && priorReviewAt === reviewAt && priorReviewOwnerActive ? priorReviewOwner : session.username) : '') : (priorReviewOwnerActive ? priorReviewOwner : String(session.username || '')),
+    review_cycle: reviewCycle
+  };
+  if (!hasReview && rows.length && !shouldAssignOwner) {
+    delete values.review_at;
+    delete values.review_owner;
+  }
+  if (rows.length) {
+    dbUpdate('Sheet_EditorialSchedule', COL_EDITORIAL_SCHEDULE.CONTENT_ID, contentId, values);
+  } else {
+    dbInsert('Sheet_EditorialSchedule', [contentId, wilayahId, values.publish_at, values.expire_at, values.timezone, values.updated_by, values.updated_at, values.review_at, values.review_owner, values.review_cycle]);
+  }
+  return { ok: true, schedule: values };
+}
+
+function validateEditorialSchedulePayload_(payload) {
+  if (!payload || (payload.publish_at === undefined && payload.expire_at === undefined && payload.timezone === undefined && payload.review_at === undefined)) return { ok: true };
+  var publish = parseEditorialDateTime_(payload.publish_at);
+  var expire = parseEditorialDateTime_(payload.expire_at);
+  if (!publish.ok) return apiErr_('VALIDATION', publish.error);
+  if (!expire.ok) return apiErr_('VALIDATION', expire.error);
+  if (payload.review_at !== undefined) {
+    var review = parseEditorialDateTime_(payload.review_at);
+    if (!review.ok) return apiErr_('VALIDATION', review.error);
+  }
+  if (payload.timezone !== undefined && String(payload.timezone) !== 'Asia/Jakarta') return apiErr_('VALIDATION', 'Zona waktu publikasi untuk situs APII harus Asia/Jakarta.');
+  if (publish.date && expire.date && publish.date.getTime() >= expire.date.getTime()) return apiErr_('VALIDATION', 'Waktu akhir publikasi harus lebih lambat dari waktu mulai.');
+  return { ok: true };
+}
+
+function validateEditorialScheduleStorage_(contentId, payload) {
+  if (!payload || (payload.publish_at === undefined && payload.expire_at === undefined && payload.timezone === undefined && payload.review_at === undefined)) return { ok: true };
+  var rows = dbFind('Sheet_EditorialSchedule', { content_id: contentId });
+  return rows.length > 1 ? apiErr_('DATA_INTEGRITY', 'Jadwal konten memiliki lebih dari satu rekaman. Minta Superadmin memeriksa data sebelum menyimpan.') : { ok: true };
+}
+
+function isPublicPublishedRow_(r, scheduleMap) {
   var st = String(r[COL_EDITORIAL_HISTORY.STATUS] || 'PUBLISHED').toUpperCase();
-  return st !== 'UNPUBLISHED' && st !== 'DRAFT';
+  if (st === 'UNPUBLISHED' || st === 'DRAFT') return false;
+  var id = String(r[COL_EDITORIAL_HISTORY.ID] || '');
+  var schedule = scheduleMap ? scheduleMap[id] : null;
+  if (!schedule && !scheduleMap) {
+    var scheduleRows = dbFind('Sheet_EditorialSchedule', { content_id: id });
+    if (scheduleRows.length > 1) return false;
+    if (scheduleRows.length === 1) schedule = {
+      publish_at: scheduleRows[0][COL_EDITORIAL_SCHEDULE.PUBLISH_AT],
+      expire_at: scheduleRows[0][COL_EDITORIAL_SCHEDULE.EXPIRE_AT]
+    };
+  }
+  if (schedule && schedule.ambiguous) return false;
+  var now = Date.now();
+  if (schedule && schedule.publish_at) {
+    var publishAt = new Date(schedule.publish_at).getTime();
+    if (!publishAt || isNaN(publishAt) || now < publishAt) return false;
+  }
+  if (schedule && schedule.expire_at) {
+    var expireAt = new Date(schedule.expire_at).getTime();
+    if (!expireAt || isNaN(expireAt) || now >= expireAt) return false;
+  }
+  return true;
 }
 
 function parseBoolSetting_(rawVal, defaultVal) {
@@ -6140,19 +7554,45 @@ function parseBoolSetting_(rawVal, defaultVal) {
   return Boolean(defaultVal);
 }
 
-function getPublicPortalConfig_() {
-  var rows = [];
+function getPublicPortalConfig_(wilayahId) {
+  var rows;
   try {
-    rows = dbFind('Sheet_Settings', null, 500);
+    rows = dbFind('Sheet_Settings', null);
   } catch (e) {
-    rows = [];
+    throw new Error('Pengaturan layanan publik belum dapat dimuat. Silakan coba lagi.');
   }
-  var map = {};
+  var globalMap = {};
+  var tenantMap = {};
+  var targetWilayah = String(wilayahId || 'DPP_PUSAT');
   for (var i = 0; i < rows.length; i++) {
     var k = String(rows[i][COL_SETTINGS.KEY] || '').trim().toUpperCase();
+    var rowWilayah = String(rows[i][COL_SETTINGS.WILAYAH_ID] || 'DPP_PUSAT');
     if (k) {
-      map[k] = rows[i][COL_SETTINGS.VALUE];
+      var tenantMatch = k.match(/^TENANT:([^:]+):(.+)$/);
+      if (tenantMatch) {
+        if (tenantMatch[1] === targetWilayah) tenantMap[tenantMatch[2]] = rows[i][COL_SETTINGS.VALUE];
+      } else if (rowWilayah !== 'DPP_PUSAT' && k.indexOf('PUBLIC_') === 0) {
+        // Before tenant prefixes existed, public controls were stored as flat keys with a wilayah_id.
+        if (rowWilayah === targetWilayah) tenantMap[k] = rows[i][COL_SETTINGS.VALUE];
+      } else if (rowWilayah === 'DPP_PUSAT') {
+        globalMap[k] = rows[i][COL_SETTINGS.VALUE];
+      }
     }
+  }
+  // Tenant values override national defaults. Missing local settings follow DPP.
+  var map = Object.assign({}, globalMap, tenantMap);
+  // DPP settings are the national availability ceiling. A DPW can hide an
+  // available feature locally, but cannot reopen a feature disabled by DPP.
+  if (targetWilayah !== 'DPP_PUSAT') {
+    var publicFeatureCaps = [
+      ['PUBLIC_SHOW_VERIFIKASI', false], ['PUBLIC_SHOW_PROFIL', true], ['PUBLIC_SHOW_WARTA', true],
+      ['PUBLIC_SHOW_AGENDA', true], ['PUBLIC_SHOW_INFAQ', true], ['PUBLIC_SHOW_DONASI', true],
+      ['PUBLIC_SHOW_TRANSPARANSI', true], ['PUBLIC_SHOW_DAFTAR', true], ['PUBLIC_SHOW_PETA', true],
+      ['PUBLIC_SHOW_KONSULTASI', true], ['PUBLIC_SHOW_ADVOKASI', true], ['PUBLIC_SHOW_KONTAK', true]
+    ];
+    publicFeatureCaps.forEach(function(item) {
+      if (!parseBoolSetting_(globalMap[item[0]], item[1])) map[item[0]] = 'FALSE';
+    });
   }
 
   var rawStatus = String(map['PUBLIC_KTA_STATUS'] || 'BUKA').trim().toUpperCase();
@@ -6160,42 +7600,357 @@ function getPublicPortalConfig_() {
 
   var sectionCopy = {};
   if (map['PUBLIC_SECTION_COPY']) {
+    var normalizedCopy = normalizePublicSectionCopySetting_(map['PUBLIC_SECTION_COPY']);
+    if (normalizedCopy.ok) sectionCopy = normalizedCopy.data.copy;
+  }
+  var allowedSectionOrder = ['beranda', 'warta', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak'];
+  var sectionOrder = [];
+  if (map['PUBLIC_SECTION_ORDER']) {
     try {
-      var parsed = typeof map['PUBLIC_SECTION_COPY'] === 'string'
-        ? JSON.parse(map['PUBLIC_SECTION_COPY'])
-        : map['PUBLIC_SECTION_COPY'];
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        sectionCopy = parsed;
+      var rawSectionOrder = typeof map['PUBLIC_SECTION_ORDER'] === 'string' ? JSON.parse(map['PUBLIC_SECTION_ORDER']) : map['PUBLIC_SECTION_ORDER'];
+      if (Array.isArray(rawSectionOrder)) {
+        for (var soi = 0; soi < rawSectionOrder.length; soi++) {
+          var sectionKey = String(rawSectionOrder[soi] || '').trim().toLowerCase();
+          if (allowedSectionOrder.indexOf(sectionKey) !== -1 && sectionOrder.indexOf(sectionKey) === -1) sectionOrder.push(sectionKey);
+        }
       }
-    } catch (e2) {
-      sectionCopy = {};
-    }
+    } catch (eOrder) { sectionOrder = []; }
+  }
+  for (var soDefault = 0; soDefault < allowedSectionOrder.length; soDefault++) {
+    if (sectionOrder.indexOf(allowedSectionOrder[soDefault]) === -1) sectionOrder.push(allowedSectionOrder[soDefault]);
   }
 
+  var defaultModules = getDefaultPublicModuleLayout_();
+  var dppModules = normalizePublicModuleLayoutSetting_(globalMap.PUBLIC_MODULE_LAYOUT, 'DPP_PUSAT');
+  var localModules = normalizePublicModuleLayoutSetting_(map.PUBLIC_MODULE_LAYOUT, targetWilayah);
+  var dppModuleById = {};
+  var localModuleById = {};
+  (dppModules.ok ? dppModules.data.modules : defaultModules).forEach(function(item) { dppModuleById[item.id] = item; });
+  (localModules.ok ? localModules.data.modules : (targetWilayah === 'DPP_PUSAT' ? defaultModules : (dppModules.ok ? dppModules.data.modules : defaultModules))).forEach(function(item) { localModuleById[item.id] = item; });
+  var moduleLayout = defaultModules.map(function(defaultItem) {
+    var localItem = localModuleById[defaultItem.id] || defaultItem;
+    var nationalItem = dppModuleById[defaultItem.id] || defaultItem;
+    var sourceMode = String(localItem.source || 'tenant');
+    if (targetWilayah === 'DPP_PUSAT') return localItem;
+    if (!nationalItem.visible) {
+      localItem = Object.assign({}, localItem, { visible: false });
+    }
+    if (sourceMode === 'follow_dpp' || sourceMode === 'locked') {
+      return Object.assign({}, nationalItem, {
+        id: localItem.id,
+        visible: sourceMode === 'locked' ? Boolean(nationalItem.visible) : Boolean(localItem.visible && nationalItem.visible),
+        source: sourceMode,
+        after: localItem.after || nationalItem.after
+      });
+    }
+    if (sourceMode === 'combined') {
+      return Object.assign({}, localItem, {
+        visible: Boolean(localItem.visible && nationalItem.visible),
+        title: String(localItem.title || nationalItem.title || ''),
+        body: [nationalItem.body, localItem.body].filter(Boolean).join('\n\n'),
+        image_url: localItem.image_url || nationalItem.image_url,
+        image_alt: localItem.image_alt || nationalItem.image_alt
+      });
+    }
+    return Object.assign({}, localItem, { visible: Boolean(localItem.visible && nationalItem.visible) });
+  });
+
+  var branding = {};
+  if (map['PUBLIC_BRANDING']) {
+    try {
+      var parsedBranding = typeof map['PUBLIC_BRANDING'] === 'string'
+        ? JSON.parse(map['PUBLIC_BRANDING'])
+        : map['PUBLIC_BRANDING'];
+      if (parsedBranding && typeof parsedBranding === 'object' && !Array.isArray(parsedBranding)) {
+        branding = parsedBranding;
+      }
+    } catch (e3) {
+      branding = {};
+    }
+  }
+  var globalBranding = {};
+  if (globalMap.PUBLIC_BRANDING) {
+    try {
+      var parsedGlobalBranding = typeof globalMap.PUBLIC_BRANDING === 'string'
+        ? JSON.parse(globalMap.PUBLIC_BRANDING)
+        : globalMap.PUBLIC_BRANDING;
+      if (parsedGlobalBranding && typeof parsedGlobalBranding === 'object' && !Array.isArray(parsedGlobalBranding)) globalBranding = parsedGlobalBranding;
+    } catch (e5) { globalBranding = {}; }
+  }
+  var pendingBrandDraft = String(targetWilayah === 'DPP_PUSAT'
+    ? (map.PUBLIC_BRANDING_DRAFT || '')
+    : (tenantMap.PUBLIC_BRANDING_DRAFT || '')).trim();
+  function safeBrandColor_(value, fallback) {
+    var color = String(value || '').trim();
+    return /^#[0-9a-fA-F]{6}$/.test(color) ? color.toUpperCase() : fallback;
+  }
+  function safeBrandLogo_(value) {
+    var logo = String(value || '').trim();
+    if (!logo || logo.length > 1000 || /[\u0000-\u001f\u007f]/.test(logo)) return '';
+    if (/^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]{1,5})?(?:[/?#][^\s]*)?$/i.test(logo)) return logo;
+    if (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(logo) && !/(^|\/)\.\.(?:\/|$)/.test(logo) && !logo.startsWith('//')) return logo;
+    return '';
+  }
+  var faviconUrl = safeBrandLogo_(branding.favicon_url || branding.faviconUrl) ||
+    (targetWilayah !== 'DPP_PUSAT' ? safeBrandLogo_(globalBranding.favicon_url || globalBranding.faviconUrl) : '') ||
+    safeBrandLogo_(branding.logo_url || branding.logoUrl) || './logo_apii.png';
+  var logoDarkUrl = safeBrandLogo_(branding.logo_dark_url || branding.logoDarkUrl) ||
+    (targetWilayah !== 'DPP_PUSAT' ? safeBrandLogo_(globalBranding.logo_dark_url || globalBranding.logoDarkUrl) : '') || '';
+  var secondaryColor = safeBrandColor_(branding.secondary_color || branding.secondaryColor, targetWilayah !== 'DPP_PUSAT' ? safeBrandColor_(globalBranding.secondary_color || globalBranding.secondaryColor, '#0F4A2E') : '#0F4A2E');
+  var fontFamily = ['Jost', 'Source Serif 4'].indexOf(String(branding.font_family || branding.fontFamily || '')) !== -1
+    ? String(branding.font_family || branding.fontFamily) : (targetWilayah !== 'DPP_PUSAT' && ['Jost', 'Source Serif 4'].indexOf(String(globalBranding.font_family || globalBranding.fontFamily || '')) !== -1 ? String(globalBranding.font_family || globalBranding.fontFamily) : 'Jost');
+
+  var legacyInfaq = parseBoolSetting_(map.PUBLIC_SHOW_INFAQ, true);
+  var donasi = parseBoolSetting_(map.PUBLIC_SHOW_DONASI, legacyInfaq);
+  var transparansi = parseBoolSetting_(map.PUBLIC_SHOW_TRANSPARANSI, legacyInfaq);
+  var siteStatus = String(map.PUBLIC_SITE_STATUS || 'ACTIVE').trim().toUpperCase();
+  if (['ACTIVE', 'PREPARATION', 'MAINTENANCE', 'FROZEN'].indexOf(siteStatus) === -1) siteStatus = 'ACTIVE';
+  if (targetWilayah !== 'DPP_PUSAT') {
+    var regionRow = dbFindOne('Sheet_Wilayah', { id: targetWilayah });
+    var regionState = wilayahDecisionMap_()[targetWilayah];
+    if (!regionRow || !isTrueFlag_(regionRow[COL_WILAYAH.IS_ACTIVE])) siteStatus = 'FROZEN';
+    else if (regionState && !['LIVE', 'PAUSED'].includes(regionState.phase)) siteStatus = 'PREPARATION';
+  }
+  var paused = regionState && regionState.phase === 'PAUSED';
+  if (paused) donasi = false;
   return {
-    show_verifikasi: parseBoolSetting_(map['PUBLIC_SHOW_VERIFIKASI'], false),
+    site_status: siteStatus,
+    site_status_message: String(map.PUBLIC_SITE_STATUS_MESSAGE || '').replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().substring(0, 240),
+    show_verifikasi: siteStatus === 'ACTIVE' && parseBoolSetting_(map['PUBLIC_SHOW_VERIFIKASI'], false),
     show_profil: parseBoolSetting_(map['PUBLIC_SHOW_PROFIL'], true),
     show_warta: parseBoolSetting_(map['PUBLIC_SHOW_WARTA'], true),
-    show_agenda: parseBoolSetting_(map['PUBLIC_SHOW_AGENDA'], true),
-    show_infaq: parseBoolSetting_(map['PUBLIC_SHOW_INFAQ'], true),
+    show_agenda: !paused && parseBoolSetting_(map['PUBLIC_SHOW_AGENDA'], true),
+    show_infaq: donasi || transparansi,
+    show_donasi: donasi,
+    show_transparansi: transparansi,
+    show_daftar: !paused && parseBoolSetting_(map['PUBLIC_SHOW_DAFTAR'], true),
     show_peta: parseBoolSetting_(map['PUBLIC_SHOW_PETA'], true),
-    show_konsultasi: parseBoolSetting_(map['PUBLIC_SHOW_KONSULTASI'], true),
-    show_advokasi: parseBoolSetting_(map['PUBLIC_SHOW_ADVOKASI'], true),
+    show_konsultasi: !paused && parseBoolSetting_(map['PUBLIC_SHOW_KONSULTASI'], true),
+    show_advokasi: !paused && parseBoolSetting_(map['PUBLIC_SHOW_ADVOKASI'], true),
     show_kontak: parseBoolSetting_(map['PUBLIC_SHOW_KONTAK'], true),
     kta_status: ktaStatus,
     kta_message: String(map['PUBLIC_KTA_MESSAGE'] || ''),
-    section_copy: sectionCopy
+    section_copy: sectionCopy,
+    section_order: sectionOrder,
+    module_layout: moduleLayout,
+    branding_review_status: pendingBrandDraft ? 'PENDING_REVIEW' : 'APPROVED',
+    branding: {
+      logo_url: safeBrandLogo_(branding.logo_url || branding.logoUrl) || (targetWilayah !== 'DPP_PUSAT' ? safeBrandLogo_(globalBranding.logo_url || globalBranding.logoUrl) : '') || './logo_apii.png',
+      logo_dark_url: logoDarkUrl,
+      favicon_url: faviconUrl,
+      primary_color: safeBrandColor_(branding.primary_color || branding.primaryColor, targetWilayah !== 'DPP_PUSAT' ? safeBrandColor_(globalBranding.primary_color || globalBranding.primaryColor, '#155C39') : '#155C39'),
+      secondary_color: secondaryColor,
+      accent_color: safeBrandColor_(branding.accent_color || branding.accentColor, targetWilayah !== 'DPP_PUSAT' ? safeBrandColor_(globalBranding.accent_color || globalBranding.accentColor, '#C7A34A') : '#C7A34A'),
+      surface_color: safeBrandColor_(branding.surface_color || branding.surfaceColor, targetWilayah !== 'DPP_PUSAT' ? safeBrandColor_(globalBranding.surface_color || globalBranding.surfaceColor, '#FAFAF7') : '#FAFAF7'),
+      font_family: fontFamily
+    }
   };
+}
+
+function getDefaultPublicModuleLayout_() {
+  var ids = ['kepala_halaman', 'navigasi', 'foto_utama', 'sorotan_kegiatan', 'kaki_halaman', 'profil', 'visi_misi', 'empat_pilar', 'pengurus', 'sambutan_ketua', 'statistik', 'peta_wilayah', 'mitra', 'kontak', 'media_sosial', 'berita', 'maklumat', 'agenda', 'artikel_ilmiah', 'kajian', 'galeri_foto', 'galeri_video', 'program', 'unduhan', 'faq', 'halaman_khusus', 'kta', 'donasi', 'transparansi', 'konsultasi', 'advokasi', 'verifikasi', 'rsvp', 'privasi'];
+  var after = ['kontak', 'kontak', 'beranda', 'agenda', 'kontak', 'profil', 'profil', 'profil', 'profil', 'profil', 'peta', 'peta', 'kontak', 'kontak', 'kontak', 'warta', 'warta', 'agenda', 'warta', 'agenda', 'beranda', 'beranda', 'infaq', 'kontak', 'kontak', 'kontak', 'daftar', 'infaq', 'infaq', 'layanan', 'layanan', 'verifikasi', 'agenda', 'kontak'];
+  return ids.map(function(id, index) {
+    return { id: id, order: index, visible: false, source: 'tenant', layout: 'standard', after: after[index], title: '', body: '', image_url: '', image_alt: '' };
+  });
+}
+
+function normalizePublicModuleLayoutSetting_(value, wilayahId) {
+  var raw = value;
+  if (raw === undefined || raw === null || raw === '') return { ok: true, data: { modules: getDefaultPublicModuleLayout_() } };
+  if (typeof raw === 'string') {
+    if (raw.length > 48000) return apiErr_('VALIDATION', 'Konfigurasi modul publik melebihi batas ukuran.');
+    try { raw = JSON.parse(raw); } catch (_parseError) { return apiErr_('VALIDATION', 'Format konfigurasi modul publik tidak valid.'); }
+  }
+  var rows = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.modules) ? raw.modules : null);
+  if (!rows || rows.length !== 34) return apiErr_('VALIDATION', 'Konfigurasi harus memuat tepat 34 modul publik.');
+  var defaults = getDefaultPublicModuleLayout_();
+  var allowedIds = defaults.map(function(item) { return item.id; });
+  var allowedAfter = ['beranda', 'profil', 'peta', 'warta', 'agenda', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak'];
+  var allowedLayouts = ['standard', 'feature', 'cards', 'list'];
+  var allowedSources = wilayahId === 'DPP_PUSAT' ? ['tenant', 'follow_dpp', 'combined', 'locked'] : ['tenant', 'follow_dpp', 'combined'];
+  var repeatableModuleIds = ['sorotan_kegiatan', 'galeri_foto', 'galeri_video', 'program'];
+  var seen = {};
+  var result = [];
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return apiErr_('VALIDATION', 'Setiap modul harus berupa objek konfigurasi.');
+    var id = String(row.id || '');
+    if (allowedIds.indexOf(id) === -1 || seen[id]) return apiErr_('VALIDATION', 'ID modul tidak dikenal atau duplikat.');
+    seen[id] = true;
+    var source = String(row.source || 'tenant');
+    var layout = String(row.layout || 'standard');
+    var targetSection = String(row.after || defaults[i].after);
+    var moduleOrder = Number(row.order !== undefined ? row.order : i);
+    var title = String(row.title || '').trim();
+    var body = String(row.body || '').trim();
+    var imageUrl = String(row.image_url || '').trim();
+    var imageAlt = String(row.image_alt || '').trim();
+    var rawItems = row.items === undefined || row.items === null ? [] : row.items;
+    if (!Array.isArray(rawItems)) return apiErr_('VALIDATION', 'Daftar konten berulang harus berupa daftar item.');
+    if (repeatableModuleIds.indexOf(id) === -1 && rawItems.length) return apiErr_('VALIDATION', 'Modul ini tidak mendukung beberapa rekaman konten.');
+    if (rawItems.length > 8) return apiErr_('VALIDATION', 'Setiap modul berulang dapat memuat paling banyak 8 rekaman.');
+    if (allowedSources.indexOf(source) === -1) return apiErr_('VALIDATION', 'Sumber modul tidak diizinkan untuk wilayah ini.');
+    if (allowedLayouts.indexOf(layout) === -1 || allowedAfter.indexOf(targetSection) === -1 || !isFinite(moduleOrder) || Math.floor(moduleOrder) !== moduleOrder || moduleOrder < 0 || moduleOrder > 33) return apiErr_('VALIDATION', 'Tata letak atau posisi modul tidak dikenal.');
+    if (title.length > 140 || body.length > 1200 || imageAlt.length > 200 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(title + body + imageAlt)) return apiErr_('VALIDATION', 'Teks modul melebihi batas atau memuat karakter kontrol.');
+    if (imageUrl.length > 1000 || (imageUrl && !(/^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]{1,5})?(?:[/?#][^\s]*)?$/i.test(imageUrl) || (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(imageUrl) && !/(^|\/)\.\.(?:\/|$)/.test(imageUrl) && !imageUrl.startsWith('//'))))) return apiErr_('VALIDATION', 'Gambar modul harus memakai URL HTTPS atau path lokal aman.');
+    var items = [];
+    for (var itemIndex = 0; itemIndex < rawItems.length; itemIndex++) {
+      var rawItem = rawItems[itemIndex];
+      if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) return apiErr_('VALIDATION', 'Setiap rekaman modul harus berupa objek.');
+      var itemTitle = String(rawItem.title || '').trim();
+      var itemBody = String(rawItem.body || '').trim();
+      var itemMediaUrl = String(rawItem.media_url || rawItem.image_url || '').trim();
+      var itemAlt = String(rawItem.image_alt || rawItem.alt || '').trim();
+      if (!itemTitle || itemTitle.length > 140 || itemBody.length > 1200 || itemAlt.length > 200 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(itemTitle + itemBody + itemAlt)) return apiErr_('VALIDATION', 'Judul, isi, atau teks alternatif rekaman tidak valid.');
+      if (itemMediaUrl.length > 1000 || (itemMediaUrl && !(/^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]{1,5})?(?:[/?#][^\s]*)?$/i.test(itemMediaUrl) || (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(itemMediaUrl) && !/(^|\/)\.\.(?:\/|$)/.test(itemMediaUrl) && !itemMediaUrl.startsWith('//'))))) return apiErr_('VALIDATION', 'Media rekaman harus memakai URL HTTPS atau path lokal aman.');
+      items.push({ title: itemTitle, body: itemBody, media_url: itemMediaUrl, image_alt: itemAlt });
+    }
+    result.push({ id: id, order: moduleOrder, visible: row.visible === true || String(row.visible).toUpperCase() === 'TRUE', source: source, layout: layout, after: targetSection, title: title, body: body, image_url: imageUrl, image_alt: imageAlt, items: items });
+  }
+  if (result.length !== allowedIds.length) return apiErr_('VALIDATION', 'Ada modul yang hilang dari konfigurasi.');
+  var orderValues = result.map(function(item) { return item.order; }).sort(function(a, b) { return a - b; });
+  for (var orderIndex = 0; orderIndex < 34; orderIndex++) {
+    if (orderValues[orderIndex] !== orderIndex) return apiErr_('VALIDATION', 'Urutan setiap modul harus unik dari 0 sampai 33.');
+  }
+  var encoded = JSON.stringify({ version: 1, modules: result });
+  if (encoded.length > 48000) return apiErr_('VALIDATION', 'Total konten modul melebihi batas penyimpanan.');
+  return apiOk_({ modules: result, value: encoded });
+}
+
+function normalizePublicSectionCopySetting_(value) {
+  var raw = value;
+  if (typeof raw === 'string') {
+    if (raw.length > 12000) return apiErr_('VALIDATION', 'Teks halaman publik melebihi batas ukuran.');
+    try { raw = JSON.parse(raw); } catch (_parseError) { return apiErr_('VALIDATION', 'Format teks halaman publik tidak valid.'); }
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return apiErr_('VALIDATION', 'Teks halaman publik harus berupa objek bidang teks.');
+
+  var limits = {
+    ticker: 180,
+    hero_title: 180,
+    hero_subtitle: 600,
+    profil_heading: 100,
+    peta_heading: 100,
+    warta_heading: 100,
+    agenda_heading: 100,
+    infaq_heading: 100,
+    daftar_heading: 100,
+    konsultasi_heading: 100,
+    advokasi_heading: 100,
+    verifikasi_heading: 100,
+    kontak_heading: 100
+  };
+  var result = {};
+  for (var key in raw) {
+    if (!Object.prototype.hasOwnProperty.call(raw, key)) continue;
+    if (!Object.prototype.hasOwnProperty.call(limits, key)) return apiErr_('VALIDATION', 'Bidang teks halaman publik tidak dikenal: ' + String(key).slice(0, 60));
+    if (typeof raw[key] !== 'string' && typeof raw[key] !== 'number') return apiErr_('VALIDATION', 'Nilai teks halaman publik harus berupa teks.');
+    var text = String(raw[key]).trim();
+    if (text.length > limits[key] || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(text)) {
+      return apiErr_('VALIDATION', 'Teks ' + key + ' melebihi batas atau memuat karakter kontrol.');
+    }
+    result[key] = text;
+  }
+  return apiOk_({ copy: result, value: JSON.stringify(result) });
+}
+
+function getActiveEditorialDistributionsForTarget_(wilayahId) {
+  var rows = [];
+  try { rows = dbFind('Sheet_EditorialDistribution', { target_wilayah_id: wilayahId }) || []; } catch (distributionReadError) {
+    Logger.log('Editorial distribution read warning: ' + distributionReadError.message);
+    return [];
+  }
+  var byContent = Object.create(null);
+  rows.forEach(function(row) {
+    if (String(row[COL_EDITORIAL_DISTRIBUTION.STATUS] || '').toUpperCase() !== 'ACTIVE') return;
+    var contentId = String(row[COL_EDITORIAL_DISTRIBUTION.CONTENT_ID] || '');
+    if (!contentId) return;
+    if (!byContent[contentId]) byContent[contentId] = [];
+    byContent[contentId].push(row);
+  });
+  return Object.keys(byContent).filter(function(id) { return byContent[id].length === 1; }).map(function(id) { return byContent[id][0]; });
+}
+
+function editorialDistributionDto_(row) {
+  return {
+    distribution_id: row[COL_EDITORIAL_DISTRIBUTION.DISTRIBUTION_ID],
+    content_id: row[COL_EDITORIAL_DISTRIBUTION.CONTENT_ID],
+    source_wilayah_id: row[COL_EDITORIAL_DISTRIBUTION.SOURCE_WILAYAH_ID],
+    target_wilayah_id: row[COL_EDITORIAL_DISTRIBUTION.TARGET_WILAYAH_ID],
+    status: row[COL_EDITORIAL_DISTRIBUTION.STATUS],
+    approved_by: row[COL_EDITORIAL_DISTRIBUTION.APPROVED_BY],
+    approved_at: row[COL_EDITORIAL_DISTRIBUTION.APPROVED_AT],
+    withdrawn_by: row[COL_EDITORIAL_DISTRIBUTION.WITHDRAWN_BY],
+    withdrawn_at: row[COL_EDITORIAL_DISTRIBUTION.WITHDRAWN_AT],
+    reason: row[COL_EDITORIAL_DISTRIBUTION.REASON],
+    updated_at: row[COL_EDITORIAL_DISTRIBUTION.UPDATED_AT]
+  };
+}
+
+function mapDistributedEditorialRow_(row, distribution, scheduleMap) {
+  var dto = mapPublicContentRow_(row, scheduleMap);
+  dto.shared_readonly = true;
+  dto.source_wilayah_id = row[COL_EDITORIAL_HISTORY.WILAYAH_ID] || 'DPP_PUSAT';
+  dto.distribution_id = distribution[COL_EDITORIAL_DISTRIBUTION.DISTRIBUTION_ID];
+  dto.distribution_status = 'ACTIVE';
+  dto.target_wilayah_id = distribution[COL_EDITORIAL_DISTRIBUTION.TARGET_WILAYAH_ID];
+  return dto;
+}
+
+function editorialDtoTimestamp_(dto) {
+  var date = dto && dto.updated_at ? parseDateString_(dto.updated_at) : null;
+  return date && !isNaN(date.getTime()) ? date.getTime() : 0;
+}
+
+function editorialDtoEventTimestamp_(dto) {
+  var date = dto && dto.event_start_at ? parseDateString_(dto.event_start_at) : (dto && dto.event_date ? parseDateString_(dto.event_date) : null);
+  return date && !isNaN(date.getTime()) ? date.getTime() : Number.MAX_SAFE_INTEGER;
+}
+
+function getDistributedEditorialDtosForTarget_(wilayahId, kategori) {
+  if (!wilayahId || wilayahId === 'DPP_PUSAT' || wilayahId === 'ALL') return [];
+  var activeRows = getActiveEditorialDistributionsForTarget_(wilayahId);
+  if (!activeRows.length) return [];
+  var scheduleMap = getEditorialScheduleMap_('DPP_PUSAT');
+  var rows = [];
+  activeRows.forEach(function(distribution) {
+    if (String(distribution[COL_EDITORIAL_DISTRIBUTION.SOURCE_WILAYAH_ID] || '') !== 'DPP_PUSAT') return;
+    var source = dbFindOne('Sheet_EditorialHistory', { id: distribution[COL_EDITORIAL_DISTRIBUTION.CONTENT_ID] });
+    if (!source || String(source[COL_EDITORIAL_HISTORY.WILAYAH_ID] || '') !== 'DPP_PUSAT') return;
+    var sourceCategory = String(source[COL_EDITORIAL_HISTORY.KATEGORI] || '').trim().toUpperCase();
+    if (['WARTA', 'AGENDA'].indexOf(sourceCategory) === -1 || (kategori && sourceCategory !== kategori)) return;
+    if (!isPublicPublishedRow_(source, scheduleMap)) return;
+    rows.push(mapDistributedEditorialRow_(source, distribution, scheduleMap));
+  });
+  return rows;
 }
 
 function handleGetPublicContent_(wilayahSlug) {
   var slug = wilayahSlug || 'pusat';
-  var wilayahRow = dbFindOne('Sheet_Wilayah', { slug: slug });
-  var wilayahId = wilayahRow ? wilayahRow[COL_WILAYAH.ID] : resolvePublicWilayahId_(slug);
+  var wilayahId = resolvePublicWilayahId_(slug);
+  if (!wilayahId) return apiErr_('NOT_FOUND', 'Situs wilayah tidak ditemukan atau tidak aktif.');
+  var wilayahRow = dbFindOne('Sheet_Wilayah', { id: wilayahId });
 
-  var wartaList = dbFind('Sheet_EditorialHistory', { wilayah_id: wilayahId }, 100).filter(isPublicPublishedRow_);
-  if (wartaList.length === 0 && wilayahId !== 'DPP_PUSAT') {
-    wartaList = dbFind('Sheet_EditorialHistory', { wilayah_id: 'DPP_PUSAT' }, 100).filter(isPublicPublishedRow_);
+  var config = getPublicPortalConfig_(wilayahId);
+  if (config.site_status !== 'ACTIVE') {
+    return apiOk_({ wilayah: { id: wilayahId, nama: wilayahRow ? wilayahRow[COL_WILAYAH.NAMA] : 'APII', slug: wilayahRow ? wilayahRow[COL_WILAYAH.SLUG] : slug }, warta_maklumat: [], public_config: config });
+  }
+  var scheduleMap = getEditorialScheduleMap_(wilayahId);
+  function publishedWarta(id) {
+    var rows = dbFind('Sheet_EditorialHistory', { wilayah_id: id }).filter(function(row) {
+      return String(row[COL_EDITORIAL_HISTORY.KATEGORI] || '').trim().toUpperCase() !== 'AGENDA' && isPublicPublishedRow_(row, scheduleMap);
+    });
+    return sortPublishedEditorialRows_(rows, false).slice(0, 100);
+  }
+  // Public sites are tenant-owned. National content must be explicitly
+  // republished to a tenant instead of silently appearing as a fallback.
+  var wartaList = config.show_warta ? publishedWarta(wilayahId) : [];
+  var wartaDtos = wartaList.map(function(row) { return mapPublicContentRow_(row, scheduleMap); });
+  if (config.show_warta && wilayahId !== 'DPP_PUSAT') {
+    wartaDtos = wartaDtos.concat(getDistributedEditorialDtosForTarget_(wilayahId, 'WARTA'));
+    wartaDtos.sort(function(a, b) { return editorialDtoTimestamp_(b) - editorialDtoTimestamp_(a); });
+    wartaDtos = wartaDtos.slice(0, 100);
   }
 
   return apiOk_({
@@ -6205,40 +7960,217 @@ function handleGetPublicContent_(wilayahSlug) {
       slug: wilayahRow ? wilayahRow[COL_WILAYAH.SLUG] : slug,
       alamat: wilayahRow ? wilayahRow[COL_WILAYAH.ALAMAT] : 'Gedung Pusat Dakwah APII, Jl. Kramat Raya No. 45, Senen, Jakarta Pusat 10450'
     },
-    warta_maklumat: wartaList.map(mapPublicContentRow_),
-    public_config: getPublicPortalConfig_()
+    warta_maklumat: wartaDtos,
+    public_config: config
   });
 }
 
 function handleGetPublicCauses_(wilayahParam) {
-  var raw = dbFind('Sheet_Causes', null, 200);
-  var filterWilayah = wilayahParam ? resolvePublicWilayahId_(wilayahParam) : '';
+  var filterWilayah = wilayahParam ? resolvePublicWilayahId_(wilayahParam) : 'DPP_PUSAT';
+  if (!filterWilayah) return apiErr_('NOT_FOUND', 'Situs wilayah tidak ditemukan atau tidak aktif.');
+  var causesConfig = getPublicPortalConfig_(filterWilayah);
+  if (causesConfig.site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Situs wilayah sedang tidak melayani permintaan publik.');
+  if (!causesConfig.show_donasi) return apiErr_('FEATURE_DISABLED', 'Informasi donasi sedang tidak tersedia.');
+  var raw = dbFind('Sheet_Causes', { wilayah_id: filterWilayah });
   var list = [];
   for (var i = 0; i < raw.length; i++) {
     var row = raw[i];
-    if (String(row[COL_CAUSES.STATUS] || 'AKTIF').toUpperCase() !== 'AKTIF') continue;
-    if (filterWilayah && row[COL_CAUSES.WILAYAH_ID] !== filterWilayah) continue;
+    if (!isOpenDonationCause_(row, filterWilayah)) continue;
     list.push(mapCauseRow_(row));
+    if (list.length === 200) break;
   }
   return apiOk_({ list: list });
 }
 
+function handleGetPublicPaymentAccounts_(wilayahParam) {
+  var wilayahId = wilayahParam ? resolvePublicWilayahId_(wilayahParam) : 'DPP_PUSAT';
+  if (!wilayahId) return apiErr_('NOT_FOUND', 'Situs wilayah tidak ditemukan atau tidak aktif.');
+  var config = getPublicPortalConfig_(wilayahId);
+  if (config.site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Informasi pembayaran wilayah sedang tidak tersedia.');
+  if (!config.show_donasi) return apiErr_('FEATURE_DISABLED', 'Informasi donasi sedang tidak tersedia.');
+  var rows = dbFind('Sheet_Accounts', { wilayah_id: wilayahId }) || [];
+  var accounts = rows.filter(function(row) {
+    var type = String(row[COL_ACCOUNTS.TIPE_AKUN] || '').trim().toUpperCase();
+    return isTrueFlag_(row[COL_ACCOUNTS.IS_ACTIVE]) && (type === 'BANK' || type === 'QRIS');
+  }).map(function(row) {
+    return {
+      id: String(row[COL_ACCOUNTS.ID] || ''),
+      wilayah_id: wilayahId,
+      nama_akun: String(row[COL_ACCOUNTS.NAMA_AKUN] || ''),
+      no_rekening: String(row[COL_ACCOUNTS.NO_REKENING] || ''),
+      atas_nama: String(row[COL_ACCOUNTS.ATAS_NAMA] || ''),
+      tipe_akun: String(row[COL_ACCOUNTS.TIPE_AKUN] || '').toUpperCase()
+    };
+  });
+  accounts = accounts.concat(PaymentDestinations.published(paymentDecisionEvents_(wilayahId)));
+  accounts.sort(function(a, b) { return a.nama_akun.localeCompare(b.nama_akun, 'id'); });
+  return apiOk_({ wilayah_id: wilayahId, accounts: accounts });
+}
+
 function handleGetPublicAgenda_(wilayahParam) {
   var wilayahId = wilayahParam ? resolvePublicWilayahId_(wilayahParam) : 'DPP_PUSAT';
-  var raw = dbFind('Sheet_EditorialHistory', { wilayah_id: wilayahId }, 100);
+  if (!wilayahId) return apiErr_('NOT_FOUND', 'Situs wilayah tidak ditemukan atau tidak aktif.');
+  var agendaPublicConfig = getPublicPortalConfig_(wilayahId);
+  if (agendaPublicConfig.site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Situs wilayah sedang tidak melayani permintaan publik.');
+  if (!agendaPublicConfig.show_agenda) return apiErr_('FEATURE_DISABLED', 'Agenda publik sedang tidak tersedia.');
+  var raw = dbFind('Sheet_EditorialHistory', { wilayah_id: wilayahId });
+  var scheduleMap = getEditorialScheduleMap_(wilayahId);
   var agendaRows = raw.filter(function(r) {
-    return String(r[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase() === 'AGENDA' && isPublicPublishedRow_(r);
+    return String(r[COL_EDITORIAL_HISTORY.KATEGORI] || '').trim().toUpperCase() === 'AGENDA' && isPublicPublishedRow_(r, scheduleMap);
   });
-  if (agendaRows.length === 0 && wilayahId !== 'DPP_PUSAT') {
-    var fallback = dbFind('Sheet_EditorialHistory', { wilayah_id: 'DPP_PUSAT' }, 100);
-    agendaRows = fallback.filter(function(r) {
-      return String(r[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase() === 'AGENDA' && isPublicPublishedRow_(r);
-    });
-  }
+  agendaRows = sortPublishedEditorialRows_(agendaRows, true).slice(0, 100);
+  var agendaDtos = agendaRows.map(function(row) { return addAgendaRegistrationSummary_(mapPublicContentRow_(row, scheduleMap)); });
+  agendaDtos = agendaDtos.concat(getDistributedEditorialDtosForTarget_(wilayahId, 'AGENDA'));
+  agendaDtos = agendaDtos.map(addAgendaRegistrationSummary_);
+  agendaDtos.sort(function(a, b) {
+    return editorialDtoEventTimestamp_(a) - editorialDtoEventTimestamp_(b) || editorialDtoTimestamp_(b) - editorialDtoTimestamp_(a);
+  });
+  agendaDtos = agendaDtos.slice(0, 100);
   return apiOk_({
     wilayah_id: wilayahId,
-    list: agendaRows.map(mapPublicContentRow_)
+    list: agendaDtos
   });
+}
+
+function getAgendaRegistrationSettings_(agendaId) {
+  var rows = dbFind('Sheet_Agenda_Registration', { agenda_id: agendaId });
+  if (rows.length > 1) return { ok: false, error: apiErr_('DATA_INTEGRITY', 'Konfigurasi pendaftaran agenda ganda ditemukan.') };
+  var row = rows[0] || null;
+  return { ok: true, row: row, settings: {
+    capacity: row ? Math.max(0, Number(row[COL_AGENDA_REGISTRATION.CAPACITY]) || 0) : 0,
+    waitlist_capacity: row ? Math.max(0, Number(row[COL_AGENDA_REGISTRATION.WAITLIST_CAPACITY]) || 0) : 0,
+    registration_closes_at: row ? String(row[COL_AGENDA_REGISTRATION.REGISTRATION_CLOSES_AT] || '') : '',
+    promotion_window_hours: row ? Math.min(168, Math.max(1, Number(row[COL_AGENDA_REGISTRATION.PROMOTION_WINDOW_HOURS]) || 24)) : 24,
+    event_start_at: row ? String(row[COL_AGENDA_REGISTRATION.EVENT_START_AT] || '') : '',
+    event_state: row ? String(row[COL_AGENDA_REGISTRATION.EVENT_STATE] || 'SCHEDULED').toUpperCase() : 'SCHEDULED',
+    event_change_note: row ? String(row[COL_AGENDA_REGISTRATION.EVENT_CHANGE_NOTE] || '') : '',
+    notice_cycle: row ? Math.max(0, Number(row[COL_AGENDA_REGISTRATION.NOTICE_CYCLE]) || 0) : 0,
+    notice_completed_at: row ? String(row[COL_AGENDA_REGISTRATION.NOTICE_COMPLETED_AT] || '') : '',
+    notice_completed_by: row ? String(row[COL_AGENDA_REGISTRATION.NOTICE_COMPLETED_BY] || '') : ''
+  } };
+}
+
+function promoteAgendaWaitlist_(agendaId) {
+  var config = getAgendaRegistrationSettings_(agendaId);
+  if (!config.ok) return config;
+  var now = new Date();
+  var nowIso = now.toISOString();
+  var rows = dbFind('Sheet_Agenda_Rsvps', { agenda_id: agendaId });
+  var expiredIds = [];
+  rows.forEach(function(row) {
+    if (String(row[COL_AGENDA_RSVPS.STATUS] || '').toUpperCase() !== 'PROMOTED_PENDING') return;
+    var deadline = String(row[COL_AGENDA_RSVPS.CONFIRMATION_DEADLINE] || '');
+    var deadlineInstant = deadline ? new Date(deadline).getTime() : NaN;
+    if (isFinite(deadlineInstant) && deadlineInstant <= now.getTime()) {
+      dbUpdate('Sheet_Agenda_Rsvps', COL_AGENDA_RSVPS.ID, row[COL_AGENDA_RSVPS.ID], { status: 'CANCELLED', status_updated_at: nowIso, confirmation_deadline: '' });
+      expiredIds.push(String(row[COL_AGENDA_RSVPS.ID]));
+    }
+  });
+  rows = dbFind('Sheet_Agenda_Rsvps', { agenda_id: agendaId });
+  if (config.settings.event_state !== 'SCHEDULED') return { ok: true, promoted: [], expired: expiredIds, settings: config.settings };
+  var reservedSeats = 0;
+  rows.forEach(function(row) {
+    var status = String(row[COL_AGENDA_RSVPS.STATUS] || 'CONFIRMED').toUpperCase();
+    if (status === 'CONFIRMED' || status === 'PROMOTED_PENDING') reservedSeats += Math.max(1, Number(row[COL_AGENDA_RSVPS.JUMLAH_PESERTA]) || 1);
+  });
+  var available = config.settings.capacity > 0 ? Math.max(0, config.settings.capacity - reservedSeats) : Number.MAX_SAFE_INTEGER;
+  var waitlisted = rows.filter(function(row) { return String(row[COL_AGENDA_RSVPS.STATUS] || '').toUpperCase() === 'WAITLISTED'; });
+  waitlisted.sort(function(a, b) {
+    var aDate = parseDateString_(a[COL_AGENDA_RSVPS.CREATED_AT]);
+    var bDate = parseDateString_(b[COL_AGENDA_RSVPS.CREATED_AT]);
+    return (aDate && !isNaN(aDate.getTime()) ? aDate.getTime() : 0) - (bDate && !isNaN(bDate.getTime()) ? bDate.getTime() : 0);
+  });
+  var promoted = [];
+  var deadlineIso = new Date(now.getTime() + config.settings.promotion_window_hours * 60 * 60 * 1000).toISOString();
+  for (var i = 0; i < waitlisted.length; i++) {
+    var partySize = Math.max(1, Number(waitlisted[i][COL_AGENDA_RSVPS.JUMLAH_PESERTA]) || 1);
+    if (partySize > available) break;
+    dbUpdate('Sheet_Agenda_Rsvps', COL_AGENDA_RSVPS.ID, waitlisted[i][COL_AGENDA_RSVPS.ID], { status: 'PROMOTED_PENDING', status_updated_at: nowIso, confirmation_deadline: deadlineIso });
+    available -= partySize;
+    promoted.push(String(waitlisted[i][COL_AGENDA_RSVPS.ID]));
+  }
+  return { ok: true, promoted: promoted, expired: expiredIds, settings: config.settings };
+}
+
+function addAgendaRegistrationSummary_(dto) {
+  if (!dto || String(dto.kategori || '').toUpperCase() !== 'AGENDA') return dto;
+  var config = getAgendaRegistrationSettings_(dto.id);
+  if (!config.ok) { dto.registration_open = false; dto.registration_integrity_error = true; return dto; }
+  var rows = dbFind('Sheet_Agenda_Rsvps', { agenda_id: dto.id });
+  var confirmedSeats = 0, waitlistedSeats = 0;
+  rows.forEach(function(row) {
+    var status = String(row[COL_AGENDA_RSVPS.STATUS] || 'CONFIRMED').toUpperCase();
+    var count = Math.max(1, Number(row[COL_AGENDA_RSVPS.JUMLAH_PESERTA]) || 1);
+    if (status === 'CONFIRMED' || status === 'PROMOTED_PENDING') confirmedSeats += count;
+    else if (status === 'WAITLISTED') waitlistedSeats += count;
+  });
+  var closesAt = config.settings.registration_closes_at;
+  var closeInstant = closesAt ? new Date(closesAt).getTime() : NaN;
+  var isClosedByTime = isFinite(closeInstant) && Date.now() >= closeInstant;
+  dto.registration_settings = config.settings;
+  dto.event_start_at = config.settings.event_start_at;
+  dto.event_state = config.settings.event_state;
+  dto.event_change_note = config.settings.event_change_note;
+  dto.participant_notice_pending = config.settings.notice_cycle > 0 && !config.settings.notice_completed_at;
+  dto.participant_notice_cycle = config.settings.notice_cycle;
+  dto.registration_summary = { confirmed_seats: confirmedSeats, pending_confirmation_seats: rows.filter(function(row) { return String(row[COL_AGENDA_RSVPS.STATUS] || '').toUpperCase() === 'PROMOTED_PENDING'; }).reduce(function(sum, row) { return sum + Math.max(1, Number(row[COL_AGENDA_RSVPS.JUMLAH_PESERTA]) || 1); }, 0), waitlisted_seats: waitlistedSeats, remaining_seats: config.settings.capacity > 0 ? Math.max(0, config.settings.capacity - confirmedSeats) : null };
+  dto.registration_open = !isClosedByTime && !config.settings.registration_integrity_error && config.settings.event_state === 'SCHEDULED' && String(dto.status || 'PUBLISHED').toUpperCase() === 'PUBLISHED';
+  return dto;
+}
+
+function handleUpdatePublicAgendaRegistrationSettings_(session, payload) {
+  var access = assertRouterRoles_(session, ['superadmin', 'sekretaris', 'ketua_divisi']);
+  if (!access.ok) return access;
+  if (session.role === 'ketua_divisi' && ['dakwah', 'umum'].indexOf(String(session.divisi || '').toLowerCase()) === -1) return apiErr_('FORBIDDEN_ROLE', 'Pengaturan RSVP hanya tersedia bagi pengurus Dakwah atau Umum.');
+  var agendaId = String(payload && payload.agenda_id || '').trim();
+  if (!agendaId) return apiErr_('VALIDATION', 'ID agenda wajib disertakan.');
+  var agenda = dbFindOne('Sheet_EditorialHistory', { id: agendaId });
+  if (!agenda || String(agenda[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase() !== 'AGENDA') return apiErr_('NOT_FOUND', 'Agenda tidak ditemukan.');
+  var tenantGuard = assertPublicEditorialTenant_(session, null, agenda[COL_EDITORIAL_HISTORY.WILAYAH_ID], false);
+  if (!tenantGuard.ok) return tenantGuard;
+  var capacity = Number(payload.capacity), waitlist = Number(payload.waitlist_capacity);
+  if (!isFinite(capacity) || Math.floor(capacity) !== capacity || capacity < 0 || capacity > 10000 || !isFinite(waitlist) || Math.floor(waitlist) !== waitlist || waitlist < 0 || waitlist > 5000) return apiErr_('VALIDATION', 'Kapasitas harus 0–10.000 dan daftar tunggu 0–5.000 orang. Angka 0 berarti tanpa batas untuk kapasitas atau tanpa daftar tunggu.');
+  var closeRaw = String(payload.registration_closes_at || '').trim();
+  var close = parseEditorialDateTime_(closeRaw);
+  if (!close.ok) return apiErr_('VALIDATION', 'Waktu penutupan pendaftaran harus berupa waktu Asia/Jakarta yang valid.');
+  var closeValue = close.date ? close.date.toISOString() : '';
+  return withScriptLock_(function() {
+    var current = getAgendaRegistrationSettings_(agendaId);
+    if (!current.ok) return current.error;
+    var promotionWindow = payload.promotion_window_hours === undefined ? current.settings.promotion_window_hours : Number(payload.promotion_window_hours);
+    if (!isFinite(promotionWindow) || Math.floor(promotionWindow) !== promotionWindow || promotionWindow < 1 || promotionWindow > 168) return apiErr_('VALIDATION', 'Batas konfirmasi daftar tunggu harus 1–168 jam.');
+    var eventStartAt = current.settings.event_start_at;
+    if (payload.event_start_at !== undefined) {
+      var eventStart = parseEditorialDateTime_(payload.event_start_at);
+      if (!eventStart.ok) return apiErr_('VALIDATION', 'Waktu acara harus berupa waktu Asia/Jakarta yang valid.');
+      eventStartAt = eventStart.date ? eventStart.date.toISOString() : '';
+    }
+    var eventState = String(payload.event_state === undefined ? current.settings.event_state : payload.event_state || 'SCHEDULED').toUpperCase();
+    if (['SCHEDULED', 'POSTPONED', 'CANCELLED'].indexOf(eventState) === -1) return apiErr_('VALIDATION', 'Status agenda harus terjadwal, ditunda, atau dibatalkan.');
+    var eventChangeNote = String(payload.event_change_note === undefined ? current.settings.event_change_note : payload.event_change_note || '').trim();
+    if (eventChangeNote.length > 500) return apiErr_('VALIDATION', 'Catatan perubahan agenda maksimal 500 karakter.');
+    var hasPriorEventCycle = current.settings.notice_cycle > 0 || Boolean(current.settings.event_start_at) || current.settings.event_state !== 'SCHEDULED' || Boolean(current.settings.event_change_note);
+    var eventChanged = hasPriorEventCycle
+      ? (eventStartAt !== current.settings.event_start_at || eventState !== current.settings.event_state || eventChangeNote !== current.settings.event_change_note)
+      : (eventState !== 'SCHEDULED' || Boolean(eventChangeNote));
+    if (eventChanged && !eventChangeNote) return apiErr_('VALIDATION', 'Tambahkan catatan perubahan agar pengurus dapat memberi tahu peserta dengan jelas.');
+    var rows = dbFind('Sheet_Agenda_Rsvps', { agenda_id: agendaId });
+    var confirmedSeats = 0, waitlistedSeats = 0;
+    rows.forEach(function(row) {
+      var count = Math.max(1, Number(row[COL_AGENDA_RSVPS.JUMLAH_PESERTA]) || 1);
+      var status = String(row[COL_AGENDA_RSVPS.STATUS] || 'CONFIRMED').toUpperCase();
+      if (status === 'CONFIRMED' || status === 'PROMOTED_PENDING') confirmedSeats += count;
+      else if (status === 'WAITLISTED') waitlistedSeats += count;
+    });
+    if ((capacity > 0 && confirmedSeats > capacity) || waitlistedSeats > waitlist) return apiErr_('VALIDATION', 'Kapasitas baru lebih kecil daripada pendaftar yang sudah tercatat. Tidak ada perubahan yang diterapkan.');
+    var now = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+    var noticeCycle = current.settings.notice_cycle + (eventChanged ? 1 : 0);
+    var values = { capacity: capacity, waitlist_capacity: waitlist, registration_closes_at: closeValue, updated_by: session.username, updated_at: now, promotion_window_hours: promotionWindow, event_start_at: eventStartAt, event_state: eventState, event_change_note: eventChangeNote, notice_cycle: noticeCycle, notice_completed_at: eventChanged ? '' : current.settings.notice_completed_at, notice_completed_by: eventChanged ? '' : current.settings.notice_completed_by };
+    if (current.row) dbUpdate('Sheet_Agenda_Registration', COL_AGENDA_REGISTRATION.AGENDA_ID, agendaId, values);
+    else dbInsert('Sheet_Agenda_Registration', [agendaId, tenantGuard.wilayah_id, capacity, waitlist, closeValue, session.username, now, promotionWindow, eventStartAt, eventState, eventChangeNote, noticeCycle, '', '']);
+    logAudit(session.userId, tenantGuard.wilayah_id, 'UPDATE_AGENDA_REGISTRATION', 'AgendaRegistration', agendaId, values);
+    return apiOk_({ agenda_id: agendaId, settings: values, participant_notice_pending: noticeCycle > 0 && !values.notice_completed_at, message: eventChanged ? 'Perubahan agenda dicatat. Buat dan serahkan pemberitahuan peserta di panel RSVP.' : 'Kapasitas dan batas pendaftaran agenda diperbarui.' });
+  }, 10000);
 }
 
 function handleRecordPublicAgendaRsvp_(payload) {
@@ -6259,6 +8191,16 @@ function handleRecordPublicAgendaRsvp_(payload) {
   if (!agendaRow || String(agendaRow[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase() !== 'AGENDA') {
     return apiErr_('NOT_FOUND', 'Agenda kajian tidak ditemukan.');
   }
+  var agendaWilayahId = agendaRow[COL_EDITORIAL_HISTORY.WILAYAH_ID] || 'DPP_PUSAT';
+  var agendaWilayahRow = dbFindOne('Sheet_Wilayah', { id: agendaWilayahId });
+  if (!agendaWilayahRow || !isTrueFlag_(agendaWilayahRow[COL_WILAYAH.IS_ACTIVE])) {
+    return apiErr_('NOT_FOUND', 'Wilayah agenda tidak ditemukan atau tidak aktif.');
+  }
+  var agendaPublicConfig = getPublicPortalConfig_(agendaWilayahId);
+  if (agendaPublicConfig.site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Pendaftaran publik untuk wilayah ini sedang ditutup.');
+  if (!agendaPublicConfig.show_agenda) {
+    return apiErr_('FEATURE_DISABLED', 'Pendaftaran agenda ini sedang tidak tersedia.');
+  }
   if (!isPublicPublishedRow_(agendaRow)) {
     return apiErr_('VALIDATION', 'Agenda kajian ini tidak terbuka atau belum dipublikasikan.');
   }
@@ -6270,14 +8212,49 @@ function handleRecordPublicAgendaRsvp_(payload) {
   }
 
   return withScriptLock_(function() {
+    var lockedAgenda = dbFindOne('Sheet_EditorialHistory', { id: agendaId });
+    if (!lockedAgenda || String(lockedAgenda[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase() !== 'AGENDA' || !isPublicPublishedRow_(lockedAgenda)) return apiErr_('VALIDATION', 'Agenda tidak lagi tersedia untuk pendaftaran.');
+    var lockedWilayahId = lockedAgenda[COL_EDITORIAL_HISTORY.WILAYAH_ID] || 'DPP_PUSAT';
+    var lockedPublicConfig = getPublicPortalConfig_(lockedWilayahId);
+    if (lockedPublicConfig.site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Pendaftaran publik untuk wilayah ini sedang ditutup.');
+    if (!lockedPublicConfig.show_agenda) return apiErr_('FEATURE_DISABLED', 'Pendaftaran agenda ini sedang tidak tersedia.');
+    var queueResult = promoteAgendaWaitlist_(agendaId);
+    if (!queueResult.ok) return queueResult.error;
     var now = new Date();
-    var rsvpUid = Utilities.getUuid().substring(0, 6).toUpperCase();
-    var rsvpId = 'RSVP-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + rsvpUid;
-    var confirmationCode = 'APII-RSVP-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyMMdd') + '-' + rsvpUid.substring(0, 5);
-    var wilayahId = agendaRow[COL_EDITORIAL_HISTORY.WILAYAH_ID] || 'DPP_PUSAT';
+    var wilayahId = lockedWilayahId;
     var rawPeserta = Number(payload.jumlah_peserta);
     var jumlahPeserta = (!isFinite(rawPeserta) || rawPeserta < 1) ? 1 : Math.min(20, Math.floor(rawPeserta));
     var nowStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+    var normalizedWhatsapp = waDigits;
+    var priorRsvps = dbFind('Sheet_Agenda_Rsvps', { agenda_id: agendaId });
+    for (var duplicateIndex = 0; duplicateIndex < priorRsvps.length; duplicateIndex++) {
+      var priorPhone = String(priorRsvps[duplicateIndex][COL_AGENDA_RSVPS.WHATSAPP] || '').replace(/\D/g, '');
+      if (priorPhone && priorPhone === normalizedWhatsapp && String(priorRsvps[duplicateIndex][COL_AGENDA_RSVPS.STATUS] || 'CONFIRMED').toUpperCase() !== 'CANCELLED') {
+        var priorStatus = String(priorRsvps[duplicateIndex][COL_AGENDA_RSVPS.STATUS] || 'CONFIRMED').toUpperCase();
+        return apiOk_({ confirmation_code: priorRsvps[duplicateIndex][COL_AGENDA_RSVPS.CONFIRMATION_CODE], registration_status: priorStatus, duplicate: true, message: 'Pendaftaran dengan nomor WhatsApp ini sudah tercatat.' });
+      }
+    }
+    var settingsCheck = getAgendaRegistrationSettings_(agendaId);
+    if (!settingsCheck.ok) return settingsCheck.error;
+    if (settingsCheck.settings.event_state !== 'SCHEDULED') return apiErr_('AGENDA_NOT_OPEN', settingsCheck.settings.event_state === 'CANCELLED' ? 'Agenda dibatalkan dan pendaftaran RSVP ditutup.' : 'Agenda ditunda. Pendaftaran RSVP akan dibuka kembali setelah jadwal ditetapkan.');
+    var confirmedSeats = 0, waitlistedSeats = 0;
+    priorRsvps.forEach(function(row) {
+      var status = String(row[COL_AGENDA_RSVPS.STATUS] || 'CONFIRMED').toUpperCase();
+      var count = Math.max(1, Number(row[COL_AGENDA_RSVPS.JUMLAH_PESERTA]) || 1);
+      if (status === 'CONFIRMED' || status === 'PROMOTED_PENDING') confirmedSeats += count;
+      else if (status === 'WAITLISTED') waitlistedSeats += count;
+    });
+    var settings = settingsCheck.settings;
+    var closeInstant = settings.registration_closes_at ? new Date(settings.registration_closes_at).getTime() : NaN;
+    if (isFinite(closeInstant) && now.getTime() >= closeInstant) return apiErr_('REGISTRATION_CLOSED', 'Pendaftaran agenda ini sudah ditutup.');
+    var registrationStatus = 'CONFIRMED';
+    if (settings.capacity > 0 && confirmedSeats + jumlahPeserta > settings.capacity) {
+      if (settings.waitlist_capacity <= 0 || waitlistedSeats + jumlahPeserta > settings.waitlist_capacity) return apiErr_('REGISTRATION_FULL', 'Kuota agenda dan daftar tunggu sudah penuh.');
+      registrationStatus = 'WAITLISTED';
+    }
+    var rsvpUid = Utilities.getUuid().substring(0, 6).toUpperCase();
+    var rsvpId = 'RSVP-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + rsvpUid;
+    var confirmationCode = 'APII-RSVP-' + Utilities.formatDate(now, 'Asia/Jakarta', 'yyMMdd') + '-' + rsvpUid;
 
     dbInsert('Sheet_Agenda_Rsvps', [
       rsvpId,
@@ -6288,13 +8265,16 @@ function handleRecordPublicAgendaRsvp_(payload) {
       String(payload.email || '').trim(),
       jumlahPeserta,
       confirmationCode,
-      nowStr
+      nowStr,
+      registrationStatus,
+      now.toISOString(),
+      ''
     ]);
 
     logAudit('PUBLIC_RSVP', wilayahId, 'RECORD_AGENDA_RSVP', 'AgendaRsvp', rsvpId, {
       agenda_id: agendaId,
-      confirmation_code: confirmationCode,
-      jumlah_peserta: jumlahPeserta
+      jumlah_peserta: jumlahPeserta,
+      registration_status: registrationStatus
     });
 
     return apiOk_({
@@ -6308,68 +8288,175 @@ function handleRecordPublicAgendaRsvp_(payload) {
         email: String(payload.email || '').trim(),
         jumlah_peserta: jumlahPeserta,
         confirmation_code: confirmationCode,
-        created_at: nowStr
+        created_at: nowStr,
+        registration_status: registrationStatus,
+        status_updated_at: now.toISOString(),
+        confirmation_deadline: ''
       },
-      message: 'Konfirmasi kehadiran (RSVP) berhasil dicatat. Simpan kode konfirmasi Anda.'
+      registration_status: registrationStatus,
+      message: registrationStatus === 'WAITLISTED' ? 'Anda masuk daftar tunggu. Simpan kode konfirmasi untuk pemeriksaan berikutnya.' : 'Konfirmasi kehadiran (RSVP) berhasil dicatat. Simpan kode konfirmasi Anda.'
     });
   }, 10000);
 }
 
-function handleGetPublicAgendaRsvps_(paramsOrSession, payload) {
-  var agendaId = (payload && payload.agenda_id) || (paramsOrSession && paramsOrSession.agenda_id) || '';
-  var isAuthenticated = Boolean(
-    paramsOrSession &&
-    paramsOrSession.valid === true &&
-    paramsOrSession.userId &&
-    paramsOrSession.role &&
-    paramsOrSession.sessionId
-  );
-  if (isAuthenticated && String(paramsOrSession.role) === 'kader_biasa') {
-    isAuthenticated = false;
+function handleGetPublicAgendaRsvps_(session, payload) {
+  var access = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi']);
+  if (!access.ok) return access;
+  if (session.role === 'ketua_divisi' && ['dakwah', 'umum'].indexOf(String(session.divisi || '').toLowerCase()) === -1) {
+    return apiErr_('DIVISION_FORBIDDEN', 'Daftar peserta hanya tersedia untuk pengurus presensi.');
   }
-  var filter = agendaId ? { agenda_id: agendaId } : null;
+  var scope = assertAuthorizedWilayah_(session, payload && payload.wilayah_id);
+  if (!scope.ok) return scope;
+  var agendaId = (payload && payload.agenda_id) || '';
+  var filter = {};
+  if (agendaId) filter.agenda_id = agendaId;
+  if (scope.wilayah_id !== 'ALL') filter.wilayah_id = scope.wilayah_id;
   var rows = dbFind('Sheet_Agenda_Rsvps', filter);
-
-  if (isAuthenticated && !isNationalExecutive_(paramsOrSession)) {
-    rows = rows.filter(function(r) {
-      return String(r[COL_AGENDA_RSVPS.WILAYAH_ID]) === String(paramsOrSession.wilayahId);
+  var titles = Object.create(null);
+  if (rows.length) {
+    dbFind('Sheet_EditorialHistory', { kategori: 'AGENDA' }).forEach(function(row) {
+      titles[row[COL_EDITORIAL_HISTORY.ID]] = row[COL_EDITORIAL_HISTORY.JUDUL];
     });
   }
 
   var totalPeserta = 0;
+  var totalConfirmedPeserta = 0;
+  var totalWaitlistedPeserta = 0;
   var list = rows.map(function(r) {
     var count = Math.max(1, Number(r[COL_AGENDA_RSVPS.JUMLAH_PESERTA]) || 1);
-    totalPeserta += count;
-    var waRaw = String(r[COL_AGENDA_RSVPS.WHATSAPP] || '');
-    var waMasked = waRaw.length > 6 ? waRaw.substring(0, 4) + '****' + waRaw.slice(-3) : waRaw;
-    var item = {
+    var status = String(r[COL_AGENDA_RSVPS.STATUS] || 'CONFIRMED').toUpperCase();
+    if (status === 'CONFIRMED') { totalConfirmedPeserta += count; totalPeserta += count; }
+    if (status === 'WAITLISTED') totalWaitlistedPeserta += count;
+    var agendaConfig = getAgendaRegistrationSettings_(r[COL_AGENDA_RSVPS.AGENDA_ID]);
+    var agendaSettings = agendaConfig.ok ? agendaConfig.settings : {};
+    return {
       id: r[COL_AGENDA_RSVPS.ID],
       agenda_id: r[COL_AGENDA_RSVPS.AGENDA_ID],
+      agenda_judul: titles[r[COL_AGENDA_RSVPS.AGENDA_ID]] || r[COL_AGENDA_RSVPS.AGENDA_ID],
       wilayah_id: r[COL_AGENDA_RSVPS.WILAYAH_ID],
-      nama: isAuthenticated ? r[COL_AGENDA_RSVPS.NAMA] : (String(r[COL_AGENDA_RSVPS.NAMA] || '').split(' ')[0] + ' ***'),
-      whatsapp_masked: waMasked,
+      nama: r[COL_AGENDA_RSVPS.NAMA],
+      whatsapp: r[COL_AGENDA_RSVPS.WHATSAPP],
       jumlah_peserta: count,
-      confirmation_code: r[COL_AGENDA_RSVPS.CONFIRMATION_CODE],
-      created_at: r[COL_AGENDA_RSVPS.CREATED_AT]
+      status: status,
+      created_at: r[COL_AGENDA_RSVPS.CREATED_AT],
+      confirmation_deadline: r[COL_AGENDA_RSVPS.CONFIRMATION_DEADLINE] || '',
+      agenda_event_state: agendaSettings.event_state || 'SCHEDULED',
+      agenda_event_start_at: agendaSettings.event_start_at || '',
+      agenda_change_note: agendaSettings.event_change_note || '',
+      agenda_notice_cycle: agendaSettings.notice_cycle || 0,
+      agenda_notice_pending: Boolean(agendaSettings.notice_cycle && !agendaSettings.notice_completed_at)
     };
-    if (isAuthenticated) {
-      item.whatsapp = waRaw;
-      item.email = r[COL_AGENDA_RSVPS.EMAIL] || '';
-    }
-    return item;
   });
 
   return apiOk_({
     agenda_id: agendaId || 'ALL',
     total_rsvp: list.length,
     total_peserta: totalPeserta,
+    total_waitlisted_peserta: totalWaitlistedPeserta,
     list: list
   });
 }
 
+function handleCancelPublicAgendaRsvp_(session, payload) {
+  var access = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi']);
+  if (!access.ok) return access;
+  if (session.role === 'ketua_divisi' && ['dakwah', 'umum'].indexOf(String(session.divisi || '').toLowerCase()) === -1) return apiErr_('DIVISION_FORBIDDEN', 'Pengelolaan RSVP hanya tersedia bagi pengurus presensi.');
+  var rsvpId = String(payload && (payload.rsvp_id || payload.id) || '').trim();
+  if (!rsvpId) return apiErr_('VALIDATION', 'ID RSVP wajib disertakan.');
+  var initial = dbFindOne('Sheet_Agenda_Rsvps', { id: rsvpId });
+  if (!initial) return apiErr_('NOT_FOUND', 'Pendaftaran RSVP tidak ditemukan.');
+  var agenda = dbFindOne('Sheet_EditorialHistory', { id: initial[COL_AGENDA_RSVPS.AGENDA_ID] });
+  if (!agenda || String(agenda[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase() !== 'AGENDA') return apiErr_('NOT_FOUND', 'Agenda asal pendaftaran tidak ditemukan.');
+  var tenantGuard = assertPublicEditorialTenant_(session, null, agenda[COL_EDITORIAL_HISTORY.WILAYAH_ID], false);
+  if (!tenantGuard.ok) return tenantGuard;
+  return withScriptLock_(function() {
+    var current = dbFindOne('Sheet_Agenda_Rsvps', { id: rsvpId });
+    if (!current) return apiErr_('NOT_FOUND', 'Pendaftaran RSVP tidak ditemukan.');
+    var currentStatus = String(current[COL_AGENDA_RSVPS.STATUS] || 'CONFIRMED').toUpperCase();
+    var alreadyCancelled = currentStatus === 'CANCELLED';
+    if (!alreadyCancelled && currentStatus !== 'CONFIRMED' && currentStatus !== 'WAITLISTED') return apiErr_('VALIDATION', 'Status RSVP ini tidak dapat dibatalkan melalui jalur ini.');
+    if (!alreadyCancelled) dbUpdate('Sheet_Agenda_Rsvps', COL_AGENDA_RSVPS.ID, rsvpId, { status: 'CANCELLED', status_updated_at: new Date().toISOString(), confirmation_deadline: '' });
+    var queueResult = promoteAgendaWaitlist_(current[COL_AGENDA_RSVPS.AGENDA_ID]);
+    if (!queueResult.ok) return queueResult.error;
+    var promoted = queueResult.promoted;
+    if (!alreadyCancelled) logAudit(session.userId, tenantGuard.wilayah_id, 'CANCEL_PUBLIC_AGENDA_RSVP', 'AgendaRsvp', rsvpId, { prior_status: currentStatus, promoted_rsvp_ids: promoted });
+    return apiOk_({ rsvp_id: rsvpId, status: 'CANCELLED', promoted_rsvp_ids: promoted, message: promoted.length ? promoted.length + ' pendaftaran berikutnya dipromosikan dari daftar tunggu.' : (alreadyCancelled ? 'Pendaftaran sudah dibatalkan dan antrean diperiksa kembali.' : 'Pendaftaran RSVP dibatalkan.') });
+  }, 10000);
+}
+
+function handleConfirmAgendaRsvpPromotion_(payload) {
+  var agendaId = String(payload && payload.agenda_id || '').trim();
+  var confirmationCode = String(payload && payload.confirmation_code || '').trim();
+  var whatsapp = String(payload && (payload.whatsapp || payload.no_wa) || '').replace(/\\D/g, '');
+  if (!agendaId || !confirmationCode || whatsapp.length < 8) return apiErr_('VALIDATION', 'ID agenda, kode konfirmasi, dan nomor WhatsApp valid wajib diisi.');
+  var agenda = dbFindOne('Sheet_EditorialHistory', { id: agendaId });
+  if (!agenda || String(agenda[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase() !== 'AGENDA') return apiErr_('NOT_FOUND', 'Agenda tidak ditemukan.');
+  if (!isPublicPublishedRow_(agenda)) return apiErr_('REGISTRATION_CLOSED', 'Agenda sedang tidak tersedia untuk konfirmasi kursi.');
+  var agendaSettings = getAgendaRegistrationSettings_(agendaId);
+  if (!agendaSettings.ok) return agendaSettings.error;
+  if (getPublicPortalConfig_(agenda[COL_EDITORIAL_HISTORY.WILAYAH_ID] || 'DPP_PUSAT').site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Konfirmasi kursi sedang tidak tersedia.');
+  if (agendaSettings.settings.event_state !== 'SCHEDULED') return apiErr_('AGENDA_NOT_OPEN', agendaSettings.settings.event_state === 'CANCELLED' ? 'Agenda dibatalkan; tawaran kursi tidak dapat dikonfirmasi.' : 'Agenda ditunda; tawaran kursi belum dapat dikonfirmasi.');
+  return withScriptLock_(function() {
+    var lockedAgenda = dbFindOne('Sheet_EditorialHistory', { id: agendaId });
+    if (!lockedAgenda || String(lockedAgenda[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase() !== 'AGENDA' || !isPublicPublishedRow_(lockedAgenda)) return apiErr_('REGISTRATION_CLOSED', 'Agenda sedang tidak tersedia untuk konfirmasi kursi.');
+    var lockedPublicConfig = getPublicPortalConfig_(lockedAgenda[COL_EDITORIAL_HISTORY.WILAYAH_ID] || 'DPP_PUSAT');
+    if (lockedPublicConfig.site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Konfirmasi kursi sedang tidak tersedia.');
+    if (!lockedPublicConfig.show_agenda) return apiErr_('FEATURE_DISABLED', 'Konfirmasi kursi sedang tidak tersedia.');
+    var queueResult = promoteAgendaWaitlist_(agendaId);
+    if (!queueResult.ok) return queueResult.error;
+    if (queueResult.settings.event_state !== 'SCHEDULED') return apiErr_('AGENDA_NOT_OPEN', queueResult.settings.event_state === 'CANCELLED' ? 'Agenda dibatalkan; tawaran kursi tidak dapat dikonfirmasi.' : 'Agenda ditunda; tawaran kursi belum dapat dikonfirmasi.');
+    var rows = dbFind('Sheet_Agenda_Rsvps', { agenda_id: agendaId });
+    var match = null;
+    rows.forEach(function(row) {
+      var rowCode = String(row[COL_AGENDA_RSVPS.CONFIRMATION_CODE] || '');
+      var rowPhone = String(row[COL_AGENDA_RSVPS.WHATSAPP] || '').replace(/\\D/g, '');
+      if (rowCode === confirmationCode && rowPhone === whatsapp) match = row;
+    });
+    if (!match) return apiErr_('NOT_FOUND', 'Kode konfirmasi dan nomor WhatsApp tidak cocok.');
+    if (queueResult.expired.indexOf(String(match[COL_AGENDA_RSVPS.ID])) !== -1) return apiErr_('PROMOTION_EXPIRED', 'Batas konfirmasi kursi telah berakhir.');
+    var status = String(match[COL_AGENDA_RSVPS.STATUS] || 'CONFIRMED').toUpperCase();
+    if (status === 'CONFIRMED') return apiOk_({ agenda_id: agendaId, status: status, message: 'Kursi sudah dikonfirmasi.' });
+    if (status !== 'PROMOTED_PENDING') return apiErr_(status === 'CANCELLED' ? 'REGISTRATION_CANCELLED' : 'PROMOTION_NOT_AVAILABLE', status === 'WAITLISTED' ? 'Pendaftaran masih dalam antrean; belum mendapat tawaran kursi.' : 'Tawaran konfirmasi kursi tidak tersedia.');
+    var deadline = String(match[COL_AGENDA_RSVPS.CONFIRMATION_DEADLINE] || '');
+    if (!deadline || new Date(deadline).getTime() <= Date.now()) return apiErr_('PROMOTION_EXPIRED', 'Batas konfirmasi kursi telah berakhir.');
+    var nowIso = new Date().toISOString();
+    dbUpdate('Sheet_Agenda_Rsvps', COL_AGENDA_RSVPS.ID, match[COL_AGENDA_RSVPS.ID], { status: 'CONFIRMED', status_updated_at: nowIso, confirmation_deadline: '' });
+    return apiOk_({ agenda_id: agendaId, status: 'CONFIRMED', message: 'Kursi berhasil dikonfirmasi.' });
+  }, 10000);
+}
+
+function handleCompleteAgendaChangeNotice_(session, payload) {
+  var access = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi']);
+  if (!access.ok) return access;
+  if (session.role === 'ketua_divisi' && ['dakwah', 'umum'].indexOf(String(session.divisi || '').toLowerCase()) === -1) return apiErr_('DIVISION_FORBIDDEN', 'Pemberitahuan perubahan agenda hanya dapat ditangani pengurus Dakwah atau Umum.');
+  var agendaId = String(payload && payload.agenda_id || '').trim();
+  var cycle = Number(payload && payload.notice_cycle);
+  if (!agendaId || !Number.isInteger(cycle) || cycle < 1) return apiErr_('VALIDATION', 'ID agenda dan siklus pemberitahuan valid wajib disertakan.');
+  var agenda = dbFindOne('Sheet_EditorialHistory', { id: agendaId });
+  if (!agenda || String(agenda[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase() !== 'AGENDA') return apiErr_('NOT_FOUND', 'Agenda tidak ditemukan.');
+  var tenantGuard = assertPublicEditorialTenant_(session, null, agenda[COL_EDITORIAL_HISTORY.WILAYAH_ID], false);
+  if (!tenantGuard.ok) return tenantGuard;
+  return withScriptLock_(function() {
+    var config = getAgendaRegistrationSettings_(agendaId);
+    if (!config.ok) return config.error;
+    if (cycle !== config.settings.notice_cycle) return apiErr_('STALE_NOTICE_CYCLE', 'Agenda berubah lagi. Muat ulang daftar dan siapkan pemberitahuan terbaru.');
+    if (config.settings.notice_completed_at) return apiOk_({ agenda_id: agendaId, notice_cycle: cycle, already_completed: true, message: 'Pemberitahuan untuk siklus ini sudah dicatat sebelumnya.' });
+    if (!config.settings.event_change_note) return apiErr_('VALIDATION', 'Catatan perubahan agenda belum tersedia.');
+    var now = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+    var values = { notice_completed_at: now, notice_completed_by: session.username, updated_by: session.username, updated_at: now };
+    dbUpdate('Sheet_Agenda_Registration', COL_AGENDA_REGISTRATION.AGENDA_ID, agendaId, values);
+    logAudit(session.userId, tenantGuard.wilayah_id, 'COMPLETE_AGENDA_CHANGE_NOTICE', 'AgendaRegistration', agendaId, { notice_cycle: cycle });
+    return apiOk_({ agenda_id: agendaId, notice_cycle: cycle, completed_at: now, message: 'Serah-terima pemberitahuan peserta dicatat untuk siklus perubahan ini.' });
+  }, 10000);
+}
+
 function handleGetKasTransparency_(wilayahParam) {
-  var raw = dbFind('Sheet_Keuangan', null);
-  var targetWilayah = wilayahParam ? resolvePublicWilayahId_(wilayahParam) : '';
+  var targetWilayah = wilayahParam ? resolvePublicWilayahId_(wilayahParam) : 'DPP_PUSAT';
+  if (!targetWilayah) return apiErr_('NOT_FOUND', 'Situs wilayah tidak ditemukan atau tidak aktif.');
+  var kasPublicConfig = getPublicPortalConfig_(targetWilayah);
+  if (kasPublicConfig.site_status !== 'ACTIVE') return apiErr_('PUBLIC_SITE_UNAVAILABLE', 'Situs wilayah sedang tidak melayani permintaan publik.');
+  if (!kasPublicConfig.show_transparansi) return apiErr_('FEATURE_DISABLED', 'Transparansi kas sedang tidak tersedia.');
+  var raw = dbFind('Sheet_Keuangan', { wilayah_id: targetWilayah });
   var byWilayah = {};
   var saldoAwalByWilayah = {};
 
@@ -6410,7 +8497,7 @@ function handleGetKasTransparency_(wilayahParam) {
       addToWallet(saldoAwalByWilayah[wId], kantong, net);
     }
 
-    if (!targetWilayah || targetWilayah === wId) {
+    if (targetWilayah === wId) {
       addToWallet(overall, kantong, net);
       if (isOpening) {
         addToWallet(saldoAwalOverall, kantong, net);
@@ -6443,6 +8530,8 @@ function handleGetKasTransparency_(wilayahParam) {
 }
 
 function handleGetCausesList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'bendahara', 'pembina', 'pengawas']);
+  if (!roleGuard.ok) return roleGuard;
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -6452,18 +8541,446 @@ function handleGetCausesList_(session, payload) {
   return apiOk_({ list: raw.map(mapCauseRow_) });
 }
 
+function assertPublicEditorialRole_(session) {
+  var roleGuard = assertAllowedRoles_(session, ['superadmin', 'sekretaris', 'ketua_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+  if (session.role === 'ketua_divisi' && String(session.divisi || '').toLowerCase() !== 'humas') {
+    return apiErr_('FORBIDDEN_ROLE', 'Ruang Publikasi hanya tersedia bagi Ketua Divisi Humas.');
+  }
+  return { ok: true };
+}
+
+function assertPublicEditorialTenant_(session, requestedWilayahId, recordWilayahId, allowAll) {
+  var roleGuard = assertPublicEditorialRole_(session);
+  if (!roleGuard.ok) return roleGuard;
+  var sessionWilayah = String(session.wilayahId || 'DPP_PUSAT');
+  var targetWilayah = String(requestedWilayahId || sessionWilayah);
+
+  if (recordWilayahId !== undefined && recordWilayahId !== null) {
+    var recordTenant = String(recordWilayahId || 'DPP_PUSAT');
+    if (session.role !== 'superadmin' && recordTenant !== sessionWilayah) {
+      return apiErr_('FORBIDDEN_TENANT', 'Konten berada di luar wilayah kerja Anda.');
+    }
+    return { ok: true, wilayah_id: recordTenant };
+  }
+
+  if (session.role !== 'superadmin' && targetWilayah !== sessionWilayah) {
+    return apiErr_('FORBIDDEN_TENANT', 'Editor hanya dapat membuka konten wilayah tugasnya.');
+  }
+  if (allowAll && session.role === 'superadmin' && targetWilayah === 'ALL') {
+    return { ok: true, wilayah_id: 'ALL' };
+  }
+  return assertAuthorizedWriteWilayah_(session, targetWilayah);
+}
+
+function getPublicEditorialForSession_(session, contentId) {
+  var roleGuard = assertPublicEditorialRole_(session);
+  if (!roleGuard.ok) return { ok: false, error: roleGuard };
+  var id = String(contentId || '').trim();
+  if (!id) return { ok: false, error: apiErr_('VALIDATION', 'ID konten wajib disertakan.') };
+  var content = dbFindOne('Sheet_EditorialHistory', { id: id });
+  if (!content) return { ok: false, error: apiErr_('NOT_FOUND', 'Konten publik tidak ditemukan.') };
+  var tenantGuard = assertPublicEditorialTenant_(session, null, content[COL_EDITORIAL_HISTORY.WILAYAH_ID], false);
+  if (!tenantGuard.ok) {
+    if (tenantGuard.code === 'FORBIDDEN_TENANT') return { ok: false, error: apiErr_('NOT_FOUND', 'Konten publik tidak ditemukan.') };
+    return { ok: false, error: tenantGuard };
+  }
+  return { ok: true, content: content, wilayah_id: tenantGuard.wilayah_id };
+}
+
 function handleGetPublicContentList_(session, payload) {
+  var roleGuard = assertPublicEditorialRole_(session);
+  if (!roleGuard.ok) return roleGuard;
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
-  var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
+  var wilGuard = assertPublicEditorialTenant_(session, reqWilayah, null, true);
   if (!wilGuard.ok) return wilGuard;
   var targetWilayah = wilGuard.wilayah_id;
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
   var raw = dbFind('Sheet_EditorialHistory', filter);
-  return apiOk_({ list: raw.map(mapPublicContentRow_) });
+  if (session.role !== 'superadmin') {
+    raw = raw.filter(function(row) {
+      return ['WARTA', 'AGENDA'].indexOf(String(row[COL_EDITORIAL_HISTORY.KATEGORI] || '').trim().toUpperCase()) !== -1;
+    });
+  }
+  var scheduleMap = targetWilayah === 'ALL' ? getEditorialScheduleMap_() : getEditorialScheduleMap_(targetWilayah);
+  var list = sortPublishedEditorialRows_(raw, false).map(function(row) {
+  var dto = mapPublicContentRow_(row, scheduleMap);
+    var editorialSchedule = scheduleMap[String(row[COL_EDITORIAL_HISTORY.ID] || '')];
+    if (editorialSchedule && !editorialSchedule.ambiguous && editorialSchedule.review_at) {
+      var reviewOwner = String(editorialSchedule.review_owner || '');
+      var ownerUser = reviewOwner ? dbFindOne('Sheet_Users', { username: reviewOwner, wilayah_id: row[COL_EDITORIAL_HISTORY.WILAYAH_ID] }) : null;
+      var ownerActive = !!(ownerUser && isTrueFlag_(ownerUser[COL_USERS.IS_ACTIVE]));
+      var reviewDue = new Date(editorialSchedule.review_at).getTime() <= Date.now();
+      var isEditorialManager = session.role === 'superadmin' || session.role === 'sekretaris' || (session.role === 'ketua_divisi' && String(session.divisi || '').toLowerCase() === 'humas');
+      dto.review_at = editorialSchedule.review_at;
+      dto.review_cycle = editorialSchedule.review_cycle || 1;
+      dto.review_owner = reviewOwner;
+      dto.review_due = reviewDue;
+      dto.review_task_for_you = reviewDue && (reviewOwner === String(session.username || '') || session.role === 'superadmin' || (!ownerActive && isEditorialManager));
+      dto.review_handoff_needed = reviewDue && !ownerActive;
+    }
+    if (String(row[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase() === 'AGENDA') {
+      var registration = getAgendaRegistrationSettings_(row[COL_EDITORIAL_HISTORY.ID]);
+      if (registration.ok) dto.registration_settings = registration.settings;
+    }
+    if (session.role === 'superadmin' && targetWilayah === 'DPP_PUSAT') {
+      try {
+        dto.distribution_targets = (dbFind('Sheet_EditorialDistribution', { content_id: row[COL_EDITORIAL_HISTORY.ID] }) || []).map(editorialDistributionDto_);
+      } catch (_distributionError) { dto.distribution_targets = []; }
+    }
+    return dto;
+  });
+  if (targetWilayah !== 'DPP_PUSAT' && targetWilayah !== 'ALL') {
+    var sharedDtos = getDistributedEditorialDtosForTarget_(targetWilayah);
+    sharedDtos = sharedDtos.filter(function(dto) {
+      return ['WARTA', 'AGENDA'].indexOf(String(dto.kategori || '').toUpperCase()) !== -1;
+    });
+    list = list.concat(sharedDtos);
+  }
+  return apiOk_({ list: list });
 }
 
-function ensureUniqueContentSlug_(candidateSlug, currentId, isExplicitSlug) {
-  var existingBySlug = dbFind('Sheet_EditorialHistory', { slug: candidateSlug });
+function handleAcknowledgeEditorialReview_(session, payload) {
+  var roleGuard = assertPublicEditorialRole_(session);
+  if (!roleGuard.ok) return roleGuard;
+  var contentId = String(payload && payload.content_id || '').trim();
+  if (!contentId) return apiErr_('VALIDATION', 'ID konten wajib disertakan.');
+  var contentAccess = getPublicEditorialForSession_(session, contentId);
+  if (!contentAccess.ok) return contentAccess.error;
+  var content = contentAccess.content;
+  var tenantGuard = { ok: true, wilayah_id: contentAccess.wilayah_id };
+  return withScriptLock_(function() {
+    var schedules = dbFind('Sheet_EditorialSchedule', { content_id: contentId });
+    if (schedules.length !== 1) return apiErr_(schedules.length ? 'DATA_INTEGRITY' : 'NOT_FOUND', schedules.length ? 'Jadwal tinjau ganda ditemukan.' : 'Jadwal tinjau belum diatur.');
+    var row = schedules[0];
+    var reviewAt = String(row[COL_EDITORIAL_SCHEDULE.REVIEW_AT] || '');
+    if (!reviewAt || new Date(reviewAt).getTime() > Date.now()) return apiErr_('REVIEW_NOT_DUE', 'Konten belum masuk waktu tinjau.');
+    var owner = String(row[COL_EDITORIAL_SCHEDULE.REVIEW_OWNER] || '');
+    var ownerUser = owner ? dbFindOne('Sheet_Users', { username: owner, wilayah_id: content[COL_EDITORIAL_HISTORY.WILAYAH_ID] }) : null;
+    var ownerActive = !!(ownerUser && isTrueFlag_(ownerUser[COL_USERS.IS_ACTIVE]));
+    var isEditorialManager = session.role === 'superadmin' || session.role === 'sekretaris' || (session.role === 'ketua_divisi' && String(session.divisi || '').toLowerCase() === 'humas');
+    if (ownerActive && owner !== String(session.username || '') && session.role !== 'superadmin') return apiErr_('FORBIDDEN_REVIEW_OWNER', 'Pengingat ini ditugaskan kepada pengurus lain yang masih aktif.');
+    if (!ownerActive && !isEditorialManager) return apiErr_('FORBIDDEN_ROLE', 'Tinjauan perlu dialihkan ke pengurus publikasi aktif.');
+    var nextReview = parseEditorialDateTime_(payload.next_review_at || '');
+    if (!nextReview.ok) return apiErr_('VALIDATION', nextReview.error);
+    if (nextReview.date && nextReview.date.getTime() <= Date.now()) return apiErr_('VALIDATION', 'Jadwal tinjau berikutnya harus berada di masa depan.');
+    var cycle = (Number(row[COL_EDITORIAL_SCHEDULE.REVIEW_CYCLE]) || 1) + 1;
+    var values = { review_at: nextReview.date ? nextReview.date.toISOString() : '', review_owner: nextReview.date ? session.username : '', review_cycle: nextReview.date ? cycle : 0, updated_by: session.username, updated_at: Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss') };
+    dbUpdate('Sheet_EditorialSchedule', COL_EDITORIAL_SCHEDULE.CONTENT_ID, contentId, values);
+    logAudit(session.userId, tenantGuard.wilayah_id, 'ACKNOWLEDGE_EDITORIAL_REVIEW', 'EditorialCMS', contentId, { prior_cycle: Number(row[COL_EDITORIAL_SCHEDULE.REVIEW_CYCLE]) || 1, next_review_at: values.review_at, next_owner: values.review_owner });
+    return apiOk_({ content_id: contentId, review_at: values.review_at, review_cycle: values.review_cycle, message: values.review_at ? 'Tinjauan dicatat; pengingat berikutnya dijadwalkan.' : 'Tinjauan selesai dan pengingat berikutnya dihentikan.' });
+  }, 10000);
+}
+
+function handlePreviewLegacyPublicContentMigration_(session, payload) {
+  var roleGuard = assertAllowedRoles_(session, ['superadmin']);
+  if (!roleGuard.ok) return roleGuard;
+  var targetWilayah = String(payload && payload.wilayah_id || 'DPP_PUSAT').trim();
+  var tenant = dbFindOne('Sheet_Wilayah', { id: targetWilayah });
+  if (!tenant || !isTrueFlag_(tenant[COL_WILAYAH.IS_ACTIVE])) return apiErr_('VALIDATION', 'Wilayah tujuan tidak terdaftar atau tidak aktif.');
+  var records = payload && payload.records;
+  if (!Array.isArray(records) || !records.length || records.length > 200) return apiErr_('VALIDATION', 'Pratinjau memerlukan 1–200 rekaman sintetis atau hasil ekspor yang sudah diizinkan.');
+  var seenSourceIds = Object.create(null);
+  var seenSlugs = Object.create(null);
+  var preview = [];
+  var readyCount = 0;
+  records.forEach(function(source, index) {
+    var issues = [];
+    if (!source || typeof source !== 'object' || Array.isArray(source)) {
+      preview.push({ source_index: index + 1, ready: false, issues: ['Baris bukan objek konten.'] });
+      return;
+    }
+    var sourceId = String(source.id || source.content_id || source.post_id || '').trim().substring(0, 120);
+    var title = String(source.judul || source.title || source.name || '').trim();
+    var content = String(source.konten || source.content || source.body || source.isi || source.description || '').trim();
+    var rawCategory = String(source.kategori || source.category || source.type || '').trim().toUpperCase();
+    var category = /AGENDA|EVENT|KEGIATAN/.test(rawCategory) ? 'AGENDA' : (/WARTA|NEWS|BERITA|ARTICLE/.test(rawCategory) ? 'WARTA' : '');
+    var rawStatus = String(source.status || source.state || '').trim().toUpperCase();
+    var status = /^(PUBLISHED|PUBLISH|PUBLISHED_PUBLIC|TERBIT|AKTIF)$/.test(rawStatus) ? 'PUBLISHED' : (/^(UNPUBLISHED|WITHDRAWN|DITARIK|NONAKTIF)$/.test(rawStatus) ? 'UNPUBLISHED' : (/^(DRAFT|DRAF|PENDING)$/.test(rawStatus) ? 'DRAFT' : 'DRAFT'));
+    var knownStatus = /^(PUBLISHED|PUBLISH|PUBLISHED_PUBLIC|TERBIT|AKTIF|UNPUBLISHED|WITHDRAWN|DITARIK|NONAKTIF|DRAFT|DRAF|PENDING)$/.test(rawStatus);
+    if (!title || title.length > 180) issues.push('Judul kosong atau lebih dari 180 karakter.');
+    if (!content || content.length > 20000) issues.push('Isi kosong atau lebih dari 20.000 karakter.');
+    if (!category) issues.push('Kategori lama belum dipetakan ke WARTA/AGENDA; tahan untuk peninjauan.');
+    if (!rawStatus) issues.push('Status lama kosong; dipetakan sebagai DRAFT untuk ditinjau.');
+    else if (!knownStatus) issues.push('Status lama tidak dikenali; dipetakan sebagai DRAFT untuk ditinjau.');
+    if (sourceId && seenSourceIds[sourceId]) issues.push('ID sumber ganda dalam masukan.');
+    if (sourceId) seenSourceIds[sourceId] = true;
+    var slugBase = slugify_(String(source.slug || source.permalink || title || 'konten-lama')) || ('konten-' + String(index + 1));
+    var slug = slugBase;
+    var slugSuffix = 0;
+    var slugConflict = false;
+    while (seenSlugs[slug] || dbFindOne('Sheet_EditorialHistory', { slug: slug, wilayah_id: targetWilayah })) {
+      slugSuffix++;
+      slug = slugBase + '-legacy-' + String(index + 1) + (slugSuffix > 1 ? '-' + slugSuffix : '');
+      slugConflict = true;
+    }
+    if (slugConflict) issues.push('Slug sudah digunakan atau ganda dan diberi sufiks pratinjau.');
+    seenSlugs[slug] = true;
+    var publishRaw = source.publish_at || source.publishAt || '';
+    var expireRaw = source.expire_at || source.expireAt || '';
+    var publish = parseEditorialDateTime_(publishRaw), expire = parseEditorialDateTime_(expireRaw);
+    if (!publish.ok || !expire.ok || (publish.date && expire.date && publish.date.getTime() >= expire.date.getTime())) issues.push('Jendela publikasi tidak valid; jadwal harus diperiksa.');
+    var sourceTenant = String(source.wilayah_id || source.tenant_id || source.tenantId || '').trim();
+    if (!sourceTenant) issues.push('ID tenant sumber kosong; karantina untuk pencocokan asal dan kepemilikan sebelum migrasi.');
+    else if (sourceTenant !== targetWilayah) issues.push('Tenant sumber berbeda dari tujuan pratinjau; karantina untuk pencocokan asal dan kepemilikan.');
+    var mapped = {
+      wilayah_id: targetWilayah,
+      kategori: category,
+      judul: title.substring(0, 180),
+      konten: content.substring(0, 20000),
+      status: status,
+      slug: slug,
+      publish_at: publish.ok && publish.date ? publish.date.toISOString() : '',
+      expire_at: expire.ok && expire.date ? expire.date.toISOString() : '',
+      timezone: 'Asia/Jakarta'
+    };
+    var ready = issues.length === 0;
+    if (ready) readyCount++;
+    preview.push({ source_index: index + 1, source_id: sourceId, ready: ready, issues: issues, mapped: mapped });
+  });
+  return apiOk_({ wilayah_id: targetWilayah, source_count: records.length, ready_count: readyCount, review_count: records.length - readyCount, preview: preview, writes_performed: 0, message: 'Pratinjau selesai. Tidak ada data yang ditulis.' });
+}
+
+function getEditorialDistributionRowsForContent_(contentId) {
+  try { return dbFind('Sheet_EditorialDistribution', { content_id: contentId }) || []; } catch (_distributionReadError) { return []; }
+}
+
+function withdrawEditorialDistributionsForContent_(contentId, session, reason) {
+  var rows = getEditorialDistributionRowsForContent_(contentId);
+  var active = rows.filter(function(row) { return String(row[COL_EDITORIAL_DISTRIBUTION.STATUS] || '').toUpperCase() === 'ACTIVE'; });
+  if (!active.length) return { ok: true, withdrawn: 0 };
+  var now = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+  var actor = String(session && (session.fullname || session.username || session.userId) || 'SYSTEM');
+  var completed = [];
+  try {
+    active.forEach(function(row) {
+      dbUpdate('Sheet_EditorialDistribution', COL_EDITORIAL_DISTRIBUTION.DISTRIBUTION_ID, row[COL_EDITORIAL_DISTRIBUTION.DISTRIBUTION_ID], {
+        status: 'WITHDRAWN', withdrawn_by: actor, withdrawn_at: now, reason: String(reason || 'Sumber konten tidak lagi terbit').substring(0, 240), updated_at: now
+      });
+      completed.push(String(row[COL_EDITORIAL_DISTRIBUTION.TARGET_WILAYAH_ID] || ''));
+    });
+    return { ok: true, withdrawn: completed.length };
+  } catch (withdrawError) {
+    Logger.log('Editorial distribution withdrawal failed: ' + withdrawError.message);
+    return { ok: false, withdrawn: completed.length, targets: completed, error: apiErr_('PARTIAL_WRITE', 'Sebagian distribusi berhasil ditarik. Ulangi perubahan konten untuk menyelesaikan penarikan.') };
+  }
+}
+
+function validateDppDistributableContent_(contentId) {
+  var content = dbFindOne('Sheet_EditorialHistory', { id: contentId });
+  if (!content) return { ok: false, error: apiErr_('NOT_FOUND', 'Konten sumber tidak ditemukan.') };
+  if (String(content[COL_EDITORIAL_HISTORY.WILAYAH_ID] || '') !== 'DPP_PUSAT') return { ok: false, error: apiErr_('FORBIDDEN_TENANT', 'Distribusi nasional hanya dapat memakai konten milik DPP Pusat.') };
+  if (['WARTA', 'AGENDA'].indexOf(String(content[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase()) === -1) return { ok: false, error: apiErr_('FORBIDDEN_ROLE', 'Kategori konten ini tidak dapat didistribusikan ke situs wilayah.') };
+  var scheduleMap = getEditorialScheduleMap_('DPP_PUSAT');
+  if (!isPublicPublishedRow_(content, scheduleMap)) return { ok: false, error: apiErr_('VALIDATION', 'Konten harus berstatus publik dan berada dalam jendela publikasi aktif sebelum dapat dibagikan.') };
+  return { ok: true, content: content };
+}
+
+function handleGetPublicContentDistribution_(session, payload) {
+  if (!session || !session.valid || String(session.role || '') !== 'superadmin') return apiErr_('FORBIDDEN_ROLE', 'Pengelolaan distribusi konten hanya tersedia bagi Superadmin DPP.');
+  var contentId = String(payload && payload.content_id || '').trim();
+  if (!contentId) return apiErr_('VALIDATION', 'ID konten sumber wajib disertakan.');
+  var check = validateDppDistributableContent_(contentId);
+  if (!check.ok) return check.error;
+  return apiOk_({ content_id: contentId, source_wilayah_id: 'DPP_PUSAT', distributions: getEditorialDistributionRowsForContent_(contentId).map(editorialDistributionDto_) });
+}
+
+function handleUpdatePublicContentDistribution_(session, payload) {
+  if (!session || !session.valid || String(session.role || '') !== 'superadmin') return apiErr_('FORBIDDEN_ROLE', 'Pengelolaan distribusi konten hanya tersedia bagi Superadmin DPP.');
+  var contentId = String(payload && payload.content_id || '').trim();
+  var reason = String(payload && payload.reason || '').trim();
+  var rawTargets = payload && payload.target_ids;
+  if (!contentId || !Array.isArray(rawTargets) || rawTargets.length > 50 || reason.length < 8 || reason.length > 240) return apiErr_('VALIDATION', 'ID konten, daftar wilayah (maks. 50), dan alasan 8–240 karakter wajib disertakan.');
+  var check = validateDppDistributableContent_(contentId);
+  if (!check.ok) return check.error;
+  var targets = [];
+  for (var targetIndex = 0; targetIndex < rawTargets.length; targetIndex++) {
+    var targetId = String(rawTargets[targetIndex] || '').trim();
+    if (!targetId || targetId === 'DPP_PUSAT' || targets.indexOf(targetId) !== -1) return apiErr_('VALIDATION', 'Wilayah tujuan tidak valid, ganda, atau menunjuk kembali ke DPP.');
+    var tenant = dbFindOne('Sheet_Wilayah', { id: targetId });
+    if (!tenant || !isTrueFlag_(tenant[COL_WILAYAH.IS_ACTIVE])) return apiErr_('VALIDATION', 'Wilayah tujuan tidak terdaftar atau tidak aktif: ' + targetId);
+    targets.push(targetId);
+  }
+  return withScriptLock_(function() {
+    var lockedCheck = validateDppDistributableContent_(contentId);
+    if (!lockedCheck.ok) return lockedCheck.error;
+    var existing = getEditorialDistributionRowsForContent_(contentId);
+    var byTarget = Object.create(null);
+    for (var i = 0; i < existing.length; i++) {
+      var existingTarget = String(existing[i][COL_EDITORIAL_DISTRIBUTION.TARGET_WILAYAH_ID] || '');
+      if (!existingTarget || byTarget[existingTarget]) return apiErr_('DATA_INTEGRITY', 'Distribusi ganda ditemukan. Tidak ada perubahan yang diterapkan.');
+      byTarget[existingTarget] = existing[i];
+    }
+    var now = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+    var actor = String(session.fullname || session.username || session.userId || 'Superadmin');
+    var changedTargets = [];
+    try {
+      Object.keys(byTarget).forEach(function(targetId) {
+        if (targets.indexOf(targetId) !== -1) return;
+        var oldRow = byTarget[targetId];
+        if (String(oldRow[COL_EDITORIAL_DISTRIBUTION.STATUS] || '').toUpperCase() !== 'ACTIVE') return;
+        dbUpdate('Sheet_EditorialDistribution', COL_EDITORIAL_DISTRIBUTION.DISTRIBUTION_ID, oldRow[COL_EDITORIAL_DISTRIBUTION.DISTRIBUTION_ID], {
+          status: 'WITHDRAWN', withdrawn_by: actor, withdrawn_at: now, reason: reason, updated_at: now
+        });
+        changedTargets.push(targetId);
+      });
+      targets.forEach(function(targetId) {
+        var oldRow = byTarget[targetId];
+        if (oldRow) {
+          dbUpdate('Sheet_EditorialDistribution', COL_EDITORIAL_DISTRIBUTION.DISTRIBUTION_ID, oldRow[COL_EDITORIAL_DISTRIBUTION.DISTRIBUTION_ID], {
+            status: 'ACTIVE', approved_by: actor, approved_at: now, withdrawn_by: '', withdrawn_at: '', reason: reason, updated_at: now
+          });
+          changedTargets.push(targetId);
+        } else {
+          var distributionId = 'ECD-' + Utilities.getUuid().replace(/-/g, '').substring(0, 18).toUpperCase();
+          dbInsert('Sheet_EditorialDistribution', [distributionId, contentId, 'DPP_PUSAT', targetId, 'ACTIVE', actor, now, '', '', reason, now]);
+          changedTargets.push(targetId);
+        }
+      });
+      logAudit(session.userId, 'DPP_PUSAT', 'UPDATE_PUBLIC_CONTENT_DISTRIBUTION', 'EditorialDistribution', contentId, { target_ids: targets, reason: reason });
+    } catch (distributionWriteError) {
+      Logger.log('Editorial distribution update failed: ' + distributionWriteError.message);
+      return apiErr_('PARTIAL_WRITE', 'Distribusi mungkin tersimpan sebagian pada wilayah: ' + changedTargets.join(', ') + '. Ulangi simpan dengan daftar tujuan final untuk menyelaraskan data. Periksa struktur Sheet_EditorialDistribution jika berulang.');
+    }
+    return apiOk_({ content_id: contentId, source_wilayah_id: 'DPP_PUSAT', distributions: getEditorialDistributionRowsForContent_(contentId).map(editorialDistributionDto_), message: 'Distribusi wilayah diperbarui. Situs tujuan membaca versi sumber DPP dan penarikan berlaku pada pemuatan berikutnya.' });
+  }, 10000);
+}
+
+function appendEditorialRevision_(row, session, reason) {
+  if (!row) return null;
+  var prior = dbFind('Sheet_EditorialRevisions', { content_id: row[COL_EDITORIAL_HISTORY.ID] });
+  var revisionNo = 1;
+  var schedule = dbFindOne('Sheet_EditorialSchedule', { content_id: row[COL_EDITORIAL_HISTORY.ID] });
+  for (var i = 0; i < prior.length; i++) {
+    revisionNo = Math.max(revisionNo, (Number(prior[i][COL_EDITORIAL_REVISIONS.REVISION_NO]) || 0) + 1);
+  }
+  var revisionId = 'EDR-' + Utilities.getUuid().replace(/-/g, '').substring(0, 18).toUpperCase();
+  dbInsert('Sheet_EditorialRevisions', [
+    revisionId,
+    row[COL_EDITORIAL_HISTORY.ID],
+    row[COL_EDITORIAL_HISTORY.WILAYAH_ID] || 'DPP_PUSAT',
+    revisionNo,
+    row[COL_EDITORIAL_HISTORY.KATEGORI] || 'WARTA',
+    row[COL_EDITORIAL_HISTORY.JUDUL] || '',
+    row[COL_EDITORIAL_HISTORY.KONTEN] || '',
+    row[COL_EDITORIAL_HISTORY.AUTHOR] || '',
+    row[COL_EDITORIAL_HISTORY.UPDATED_AT] || '',
+    row[COL_EDITORIAL_HISTORY.STATUS] || 'PUBLISHED',
+    row[COL_EDITORIAL_HISTORY.SLUG] || '',
+    session && session.username || 'SYSTEM',
+    String(reason || 'Sebelum perubahan konten').trim().substring(0, 240),
+    schedule ? schedule[COL_EDITORIAL_SCHEDULE.PUBLISH_AT] || '' : '',
+    schedule ? schedule[COL_EDITORIAL_SCHEDULE.EXPIRE_AT] || '' : '',
+    schedule ? schedule[COL_EDITORIAL_SCHEDULE.TIMEZONE] || 'Asia/Jakarta' : 'Asia/Jakarta'
+  ]);
+  return revisionId;
+}
+
+function mapEditorialRevisionRow_(row) {
+  return {
+    revision_id: row[COL_EDITORIAL_REVISIONS.REVISION_ID],
+    content_id: row[COL_EDITORIAL_REVISIONS.CONTENT_ID],
+    wilayah_id: row[COL_EDITORIAL_REVISIONS.WILAYAH_ID],
+    revision_no: Number(row[COL_EDITORIAL_REVISIONS.REVISION_NO]) || 0,
+    kategori: row[COL_EDITORIAL_REVISIONS.KATEGORI],
+    judul: row[COL_EDITORIAL_REVISIONS.JUDUL],
+    konten: row[COL_EDITORIAL_REVISIONS.KONTEN],
+    author: row[COL_EDITORIAL_REVISIONS.AUTHOR],
+    updated_at: row[COL_EDITORIAL_REVISIONS.UPDATED_AT],
+    status: row[COL_EDITORIAL_REVISIONS.STATUS],
+    slug: row[COL_EDITORIAL_REVISIONS.SLUG],
+    changed_by: row[COL_EDITORIAL_REVISIONS.CHANGED_BY],
+    change_reason: row[COL_EDITORIAL_REVISIONS.CHANGE_REASON],
+    publish_at: row[COL_EDITORIAL_REVISIONS.PUBLISH_AT] || '',
+    expire_at: row[COL_EDITORIAL_REVISIONS.EXPIRE_AT] || '',
+    timezone: row[COL_EDITORIAL_REVISIONS.TIMEZONE] || 'Asia/Jakarta'
+  };
+}
+
+function handleGetPublicContentRevisions_(session, payload) {
+  var roleGuard = assertPublicEditorialRole_(session);
+  if (!roleGuard.ok) return roleGuard;
+  var id = payload && payload.id;
+  if (!id) return apiErr_('VALIDATION', 'ID konten wajib disertakan.');
+  var contentAccess = getPublicEditorialForSession_(session, id);
+  if (!contentAccess.ok) return contentAccess.error;
+  var content = contentAccess.content;
+  if (session.role !== 'superadmin' && ['WARTA', 'AGENDA'].indexOf(String(content[COL_EDITORIAL_HISTORY.KATEGORI] || '').trim().toUpperCase()) === -1) {
+    return apiErr_('FORBIDDEN_ROLE', 'Riwayat kategori konten ini hanya dapat dibuka Superadmin.');
+  }
+  var rows = dbFind('Sheet_EditorialRevisions', { content_id: id, wilayah_id: contentAccess.wilayah_id });
+  if (session.role !== 'superadmin') {
+    rows = rows.filter(function(row) {
+      return ['WARTA', 'AGENDA'].indexOf(String(row[COL_EDITORIAL_REVISIONS.KATEGORI] || '').trim().toUpperCase()) !== -1;
+    });
+  }
+  rows.sort(function(a, b) { return (Number(b[COL_EDITORIAL_REVISIONS.REVISION_NO]) || 0) - (Number(a[COL_EDITORIAL_REVISIONS.REVISION_NO]) || 0); });
+  return apiOk_({ content_id: id, current: mapPublicContentRow_(content), revisions: rows.map(mapEditorialRevisionRow_) });
+}
+
+function handleRestorePublicContentRevision_(session, payload) {
+  var roleGuard = assertPublicEditorialRole_(session);
+  if (!roleGuard.ok) return roleGuard;
+  var revisionId = payload && payload.revision_id;
+  if (!revisionId) return apiErr_('VALIDATION', 'ID revisi wajib disertakan.');
+  var reason = String(payload && payload.reason || '').trim();
+  if (reason.length < 8 || reason.length > 240) return apiErr_('VALIDATION', 'Alasan pemulihan wajib 8–240 karakter.');
+
+  return withScriptLock_(function() {
+    var revision = dbFindOne('Sheet_EditorialRevisions', { revision_id: revisionId });
+    if (!revision) return apiErr_('NOT_FOUND', 'Revisi konten tidak ditemukan.');
+    var existingAccess = getPublicEditorialForSession_(session, revision[COL_EDITORIAL_REVISIONS.CONTENT_ID]);
+    if (!existingAccess.ok) return apiErr_('NOT_FOUND', 'Revisi konten tidak ditemukan.');
+    var existing = existingAccess.content;
+    if (String(revision[COL_EDITORIAL_REVISIONS.WILAYAH_ID]) !== String(existing[COL_EDITORIAL_HISTORY.WILAYAH_ID])) {
+      return apiErr_('NOT_FOUND', 'Revisi konten tidak ditemukan.');
+    }
+    var title = String(revision[COL_EDITORIAL_REVISIONS.JUDUL] || '').trim();
+    var content = String(revision[COL_EDITORIAL_REVISIONS.KONTEN] || '').trim();
+    var category = String(revision[COL_EDITORIAL_REVISIONS.KATEGORI] || 'WARTA').toUpperCase();
+    var checked = validateEditorialPayload_(session, { kategori: category, judul: title, konten: content, status: 'DRAFT' }, existing[COL_EDITORIAL_HISTORY.KATEGORI]);
+    if (!checked.ok) return checked;
+    var schedulePayload = {
+      publish_at: revision[COL_EDITORIAL_REVISIONS.PUBLISH_AT] || '',
+      expire_at: revision[COL_EDITORIAL_REVISIONS.EXPIRE_AT] || '',
+      timezone: revision[COL_EDITORIAL_REVISIONS.TIMEZONE] || 'Asia/Jakarta'
+    };
+    var scheduleCheck = validateEditorialSchedulePayload_(schedulePayload);
+    if (!scheduleCheck.ok) return scheduleCheck;
+    var scheduleStorageCheck = validateEditorialScheduleStorage_(existing[COL_EDITORIAL_HISTORY.ID], schedulePayload);
+    if (!scheduleStorageCheck.ok) return scheduleStorageCheck;
+    var slugResult = ensureUniqueContentSlug_(slugify_(revision[COL_EDITORIAL_REVISIONS.SLUG] || title), existing[COL_EDITORIAL_HISTORY.ID], existingAccess.wilayah_id, false);
+    if (!slugResult.ok) return slugResult.error;
+
+    appendEditorialRevision_(existing, session, 'Sebelum pemulihan revisi ' + revision[COL_EDITORIAL_REVISIONS.REVISION_NO] + ': ' + reason);
+    var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+    var updateMap = {};
+    updateMap[COL_EDITORIAL_HISTORY.KATEGORI] = category;
+    updateMap[COL_EDITORIAL_HISTORY.JUDUL] = title;
+    updateMap[COL_EDITORIAL_HISTORY.KONTEN] = content;
+    updateMap[COL_EDITORIAL_HISTORY.STATUS] = 'DRAFT';
+    updateMap[COL_EDITORIAL_HISTORY.SLUG] = slugResult.slug;
+    updateMap[COL_EDITORIAL_HISTORY.AUTHOR] = session.username;
+    updateMap[COL_EDITORIAL_HISTORY.UPDATED_AT] = nowStr;
+    dbUpdate('Sheet_EditorialHistory', COL_EDITORIAL_HISTORY.ID, existing[COL_EDITORIAL_HISTORY.ID], updateMap);
+    var distributionWithdrawal = withdrawEditorialDistributionsForContent_(existing[COL_EDITORIAL_HISTORY.ID], session, 'Revisi dipulihkan sebagai draf');
+    if (!distributionWithdrawal.ok) return distributionWithdrawal.error;
+    var scheduleResult = upsertEditorialSchedule_(existing[COL_EDITORIAL_HISTORY.ID], existingAccess.wilayah_id, schedulePayload, session);
+    if (!scheduleResult.ok) return scheduleResult;
+    var saved = dbFindOne('Sheet_EditorialHistory', { id: existing[COL_EDITORIAL_HISTORY.ID] });
+    logAudit(session.userId, existingAccess.wilayah_id, 'RESTORE_PUBLIC_CONTENT_REVISION', 'EditorialCMS', saved[COL_EDITORIAL_HISTORY.ID], {
+      revision_id: revisionId,
+      revision_no: revision[COL_EDITORIAL_REVISIONS.REVISION_NO],
+      reason: reason,
+      status_after_restore: 'DRAFT'
+    });
+    return apiOk_({ content: mapPublicContentRow_(saved), revision_id: revisionId, message: 'Revisi dipulihkan sebagai draf untuk ditinjau sebelum terbit.' });
+  }, 10000);
+}
+
+function ensureUniqueContentSlug_(candidateSlug, currentId, wilayahId, isExplicitSlug) {
+  var existingBySlug = dbFind('Sheet_EditorialHistory', { slug: candidateSlug, wilayah_id: wilayahId });
   for (var i = 0; i < existingBySlug.length; i++) {
     if (String(existingBySlug[i][COL_EDITORIAL_HISTORY.ID]) !== String(currentId)) {
       if (isExplicitSlug) {
@@ -6475,13 +8992,42 @@ function ensureUniqueContentSlug_(candidateSlug, currentId, isExplicitSlug) {
   return { ok: true, slug: candidateSlug };
 }
 
+function validateEditorialPayload_(session, payload, existingCategory) {
+  var category = String((payload && payload.kategori) || existingCategory || 'WARTA').trim().toUpperCase();
+  var title = payload && payload.judul !== undefined ? String(payload.judul).trim() : '';
+  var content = payload && payload.konten !== undefined ? String(payload.konten).trim() : '';
+  if (session.role !== 'superadmin' && ['WARTA', 'AGENDA'].indexOf(category) === -1) {
+    return apiErr_('FORBIDDEN_ROLE', 'Editor wilayah hanya dapat mengelola berita dan agenda rutin. Materi lain perlu ditangani melalui proses penelaahan khusus.');
+  }
+  if (payload && payload.judul !== undefined && (!title || title.length > 180)) {
+    return apiErr_('VALIDATION', 'Judul wajib diisi dan maksimal 180 karakter.');
+  }
+  if (payload && payload.konten !== undefined && content.length > 20000) {
+    return apiErr_('VALIDATION', 'Isi konten maksimal 20.000 karakter.');
+  }
+  if (payload && payload.status !== undefined && ['DRAFT', 'PUBLISHED', 'UNPUBLISHED'].indexOf(String(payload.status).trim().toUpperCase()) === -1) {
+    return apiErr_('VALIDATION', 'Status publikasi tidak dikenal.');
+  }
+  var scheduleCheck = validateEditorialSchedulePayload_(payload);
+  if (!scheduleCheck.ok) return scheduleCheck;
+  if (payload && payload.change_reason !== undefined && String(payload.change_reason).trim().length > 240) return apiErr_('VALIDATION', 'Catatan perubahan maksimal 240 karakter.');
+  return { ok: true };
+}
+
 function handleSavePublicContent_(session, payload) {
-  var roleGuard = assertAllowedRoles_(session, ['superadmin']);
+  var roleGuard = assertPublicEditorialRole_(session);
   if (!roleGuard.ok) return roleGuard;
 
-  var wilGuard = assertAuthorizedWilayah_(session, payload && payload.wilayah_id);
+  if (!payload || !String(payload.wilayah_id || '').trim()) return apiErr_('VALIDATION', 'Unit wilayah konten wajib dipilih sebelum disimpan atau diterbitkan.');
+
+  var wilGuard = assertPublicEditorialTenant_(session, payload && payload.wilayah_id, null, false);
   if (!wilGuard.ok) return wilGuard;
   var wilayahId = wilGuard.wilayah_id;
+  var contentGuard = validateEditorialPayload_(session, payload, 'WARTA');
+  if (!contentGuard.ok) return contentGuard;
+  if (!String(payload && payload.judul || '').trim() || !String(payload && payload.konten || '').trim()) {
+    return apiErr_('VALIDATION', 'Judul dan isi konten wajib diisi.');
+  }
 
   return withScriptLock_(function() {
     var id = (payload && payload.id) || ('CMS-' + new Date().getTime() + '-' + Utilities.getUuid().substring(0, 4).toUpperCase());
@@ -6491,24 +9037,36 @@ function handleSavePublicContent_(session, payload) {
     var judulVal = (payload && payload.judul) || 'Maklumat Resmi APII';
     var hasExplicitSlug = Boolean(payload && payload.slug);
     var rawSlug = hasExplicitSlug ? slugify_(payload.slug) : slugify_(judulVal);
-    var slugCheck = ensureUniqueContentSlug_(rawSlug, id, hasExplicitSlug);
+    var slugCheck = ensureUniqueContentSlug_(rawSlug, id, wilayahId, hasExplicitSlug);
     if (!slugCheck.ok) return slugCheck.error;
     var slugVal = slugCheck.slug;
 
     var existing = dbFindOne('Sheet_EditorialHistory', { id: id });
     if (existing) {
-      var tenantGuard = assertRecordTenantAccess_(session, existing[COL_EDITORIAL_HISTORY.WILAYAH_ID]);
-      if (!tenantGuard.ok) return tenantGuard;
+      var existingAccess = getPublicEditorialForSession_(session, id);
+      if (!existingAccess.ok) return existingAccess.error;
+      existing = existingAccess.content;
+      if (String(existing[COL_EDITORIAL_HISTORY.WILAYAH_ID] || 'DPP_PUSAT') !== String(wilayahId)) {
+        return apiErr_('FORBIDDEN_TENANT', 'Konten yang sudah ada tidak dapat dipindahkan wilayah melalui penyimpanan biasa.');
+      }
+      var scheduleStorageCheck = validateEditorialScheduleStorage_(id, payload);
+      if (!scheduleStorageCheck.ok) return scheduleStorageCheck;
 
       var updateMap = {};
+      appendEditorialRevision_(existing, session, payload.change_reason || 'Pembaruan konten');
       if (payload.kategori !== undefined) updateMap[COL_EDITORIAL_HISTORY.KATEGORI] = payload.kategori;
       if (payload.judul !== undefined) updateMap[COL_EDITORIAL_HISTORY.JUDUL] = payload.judul;
       if (payload.konten !== undefined) updateMap[COL_EDITORIAL_HISTORY.KONTEN] = payload.konten;
       if (payload.status !== undefined) updateMap[COL_EDITORIAL_HISTORY.STATUS] = statusVal;
       if (payload.slug !== undefined) updateMap[COL_EDITORIAL_HISTORY.SLUG] = slugVal;
-      updateMap[COL_EDITORIAL_HISTORY.AUTHOR] = session.username;
       updateMap[COL_EDITORIAL_HISTORY.UPDATED_AT] = nowStr;
       dbUpdate('Sheet_EditorialHistory', COL_EDITORIAL_HISTORY.ID, id, updateMap);
+      if (String((updateMap[COL_EDITORIAL_HISTORY.STATUS] || existing[COL_EDITORIAL_HISTORY.STATUS]) || '').toUpperCase() !== 'PUBLISHED') {
+        var saveDistributionWithdrawal = withdrawEditorialDistributionsForContent_(id, session, 'Sumber konten tidak berstatus terbit');
+        if (!saveDistributionWithdrawal.ok) return saveDistributionWithdrawal.error;
+      }
+      var updateSchedule = upsertEditorialSchedule_(id, wilayahId, payload, session);
+      if (!updateSchedule.ok) return updateSchedule;
     } else {
       dbInsert('Sheet_EditorialHistory', [
         id,
@@ -6521,6 +9079,8 @@ function handleSavePublicContent_(session, payload) {
         statusVal,
         slugVal
       ]);
+      var createSchedule = upsertEditorialSchedule_(id, wilayahId, payload, session);
+      if (!createSchedule.ok) return createSchedule;
     }
 
     var saved = dbFindOne('Sheet_EditorialHistory', { id: id });
@@ -6533,7 +9093,7 @@ function handleSavePublicContent_(session, payload) {
 }
 
 function handleUpdatePublicContent_(session, payload) {
-  var roleGuard = assertAllowedRoles_(session, ['superadmin']);
+  var roleGuard = assertPublicEditorialRole_(session);
   if (!roleGuard.ok) return roleGuard;
 
   var id = payload && payload.id;
@@ -6542,24 +9102,31 @@ function handleUpdatePublicContent_(session, payload) {
   }
 
   return withScriptLock_(function() {
-    var existing = dbFindOne('Sheet_EditorialHistory', { id: id });
-    if (!existing) {
-      return apiErr_('NOT_FOUND', 'Konten publik tidak ditemukan.');
+    var existingAccess = getPublicEditorialForSession_(session, id);
+    if (!existingAccess.ok) return existingAccess.error;
+    var existing = existingAccess.content;
+    var targetWilayah = String(existing[COL_EDITORIAL_HISTORY.WILAYAH_ID] || 'DPP_PUSAT');
+    if (payload.wilayah_id !== undefined && String(payload.wilayah_id) !== targetWilayah) {
+      return apiErr_('FORBIDDEN_TENANT', 'Pemindahan konten lintas wilayah memerlukan alur khusus dan tidak dapat dilakukan lewat pembaruan biasa.');
     }
+    var contentGuard = validateEditorialPayload_(session, payload, existing[COL_EDITORIAL_HISTORY.KATEGORI]);
+    if (!contentGuard.ok) return contentGuard;
+    var scheduleStorageCheck = validateEditorialScheduleStorage_(id, payload);
+    if (!scheduleStorageCheck.ok) return scheduleStorageCheck;
 
     var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
     var updateMap = {};
+    appendEditorialRevision_(existing, session, payload.change_reason || 'Pembaruan konten');
     if (payload.kategori !== undefined) updateMap[COL_EDITORIAL_HISTORY.KATEGORI] = payload.kategori;
     if (payload.judul !== undefined) updateMap[COL_EDITORIAL_HISTORY.JUDUL] = payload.judul;
     if (payload.konten !== undefined) updateMap[COL_EDITORIAL_HISTORY.KONTEN] = payload.konten;
-    if (payload.wilayah_id !== undefined) updateMap[COL_EDITORIAL_HISTORY.WILAYAH_ID] = payload.wilayah_id;
     if (payload.status !== undefined) {
       var st = String(payload.status).toUpperCase();
       updateMap[COL_EDITORIAL_HISTORY.STATUS] = (st === 'UNPUBLISHED' || st === 'DRAFT') ? st : 'PUBLISHED';
     }
     if (payload.slug !== undefined) {
       var cleanSlug = slugify_(payload.slug);
-      var slugCheck = ensureUniqueContentSlug_(cleanSlug, id, true);
+      var slugCheck = ensureUniqueContentSlug_(cleanSlug, id, targetWilayah, true);
       if (!slugCheck.ok) return slugCheck.error;
       updateMap[COL_EDITORIAL_HISTORY.SLUG] = slugCheck.slug;
     }
@@ -6567,6 +9134,12 @@ function handleUpdatePublicContent_(session, payload) {
     updateMap[COL_EDITORIAL_HISTORY.UPDATED_AT] = nowStr;
 
     dbUpdate('Sheet_EditorialHistory', COL_EDITORIAL_HISTORY.ID, id, updateMap);
+    if (String((updateMap[COL_EDITORIAL_HISTORY.STATUS] || existing[COL_EDITORIAL_HISTORY.STATUS]) || '').toUpperCase() !== 'PUBLISHED') {
+      var updateDistributionWithdrawal = withdrawEditorialDistributionsForContent_(id, session, 'Sumber konten tidak berstatus terbit');
+      if (!updateDistributionWithdrawal.ok) return updateDistributionWithdrawal.error;
+    }
+    var scheduleResult = upsertEditorialSchedule_(id, targetWilayah, payload, session);
+    if (!scheduleResult.ok) return scheduleResult;
     var saved = dbFindOne('Sheet_EditorialHistory', { id: id });
     logAudit(session.userId, saved[COL_EDITORIAL_HISTORY.WILAYAH_ID], 'UPDATE_PUBLIC_CONTENT', 'EditorialCMS', id, {
       judul: saved[COL_EDITORIAL_HISTORY.JUDUL],
@@ -6594,6 +9167,11 @@ function handleDeletePublicContent_(session, payload) {
     if (!existing) {
       return apiErr_('NOT_FOUND', 'Konten publik tidak ditemukan.');
     }
+    var tenantGuard = assertPublicEditorialTenant_(session, null, existing[COL_EDITORIAL_HISTORY.WILAYAH_ID], false);
+    if (!tenantGuard.ok) return tenantGuard;
+
+    var deleteDistributionWithdrawal = withdrawEditorialDistributionsForContent_(id, session, 'Konten sumber dihapus');
+    if (!deleteDistributionWithdrawal.ok) return deleteDistributionWithdrawal.error;
 
     var deleted = dbDelete('Sheet_EditorialHistory', COL_EDITORIAL_HISTORY.ID, id);
     if (!deleted) {
@@ -6613,19 +9191,39 @@ function handleDeletePublicContent_(session, payload) {
 }
 
 function handleGetWilayahList_() {
-  var raw = dbFind('Sheet_Wilayah', { is_active: 'TRUE' });
-  return apiOk_({ list: raw.map(mapWilayahRow_) });
+  var decisions = wilayahDecisionMap_();
+  var raw = dbFind('Sheet_Wilayah', { is_active: 'TRUE' }).filter(function(row) {
+    var state = decisions[row[COL_WILAYAH.ID]];
+    return !state || state.phase === 'LIVE' || state.phase === 'PAUSED';
+  });
+  var aliases = dbFind('Sheet_Wilayah_Aliases', null) || [];
+  return apiOk_({ list: raw.map(function(row) {
+    var dto = mapWilayahRow_(row);
+    dto.slug_aliases = aliases.filter(function(alias) { return String(alias[COL_WILAYAH_ALIASES.WILAYAH_ID] || '') === String(row[COL_WILAYAH.ID]); }).map(function(alias) { return String(alias[COL_WILAYAH_ALIASES.SLUG] || '').toLowerCase(); });
+    return dto;
+  }) });
 }
 
 function handleRecordVisitor_(payload) {
+  var requestedWilayah = payload && payload.wilayah_id ? String(payload.wilayah_id) : 'DPP_PUSAT';
+  var wilayahId = resolvePublicWilayahId_(requestedWilayah);
+  if (!wilayahId) return apiErr_('NOT_FOUND', 'Situs wilayah tidak ditemukan atau tidak aktif.');
+  var rawPage = String((payload && payload.page_viewed) || '/').split('?')[0].replace(/[\u0000-\u001F\u007F]/g, '').substring(0, 120);
+  if (rawPage.charAt(0) !== '/' && rawPage.charAt(0) !== '#') rawPage = '/';
+  var ua = String((payload && payload.user_agent) || '');
+  var agentFamily = /Edg\//i.test(ua) ? 'Edge'
+    : /Firefox\//i.test(ua) ? 'Firefox'
+      : /(Chrome|CriOS)\//i.test(ua) ? 'Chrome'
+        : /(Safari|Mobile)\//i.test(ua) ? 'Safari'
+          : 'Lainnya';
   var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
   dbInsert('Sheet_Visitors', [
-    'VIS-' + new Date().getTime(),
-    (payload && payload.wilayah_id) || 'DPP_PUSAT',
+    'VIS-' + Utilities.getUuid(),
+    wilayahId,
     nowStr,
-    (payload && payload.ip_hash) || 'anon',
-    (payload && payload.user_agent) || '',
-    (payload && payload.page_viewed) || '/'
+    'anon',
+    agentFamily,
+    rawPage
   ]);
   return apiOk_({ recorded: true });
 }
@@ -6641,7 +9239,7 @@ function handleGetDashboardStats_(session, targetWilayah) {
   var pendaftarCount = dbFind('Sheet_Pendaftar', filter).length;
   var keuangan = handleGetKeuanganList_(session, { wilayah_id: wil });
   var saldoObj = keuangan.ok && keuangan.data ? keuangan.data.saldo : { total: 0, zakat: 0, infaq_dakwah: 0, wakaf: 0, amil_operasional: 0 };
-  var driveState = computeDriveVaultState_(wil, '');
+  var driveState = computeDriveVaultState_(wil, '', session);
 
   return apiOk_({
     stats: {
@@ -6774,9 +9372,10 @@ function handleGetNationalOverview_(session) {
 
   var todayStart = getJakartaTodayStart_();
   var upcomingAgendaIds = {};
+  var editorialScheduleMap = getEditorialScheduleMap_();
   for (var c = 0; c < cmsRows.length; c++) {
     var cr = cmsRows[c];
-    if (String(cr[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase() === 'AGENDA' && isPublicPublishedRow_(cr)) {
+    if (String(cr[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase() === 'AGENDA' && isPublicPublishedRow_(cr, editorialScheduleMap)) {
       var evDate = extractAgendaEventDate_(cr);
       if (!evDate || isNaN(evDate.getTime()) || evDate.getTime() >= todayStart.getTime()) {
         upcomingAgendaIds[String(cr[COL_EDITORIAL_HISTORY.ID] || '')] = true;
@@ -6851,7 +9450,7 @@ function handleEscalateToDpp_(session, payload) {
       tujuanDivisi = 'umum';
     }
 
-    var tenantGuard = assertRecordTenantAccess_(session, recWilayah);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, recWilayah, 'Rekod eskalasi tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     var existingEsk = dbFindOne('Sheet_Surat_Masuk', { no_surat_asli: recordId, wilayah_id: 'DPP_PUSAT' });
@@ -6958,77 +9557,59 @@ function handleSaveUser_(session, payload) {
     var existing = dbFindOne('Sheet_Users', { user_id: userId });
     var tempPassword = null;
 
-    if (existing) {
-      var updateMap = {};
-      if (payload.wilayah_id !== undefined) updateMap[COL_USERS.WILAYAH_ID] = payload.wilayah_id;
-      if (payload.username !== undefined) {
-        var dupOnEdit = dbFindOne('Sheet_Users', { username: payload.username });
-        if (dupOnEdit && String(dupOnEdit[COL_USERS.USER_ID]) !== String(userId)) {
-          return apiErr_('VALIDATION', 'Username "' + payload.username + '" sudah digunakan pengguna lain.');
-        }
-        updateMap[COL_USERS.USERNAME] = payload.username;
-      }
-      if (payload.fullname !== undefined || payload.full_name !== undefined) {
-        updateMap[COL_USERS.FULLNAME] = payload.fullname !== undefined ? payload.fullname : payload.full_name;
-      }
-      if (payload.email !== undefined) updateMap[COL_USERS.EMAIL] = payload.email;
-      if (payload.phone !== undefined) updateMap[COL_USERS.PHONE] = payload.phone;
-      if (payload.role !== undefined) updateMap[COL_USERS.ROLE] = payload.role;
-      if (payload.divisi !== undefined) updateMap[COL_USERS.DIVISI] = payload.divisi;
-      if (payload.is_active !== undefined) updateMap[COL_USERS.IS_ACTIVE] = isActiveStr;
+    // Role/tenant/division currently live as one mutable tuple on Sheet_Users.
+    // Do not let a Superadmin grant or transfer authority through profile CRUD:
+    // the approved design requires a separately approved, auditable mandate.
+    if (!existing) {
+      return apiErr_('MANDATE_APPROVAL_REQUIRED', 'Akun baru dengan jabatan atau wilayah belum dapat dibuat melalui pengelolaan pengguna. Tunggu alur mandat dengan keputusan dan pengesahan resmi.');
+    }
+    var currentRole = String(existing[COL_USERS.ROLE] || 'anggota_divisi').trim().toLowerCase();
+    var currentWilayah = String(existing[COL_USERS.WILAYAH_ID] || 'DPP_PUSAT').trim().toUpperCase();
+    var currentDivisi = String(existing[COL_USERS.DIVISI] || '').trim().toLowerCase();
+    var requestedRole = payload.role !== undefined ? String(payload.role || '').trim().toLowerCase() : currentRole;
+    var requestedWilayah = payload.wilayah_id !== undefined ? String(payload.wilayah_id || '').trim().toUpperCase() : currentWilayah;
+    var requestedDivisi = payload.divisi !== undefined ? String(payload.divisi || '').trim().toLowerCase() : currentDivisi;
+    if (requestedRole !== currentRole || requestedWilayah !== currentWilayah || requestedDivisi !== currentDivisi) {
+      return apiErr_('MANDATE_APPROVAL_REQUIRED', 'Perubahan jabatan, divisi, atau wilayah memerlukan mandat dengan keputusan dan pengesahan resmi. Perubahan kewenangan belum dapat dilakukan dari pengelolaan profil.');
+    }
 
-      if (payload.reset_password === true || payload.password) {
-        if (payload.password) {
-          var updPwdStr = String(payload.password);
-          if (updPwdStr.length < 6 || !/[A-Za-z]/.test(updPwdStr) || !/[0-9]/.test(updPwdStr)) {
-            return apiErr_('VALIDATION', 'Kata sandi sementara minimal 6 karakter alfanumerik (huruf dan angka).');
-          }
-        }
-        tempPassword = payload.password || generateRandomPassword_(12);
-        updateMap[COL_USERS.PASSWORD_HASH] = hashPassword_(tempPassword);
-        updateMap[COL_USERS.MUST_CHANGE_PASSWORD] = 'TRUE';
-        revokeAllUserSessions_(userId);
-        revokeAllUserSessions_(existing[COL_USERS.USERNAME]);
+    var updateMap = {};
+    if (payload.wilayah_id !== undefined) updateMap[COL_USERS.WILAYAH_ID] = payload.wilayah_id;
+    if (payload.username !== undefined) {
+      var dupOnEdit = dbFindOne('Sheet_Users', { username: payload.username });
+      if (dupOnEdit && String(dupOnEdit[COL_USERS.USER_ID]) !== String(userId)) {
+        return apiErr_('VALIDATION', 'Username "' + payload.username + '" sudah digunakan pengguna lain.');
       }
+      updateMap[COL_USERS.USERNAME] = payload.username;
+    }
+    if (payload.fullname !== undefined || payload.full_name !== undefined) {
+      updateMap[COL_USERS.FULLNAME] = payload.fullname !== undefined ? payload.fullname : payload.full_name;
+    }
+    if (payload.email !== undefined) updateMap[COL_USERS.EMAIL] = payload.email;
+    if (payload.phone !== undefined) updateMap[COL_USERS.PHONE] = payload.phone;
+    if (payload.role !== undefined) updateMap[COL_USERS.ROLE] = payload.role;
+    if (payload.divisi !== undefined) updateMap[COL_USERS.DIVISI] = payload.divisi;
+    if (payload.is_active !== undefined) updateMap[COL_USERS.IS_ACTIVE] = isActiveStr;
 
-      dbUpdate('Sheet_Users', COL_USERS.USER_ID, userId, updateMap);
-
-      if (payload.is_active !== undefined && isActiveStr === 'FALSE') {
-        revokeAllUserSessions_(userId);
-        revokeAllUserSessions_(existing[COL_USERS.USERNAME]);
-      }
-    } else {
-      if (!payload.username || !(payload.fullname || payload.full_name)) {
-        return apiErr_('VALIDATION', 'Username dan nama lengkap wajib diisi untuk pengguna baru.');
-      }
-      var dupUsername = dbFindOne('Sheet_Users', { username: payload.username });
-      if (dupUsername) {
-        return apiErr_('VALIDATION', 'Username "' + payload.username + '" sudah terdaftar.');
-      }
+    if (payload.reset_password === true || payload.password) {
       if (payload.password) {
-        var newPwdStr = String(payload.password);
-        if (newPwdStr.length < 6 || !/[A-Za-z]/.test(newPwdStr) || !/[0-9]/.test(newPwdStr)) {
+        var updPwdStr = String(payload.password);
+        if (updPwdStr.length < 6 || !/[A-Za-z]/.test(updPwdStr) || !/[0-9]/.test(updPwdStr)) {
           return apiErr_('VALIDATION', 'Kata sandi sementara minimal 6 karakter alfanumerik (huruf dan angka).');
         }
       }
       tempPassword = payload.password || generateRandomPassword_(12);
-      var passwordHash = hashPassword_(tempPassword);
+      updateMap[COL_USERS.PASSWORD_HASH] = hashPassword_(tempPassword);
+      updateMap[COL_USERS.MUST_CHANGE_PASSWORD] = 'TRUE';
+      revokeAllUserSessions_(userId);
+      revokeAllUserSessions_(existing[COL_USERS.USERNAME]);
+    }
 
-      dbInsert('Sheet_Users', [
-        userId,
-        payload.wilayah_id || 'DPP_PUSAT',
-        payload.username,
-        payload.fullname || payload.full_name,
-        payload.email || '',
-        payload.phone || '',
-        passwordHash,
-        payload.role || 'anggota_divisi',
-        'STANDARD',
-        isActiveStr,
-        nowStr,
-        payload.divisi || '',
-        'TRUE'
-      ]);
+    dbUpdate('Sheet_Users', COL_USERS.USER_ID, userId, updateMap);
+
+    if (payload.is_active !== undefined && isActiveStr === 'FALSE') {
+      revokeAllUserSessions_(userId);
+      revokeAllUserSessions_(existing[COL_USERS.USERNAME]);
     }
 
     var savedUser = dbFindOne('Sheet_Users', { user_id: userId });
@@ -7046,6 +9627,194 @@ function handleSaveUser_(session, payload) {
     }
     return apiOk_(responseData);
   }, 10000);
+}
+
+function getMandateEvidenceHash_(fileId) {
+  var id = String(fileId || '').trim();
+  if (!id) return null;
+  var vault = dbFindOne('Sheet_Vault_Files', { file_id: id, wilayah_id: 'DPP_PUSAT' });
+  if (!vault || String(vault[COL_VAULT_FILES.ACCESS] || '').toUpperCase() !== 'PRIVATE' || (Number(vault[COL_VAULT_FILES.SIZE_BYTES]) || 0) > 5 * 1024 * 1024) return null;
+  try {
+    var bytes = DriveApp.getFileById(id).getBlob().getBytes();
+    return sha256HexBytes_(bytes);
+  } catch (err) {
+    return null;
+  }
+}
+
+function mapMandateRow_(row) {
+  var user = row ? dbFindOne('Sheet_Users', { user_id: row[COL_MANDATES.USER_ID] }) : null;
+  return {
+    mandate_id: row[COL_MANDATES.ID],
+    user_id: row[COL_MANDATES.USER_ID],
+    fullname: user ? (user[COL_USERS.FULLNAME] || user[COL_USERS.USERNAME]) : '',
+    username: user ? user[COL_USERS.USERNAME] : '',
+    role: row[COL_MANDATES.ROLE],
+    wilayah_id: row[COL_MANDATES.WILAYAH_ID],
+    divisi: row[COL_MANDATES.DIVISI] || '',
+    status: row[COL_MANDATES.STATUS],
+    valid_from: row[COL_MANDATES.VALID_FROM] || '',
+    valid_until: row[COL_MANDATES.VALID_UNTIL] || '',
+    decision_id: row[COL_MANDATES.DECISION_ID],
+    proposed_by: row[COL_MANDATES.PROPOSED_BY],
+    approved_by: row[COL_MANDATES.APPROVED_BY] || '',
+    approved_at: row[COL_MANDATES.APPROVED_AT] || '',
+    version: row[COL_MANDATES.VERSION]
+  };
+}
+
+function handleGetMandates_(session) {
+  if (!session || !session.valid) return apiErr_('AUTH_EXPIRED', 'Sesi pengurus tidak valid.');
+  var isManager = session.role === 'superadmin' || (session.wilayahId === 'DPP_PUSAT' && (session.role === 'ketua' || session.role === 'sekretaris'));
+  if (!isManager) return apiErr_('FORBIDDEN_ROLE', 'Daftar mandat hanya dapat diakses Superadmin dan pimpinan DPP yang ditunjuk.');
+  var rows = dbFind('Sheet_Mandates', null, 1000);
+  return apiOk_({ list: rows.map(mapMandateRow_) });
+}
+
+function handleProposeMandate_(session, payload) {
+  var guard = assertAllowedRoles_(session, ['superadmin']);
+  if (!guard.ok) return guard;
+  if (String(session.wilayahId || '') !== 'DPP_PUSAT') return apiErr_('FORBIDDEN_TENANT', 'Usulan mandat hanya dapat diajukan dari ruang kerja DPP Pusat.');
+  var userId = String(payload && payload.user_id || '').trim();
+  var role = String(payload && payload.role || '').trim().toLowerCase();
+  var tenantId = String(payload && payload.wilayah_id || '').trim();
+  var divisi = String(payload && payload.divisi || '').trim().toLowerCase();
+  var validFrom = String(payload && payload.valid_from || '').trim();
+  var validUntil = String(payload && payload.valid_until || '').trim();
+  var referenceNo = String(payload && payload.reference_no || '').trim();
+  var meetingDate = String(payload && payload.meeting_date || '').trim();
+  var summary = String(payload && payload.summary || '').trim();
+  var evidenceFileId = String(payload && payload.evidence_file_id || '').trim();
+  var allowedRoles = ['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas', 'ketua_divisi', 'anggota_divisi'];
+  var allowedDivisions = ['humas', 'litbang', 'sosmed', 'dakwah', 'bisnis', 'hukum', 'umum'];
+  if (!userId || allowedRoles.indexOf(role) === -1 || !tenantId || !validFrom || !referenceNo || !meetingDate || !summary || !evidenceFileId) {
+    return apiErr_('VALIDATION', 'Orang, jabatan, wilayah, tanggal mulai, nomor keputusan, tanggal rapat, ringkasan, dan bukti privat wajib diisi.');
+  }
+  var meetingDateValue = parseDateString_(meetingDate);
+  if (!meetingDateValue || isNaN(meetingDateValue.getTime()) || referenceNo.length > 120 || summary.length > 1000) return apiErr_('VALIDATION', 'Tanggal rapat, nomor keputusan, atau ringkasan tidak valid/panjang.');
+  if ((role === 'ketua_divisi' || role === 'anggota_divisi') && allowedDivisions.indexOf(divisi) === -1) return apiErr_('VALIDATION', 'Divisi mandat tidak dikenal.');
+  if (role !== 'ketua_divisi' && role !== 'anggota_divisi') divisi = '';
+  if (role === 'superadmin' && tenantId !== 'DPP_PUSAT') return apiErr_('VALIDATION', 'Mandat Superadmin hanya berlaku pada DPP Pusat.');
+  var startDate = parseDateString_(validFrom);
+  var endDate = validUntil ? parseDateString_(validUntil) : null;
+  if (!startDate || isNaN(startDate.getTime()) || (validUntil && (!endDate || isNaN(endDate.getTime()) || endDate.getTime() < startDate.getTime()))) {
+    return apiErr_('VALIDATION', 'Rentang masa mandat tidak valid. Gunakan tanggal dd-MM-yyyy atau ISO.');
+  }
+  var targetUser = dbFindOne('Sheet_Users', { user_id: userId });
+  var targetTenant = dbFindOne('Sheet_Wilayah', { id: tenantId });
+  if (!targetUser || !isTrueFlag_(targetUser[COL_USERS.IS_ACTIVE])) return apiErr_('NOT_FOUND', 'Akun aktif untuk penerima mandat tidak ditemukan.');
+  if (!targetTenant || !isTrueFlag_(targetTenant[COL_WILAYAH.IS_ACTIVE])) return apiErr_('TENANT_INACTIVE', 'Wilayah mandat tidak aktif.');
+  var evidenceHash = getMandateEvidenceHash_(evidenceFileId);
+  if (!evidenceHash) return apiErr_('MANDATE_EVIDENCE_INVALID', 'Bukti keputusan harus berada di Vault DPP dengan akses privat dan dapat dibaca.');
+
+  return withScriptLock_(function() {
+    var existing = dbFind('Sheet_Mandates', { user_id: userId }) || [];
+    var duplicate = existing.some(function(row) {
+      var status = String(row[COL_MANDATES.STATUS] || '').toUpperCase();
+      return ['PENDING_APPROVAL', 'ACTIVE'].indexOf(status) !== -1 && String(row[COL_MANDATES.ROLE] || '').toLowerCase() === role && String(row[COL_MANDATES.WILAYAH_ID] || '') === tenantId && String(row[COL_MANDATES.DIVISI] || '').toLowerCase() === divisi;
+    });
+    if (duplicate) return apiErr_('MANDATE_DUPLICATE', 'Mandat yang sama sudah aktif atau sedang menunggu pengesahan.');
+    var now = new Date();
+    var nowStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+    var decisionId = 'MDEC-' + Utilities.getUuid().replace(/-/g, '').substring(0, 16).toUpperCase();
+    var mandateId = 'MND-' + Utilities.getUuid().replace(/-/g, '').substring(0, 16).toUpperCase();
+    dbInsert('Sheet_MandateDecisions', [decisionId, referenceNo, meetingDate, summary, evidenceFileId, evidenceHash, session.userId, 'PENDING_APPROVAL', nowStr, nowStr]);
+    dbInsert('Sheet_Mandates', [mandateId, userId, role, tenantId, divisi, 'PENDING_APPROVAL', validFrom, validUntil, decisionId, session.userId, '', '', '', '', '1', nowStr, nowStr]);
+    logAudit(session.userId, 'DPP_PUSAT', 'MANDATE_PROPOSED', 'Mandate', mandateId, { role: role, wilayah_id: tenantId, decision_id: decisionId });
+    return apiOk_({ mandate: mapMandateRow_(dbFindOne('Sheet_Mandates', { mandate_id: mandateId })), message: 'Usulan mandat dicatat dan menunggu pengesahan pimpinan DPP.' });
+  }, 10000);
+}
+
+function handleDecideMandate_(session, payload) {
+  var guard = assertAllowedRoles_(session, ['ketua', 'sekretaris']);
+  if (!guard.ok) return guard;
+  if (String(session.wilayahId || '') !== 'DPP_PUSAT') return apiErr_('FORBIDDEN_TENANT', 'Pengesahan mandat hanya dapat dilakukan dari DPP Pusat.');
+  var decisionId = String(payload && payload.decision_id || '').trim();
+  var mandateId = String(payload && payload.mandate_id || '').trim();
+  var action = String(payload && payload.action || '').trim().toUpperCase();
+  var reason = String(payload && payload.reason || '').trim();
+  if (!decisionId || !mandateId || ['APPROVE', 'REJECT'].indexOf(action) === -1 || (action === 'REJECT' && !reason)) return apiErr_('VALIDATION', 'Keputusan, mandat, tindakan, dan alasan penolakan yang jelas wajib diisi.');
+  var outcome = withScriptLock_(function() {
+    var decision = dbFindOne('Sheet_MandateDecisions', { decision_id: decisionId });
+    var mandate = dbFindOne('Sheet_Mandates', { mandate_id: mandateId });
+    if (!decision || !mandate || String(mandate[COL_MANDATES.DECISION_ID]) !== decisionId) return apiErr_('NOT_FOUND', 'Usulan mandat tidak ditemukan.');
+    var decisionStatus = String(decision[COL_MANDATE_DECISIONS.STATUS] || '').toUpperCase();
+    var mandateStatus = String(mandate[COL_MANDATES.STATUS] || '').toUpperCase();
+    var recipientId = String(mandate[COL_MANDATES.USER_ID] || '');
+    var proposerId = String(mandate[COL_MANDATES.PROPOSED_BY] || '');
+    if (!session.userId || String(session.userId) === recipientId || String(session.userId) === proposerId) return apiErr_('MANDATE_APPROVAL_CONFLICT', 'Pengesah harus berbeda dari pengaju dan penerima mandat.');
+    var approvalId = 'MAPR-' + sha256Hex_(decisionId + '|' + mandateId + '|' + session.userId).substring(0, 20).toUpperCase();
+    var existingApproval = dbFindOne('Sheet_MandateApprovals', { approval_id: approvalId });
+    var finalDecisionStatus = action === 'APPROVE' ? 'APPROVED' : 'REJECTED';
+    var finalMandateStatus = action === 'APPROVE' ? 'ACTIVE' : 'REJECTED';
+    if (decisionStatus !== 'PENDING_APPROVAL' && mandateStatus !== 'PENDING_APPROVAL') {
+      if (decisionStatus === finalDecisionStatus && mandateStatus === finalMandateStatus && existingApproval && String(existingApproval[COL_MANDATE_APPROVALS.ACTION] || '').toUpperCase() === action) {
+        return apiOk_({ mandate_id: mandateId, status: finalMandateStatus, message: action === 'APPROVE' ? 'Mandat sudah disahkan.' : 'Usulan mandat sudah ditolak.' });
+      }
+      return apiErr_('STALE_RECORD', 'Usulan mandat sudah diputuskan. Muat ulang daftar.');
+    }
+    if ((decisionStatus !== 'PENDING_APPROVAL' && decisionStatus !== finalDecisionStatus) || (mandateStatus !== 'PENDING_APPROVAL' && mandateStatus !== finalMandateStatus)) return apiErr_('STALE_RECORD', 'Usulan mandat sudah diputuskan atau berubah. Muat ulang daftar.');
+    var currentHash = getMandateEvidenceHash_(decision[COL_MANDATE_DECISIONS.EVIDENCE_FILE_ID]);
+    if (!currentHash || currentHash !== String(decision[COL_MANDATE_DECISIONS.EVIDENCE_SHA256] || '')) return apiErr_('MANDATE_EVIDENCE_INVALID', 'Bukti keputusan hilang, berubah, atau tidak lagi privat.');
+    var targetUser = dbFindOne('Sheet_Users', { user_id: recipientId });
+    var targetTenant = dbFindOne('Sheet_Wilayah', { id: mandate[COL_MANDATES.WILAYAH_ID] });
+    if (!targetUser || !isTrueFlag_(targetUser[COL_USERS.IS_ACTIVE]) || !targetTenant || !isTrueFlag_(targetTenant[COL_WILAYAH.IS_ACTIVE])) return apiErr_('STALE_RECORD', 'Akun penerima atau wilayah sudah tidak aktif.');
+    if (existingApproval && String(existingApproval[COL_MANDATE_APPROVALS.ACTION] || '').toUpperCase() !== action) return apiErr_('STALE_RECORD', 'Keputusan pengesah sebelumnya tidak dapat diganti.');
+    if (!existingApproval) dbInsert('Sheet_MandateApprovals', [approvalId, decisionId, mandateId, session.userId, action, reason, Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss')]);
+    var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+    var nextDecisionStatus = finalDecisionStatus;
+    var nextMandateStatus = finalMandateStatus;
+    if (mandateStatus === 'PENDING_APPROVAL') {
+      var mandateUpdate = {};
+      mandateUpdate[COL_MANDATES.STATUS] = nextMandateStatus;
+      mandateUpdate[COL_MANDATES.APPROVED_BY] = action === 'APPROVE' ? session.userId : '';
+      mandateUpdate[COL_MANDATES.APPROVED_AT] = action === 'APPROVE' ? nowStr : '';
+      mandateUpdate[COL_MANDATES.VERSION] = String((Number(mandate[COL_MANDATES.VERSION]) || 1) + 1);
+      mandateUpdate[COL_MANDATES.UPDATED_AT] = nowStr;
+      dbUpdate('Sheet_Mandates', COL_MANDATES.ID, mandateId, mandateUpdate);
+    }
+    var decisionUpdate = {};
+    if (decisionStatus === 'PENDING_APPROVAL') {
+      decisionUpdate[COL_MANDATE_DECISIONS.STATUS] = nextDecisionStatus;
+      decisionUpdate[COL_MANDATE_DECISIONS.UPDATED_AT] = nowStr;
+      dbUpdate('Sheet_MandateDecisions', COL_MANDATE_DECISIONS.ID, decisionId, decisionUpdate);
+    }
+    logAudit(session.userId, 'DPP_PUSAT', action === 'APPROVE' ? 'MANDATE_APPROVED' : 'MANDATE_REJECTED', 'Mandate', mandateId, { decision_id: decisionId, recipient_user_id: recipientId });
+    return apiOk_({ mandate_id: mandateId, status: nextMandateStatus, message: action === 'APPROVE' ? 'Mandat disahkan. Pengguna perlu masuk ulang untuk memakai mandat tersebut.' : 'Usulan mandat ditolak.' });
+  }, 10000);
+  if (outcome && outcome.ok && outcome.data && outcome.data.status === 'ACTIVE') {
+    var approvedMandate = dbFindOne('Sheet_Mandates', { mandate_id: mandateId });
+    if (approvedMandate) revokeAllUserSessions_(approvedMandate[COL_MANDATES.USER_ID]);
+  }
+  return outcome;
+}
+
+function handleRevokeMandate_(session, payload) {
+  var guard = assertAllowedRoles_(session, ['superadmin', 'ketua', 'sekretaris']);
+  if (!guard.ok) return guard;
+  if (String(session.wilayahId || '') !== 'DPP_PUSAT') return apiErr_('FORBIDDEN_TENANT', 'Pencabutan mandat hanya dapat dilakukan dari DPP Pusat.');
+  var mandateId = String(payload && payload.mandate_id || '').trim();
+  var reason = String(payload && payload.reason || '').trim();
+  if (!mandateId || reason.length < 8 || reason.length > 500) return apiErr_('VALIDATION', 'ID mandat dan alasan pencabutan 8–500 karakter wajib diisi.');
+  var outcome = withScriptLock_(function() {
+    var mandate = dbFindOne('Sheet_Mandates', { mandate_id: mandateId });
+    if (!mandate) return apiErr_('NOT_FOUND', 'Mandat tidak ditemukan.');
+    if (String(mandate[COL_MANDATES.STATUS] || '').toUpperCase() !== 'ACTIVE') return apiErr_('STALE_RECORD', 'Mandat tidak aktif atau sudah dicabut.');
+    var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
+    var approvalId = 'MREV-' + sha256Hex_(mandateId + '|' + session.userId + '|' + nowStr).substring(0, 20).toUpperCase();
+    dbInsert('Sheet_MandateApprovals', [approvalId, mandate[COL_MANDATES.DECISION_ID], mandateId, session.userId, 'REVOKE', reason, nowStr]);
+    var update = {};
+    update[COL_MANDATES.STATUS] = 'REVOKED';
+    update[COL_MANDATES.REVOKED_BY] = session.userId;
+    update[COL_MANDATES.REVOKED_AT] = nowStr;
+    update[COL_MANDATES.VERSION] = String((Number(mandate[COL_MANDATES.VERSION]) || 1) + 1);
+    update[COL_MANDATES.UPDATED_AT] = nowStr;
+    dbUpdate('Sheet_Mandates', COL_MANDATES.ID, mandateId, update);
+    logAudit(session.userId, 'DPP_PUSAT', 'MANDATE_REVOKED', 'Mandate', mandateId, { decision_id: mandate[COL_MANDATES.DECISION_ID], reason: reason });
+    return apiOk_({ mandate_id: mandateId, status: 'REVOKED', user_id: mandate[COL_MANDATES.USER_ID], message: 'Mandat dicabut dan semua sesi pengguna akan diminta masuk ulang.' });
+  }, 10000);
+  if (outcome && outcome.ok && outcome.data && outcome.data.user_id) revokeAllUserSessions_(outcome.data.user_id);
+  return outcome;
 }
 
 function handleToggleUserStatus_(session, payload) {
@@ -7109,8 +9878,10 @@ function handleRegisterNewWilayah_(session, payload) {
     var nama = (payload && (payload.nama || payload.name)) || ('DPW ' + cleanCode);
     var kode = (payload && (payload.kode || payload.code)) || ('DPW-' + cleanCode);
     var slug = String((payload && payload.slug) || cleanCode).trim().toLowerCase();
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 63) return apiErr_('VALIDATION', 'Slug wilayah hanya boleh berisi huruf kecil, angka dan tanda hubung.');
     var dupSlug = dbFindOne('Sheet_Wilayah', { slug: slug });
-    if (dupSlug) {
+    var reservedSlug = dbFindOne('Sheet_Wilayah_Aliases', { slug: slug });
+    if (dupSlug || reservedSlug) {
       return apiErr_('VALIDATION', 'Slug wilayah "' + slug + '" sudah digunakan wilayah lain.');
     }
     var alamat = (payload && (payload.alamat || payload.address)) || (payload && payload.city ? ('Sekretariat DPW APII, ' + payload.city) : '');
@@ -7121,14 +9892,14 @@ function handleRegisterNewWilayah_(session, payload) {
       kode,
       slug,
       alamat,
-      'TRUE'
+      'FALSE'
     ]);
 
     var saved = dbFindOne('Sheet_Wilayah', { id: id });
     logAudit(session.userId, 'DPP_PUSAT', 'REGISTER_TENANT_WILAYAH', 'Wilayah', id, { nama: nama, slug: slug });
     return apiOk_({
       wilayah: mapWilayahRow_(saved),
-      message: 'DPW baru berhasil didaftarkan ke jaringan multi-tenant nasional.'
+      message: 'Draf DPW disimpan. Sekretaris DPP dapat mengajukan pembukaan portal.'
     });
   }, 10000);
 }
@@ -7152,28 +9923,41 @@ function handleUpdateWilayah_(session, payload) {
       return apiErr_('NOT_FOUND', 'Data wilayah "' + targetId + '" tidak ditemukan.');
     }
 
+    if (payload.is_active !== undefined || payload.isActive !== undefined) {
+      return apiErr_('DECISION_REQUIRED', 'Gunakan alur keputusan wilayah untuk mengubah status.');
+    }
     var updateMap = {};
     if (payload.nama !== undefined || payload.name !== undefined) {
       updateMap[COL_WILAYAH.NAMA] = payload.nama !== undefined ? payload.nama : payload.name;
     }
-    if (payload.kode !== undefined || payload.code !== undefined) {
-      updateMap[COL_WILAYAH.KODE] = payload.kode !== undefined ? payload.kode : payload.code;
-    }
     if (payload.slug !== undefined) {
       var cleanUpdSlug = String(payload.slug).trim().toLowerCase();
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cleanUpdSlug) || cleanUpdSlug.length > 63) return apiErr_('VALIDATION', 'Slug wilayah hanya boleh berisi huruf kecil, angka dan tanda hubung.');
       var dupUpdSlug = dbFindOne('Sheet_Wilayah', { slug: cleanUpdSlug });
       if (dupUpdSlug && String(dupUpdSlug[COL_WILAYAH.ID]) !== String(targetId)) {
         return apiErr_('VALIDATION', 'Slug wilayah "' + cleanUpdSlug + '" sudah digunakan wilayah lain.');
+      }
+      var reservedUpdSlug = dbFindOne('Sheet_Wilayah_Aliases', { slug: cleanUpdSlug });
+      if (reservedUpdSlug && String(reservedUpdSlug[COL_WILAYAH_ALIASES.WILAYAH_ID]) !== String(targetId)) return apiErr_('VALIDATION', 'Slug wilayah "' + cleanUpdSlug + '" telah dipakai sebagai alamat lama wilayah lain.');
+      var previousSlug = String(existing[COL_WILAYAH.SLUG] || '').trim().toLowerCase();
+      if (previousSlug && previousSlug !== cleanUpdSlug) {
+        var aliasAlready = dbFindOne('Sheet_Wilayah_Aliases', { slug: previousSlug });
+        if (aliasAlready && String(aliasAlready[COL_WILAYAH_ALIASES.WILAYAH_ID]) !== String(targetId)) return apiErr_('VALIDATION', 'Alamat lama wilayah sudah terikat ke wilayah lain.');
+        if (!aliasAlready) {
+          dbInsert('Sheet_Wilayah_Aliases', [previousSlug, targetId, Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss'), session.username, 'Perubahan alamat wilayah; alias tetap menunjuk langsung ke ID wilayah kanonis.']);
+        }
       }
       updateMap[COL_WILAYAH.SLUG] = cleanUpdSlug;
     }
     if (payload.alamat !== undefined || payload.address !== undefined) {
       updateMap[COL_WILAYAH.ALAMAT] = payload.alamat !== undefined ? payload.alamat : payload.address;
     }
-    if (payload.is_active !== undefined) {
-      updateMap[COL_WILAYAH.IS_ACTIVE] = (payload.is_active === false || String(payload.is_active).toUpperCase() === 'FALSE' || String(payload.is_active) === '0') ? 'FALSE' : 'TRUE';
+    if (targetId !== 'DPP_PUSAT') {
+      var previous = wilayahDecisionMap_()[targetId] || WilayahPolicy.initial(isTrueFlag_(existing[COL_WILAYAH.IS_ACTIVE]));
+      var revised = WilayahPolicy.revised(previous);
+      revised.actor = session.userId;
+      appendWilayahDecision_(targetId, revised);
     }
-
     dbUpdate('Sheet_Wilayah', COL_WILAYAH.ID, targetId, updateMap);
     var saved = dbFindOne('Sheet_Wilayah', { id: targetId });
     logAudit(session.userId, 'DPP_PUSAT', 'UPDATE_WILAYAH', 'Wilayah', targetId, {
@@ -7188,65 +9972,8 @@ function handleUpdateWilayah_(session, payload) {
   }, 10000);
 }
 
-function hasWilayahDependents_(wilayahId) {
-  var tables = ['Sheet_Users', 'Sheet_Surat', 'Sheet_Surat_Masuk', 'Sheet_Keuangan', 'Sheet_KTA_Nasional', 'Sheet_Pendaftar', 'Sheet_Divisi'];
-  for (var i = 0; i < tables.length; i++) {
-    if (dbFindOne(tables[i], { wilayah_id: wilayahId })) return true;
-  }
-  return false;
-}
-
 function handleDeleteWilayah_(session, payload) {
-  var roleGuard = assertAllowedRoles_(session, ['superadmin']);
-  if (!roleGuard.ok) return roleGuard;
-
-  var targetId = payload && (payload.id || payload.wilayah_id);
-  if (!targetId) {
-    return apiErr_('VALIDATION', 'ID wilayah wajib disertakan.');
-  }
-  if (String(targetId) === 'DPP_PUSAT') {
-    return apiErr_('VALIDATION', 'Wilayah pusat DPP_PUSAT tidak dapat dihapus.');
-  }
-
-  return withScriptLock_(function() {
-    var existing = dbFindOne('Sheet_Wilayah', { id: targetId });
-    if (!existing) {
-      return apiErr_('NOT_FOUND', 'Data wilayah "' + targetId + '" tidak ditemukan.');
-    }
-
-    if (hasWilayahDependents_(targetId)) {
-      var upd = {};
-      upd[COL_WILAYAH.IS_ACTIVE] = 'FALSE';
-      dbUpdate('Sheet_Wilayah', COL_WILAYAH.ID, targetId, upd);
-      var deactivated = dbFindOne('Sheet_Wilayah', { id: targetId });
-      logAudit(session.userId, 'DPP_PUSAT', 'DEACTIVATE_WILAYAH', 'Wilayah', targetId, {
-        nama: existing[COL_WILAYAH.NAMA],
-        reason: 'Dependent records exist'
-      });
-      return apiOk_({
-        deleted: false,
-        deactivated: true,
-        id: targetId,
-        wilayah: mapWilayahRow_(deactivated),
-        message: 'Wilayah "' + targetId + '" memiliki data terkait sehingga dinonaktifkan (is_active=FALSE) demi integritas audit.'
-      });
-    }
-
-    var deleted = dbDelete('Sheet_Wilayah', COL_WILAYAH.ID, targetId);
-    if (!deleted) {
-      return apiErr_('NOT_FOUND', 'Data wilayah gagal dihapus.');
-    }
-
-    logAudit(session.userId, 'DPP_PUSAT', 'DELETE_WILAYAH', 'Wilayah', targetId, {
-      nama: existing[COL_WILAYAH.NAMA]
-    });
-
-    return apiOk_({
-      deleted: true,
-      id: targetId,
-      message: 'Data wilayah "' + targetId + '" berhasil dihapus.'
-    });
-  }, 10000);
+  return apiErr_('DECISION_REQUIRED', 'Gunakan pembekuan wilayah. Kode, alamat lama dan riwayat tetap disimpan.');
 }
 
 function handleGetAuditLogs_(session, payload) {
@@ -7289,12 +10016,16 @@ function handleGetAuditLogs_(session, payload) {
 }
 
 function handleGetSettings_(session) {
-  var rows = dbFind('Sheet_Settings', null, 1000);
+  var roleGuard = assertAllowedRoles_(session, ['superadmin']);
+  if (!roleGuard.ok) return roleGuard;
+
+  var rows = dbFind('Sheet_Settings', null);
   var settings = {};
   var tenants = {};
   for (var i = 0; i < rows.length; i++) {
     var k = String(rows[i][COL_SETTINGS.KEY] || '');
     var v = rows[i][COL_SETTINGS.VALUE];
+    var rowWilayah = String(rows[i][COL_SETTINGS.WILAYAH_ID] || 'DPP_PUSAT');
     if (!k) continue;
     var tm = k.match(/^TENANT:([^:]+):(.+)$/);
     if (tm) {
@@ -7302,6 +10033,9 @@ function handleGetSettings_(session) {
       var subKey = tm[2];
       if (!tenants[tId]) tenants[tId] = {};
       tenants[tId][subKey] = v;
+    } else if (rowWilayah !== 'DPP_PUSAT' && String(k).toUpperCase().indexOf('PUBLIC_') === 0) {
+      if (!tenants[rowWilayah]) tenants[rowWilayah] = {};
+      tenants[rowWilayah][k] = v;
     } else {
       settings[k] = v;
     }
@@ -7310,15 +10044,59 @@ function handleGetSettings_(session) {
   return apiOk_({ settings: settings });
 }
 
+function handleGetPublicBrandingSettings_(session, payload) {
+  var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+  var isHumasEditor = String(session.role || '') === 'ketua_divisi' && String(session.divisi || '').toLowerCase() === 'humas';
+  if (String(session.role || '') !== 'superadmin' && !isHumasEditor) {
+    return apiErr_('FORBIDDEN_ROLE', 'Hanya Superadmin atau Ketua Divisi Humas yang dapat melihat pengaturan identitas website.');
+  }
+  var scopeGuard = assertAuthorizedWilayah_(session, payload && payload.wilayah_id);
+  if (!scopeGuard.ok) return scopeGuard;
+  var scope = String(scopeGuard.wilayah_id || 'DPP_PUSAT');
+  if (isHumasEditor && scope !== String(session.wilayahId || 'DPP_PUSAT')) {
+    return apiErr_('FORBIDDEN_TENANT', 'Ketua Divisi Humas hanya dapat melihat identitas wilayah tugasnya.');
+  }
+  var rows = dbFind('Sheet_Settings', null);
+  var effectivePublic = getPublicPortalConfig_(scope);
+  var publicFlagMap = {
+    PUBLIC_SHOW_VERIFIKASI: 'show_verifikasi', PUBLIC_SHOW_PROFIL: 'show_profil', PUBLIC_SHOW_WARTA: 'show_warta',
+    PUBLIC_SHOW_AGENDA: 'show_agenda', PUBLIC_SHOW_INFAQ: 'show_infaq', PUBLIC_SHOW_DONASI: 'show_donasi',
+    PUBLIC_SHOW_TRANSPARANSI: 'show_transparansi', PUBLIC_SHOW_DAFTAR: 'show_daftar', PUBLIC_SHOW_PETA: 'show_peta',
+    PUBLIC_SHOW_KONSULTASI: 'show_konsultasi', PUBLIC_SHOW_ADVOKASI: 'show_advokasi', PUBLIC_SHOW_KONTAK: 'show_kontak'
+  };
+  var result = { PUBLIC_BRANDING: '', PUBLIC_BRANDING_DRAFT: '', PUBLIC_SECTION_ORDER: JSON.stringify(effectivePublic.section_order || []), PUBLIC_MODULE_LAYOUT: JSON.stringify({ version: 1, modules: effectivePublic.module_layout || getDefaultPublicModuleLayout_() }), PUBLIC_MODULE_LAYOUT_DRAFT: '', PUBLIC_SITE_STATUS: effectivePublic.site_status || 'ACTIVE', PUBLIC_SITE_STATUS_MESSAGE: effectivePublic.site_status_message || '' };
+  Object.keys(publicFlagMap).forEach(function(key) { result[key] = effectivePublic[publicFlagMap[key]] ? 'TRUE' : 'FALSE'; });
+  for (var i = 0; i < rows.length; i++) {
+    var key = String(rows[i][COL_SETTINGS.KEY] || '');
+    var rowScope = String(rows[i][COL_SETTINGS.WILAYAH_ID] || 'DPP_PUSAT');
+    var match = key.match(/^TENANT:([^:]+):(.+)$/);
+    var settingScope = match ? match[1] : rowScope;
+    var settingKey = match ? match[2] : key;
+    if (settingScope === scope && (settingKey === 'PUBLIC_BRANDING' || settingKey === 'PUBLIC_BRANDING_DRAFT' || settingKey === 'PUBLIC_SECTION_ORDER' || settingKey === 'PUBLIC_MODULE_LAYOUT' || settingKey === 'PUBLIC_MODULE_LAYOUT_DRAFT' || settingKey === 'PUBLIC_SITE_STATUS' || settingKey === 'PUBLIC_SITE_STATUS_MESSAGE' || Object.prototype.hasOwnProperty.call(publicFlagMap, settingKey))) {
+      result[settingKey] = rows[i][COL_SETTINGS.VALUE] || '';
+    }
+  }
+  if (!result.PUBLIC_SECTION_ORDER) {
+    try { result.PUBLIC_SECTION_ORDER = JSON.stringify(getPublicPortalConfig_(scope).section_order || []); } catch (_eOrder) { result.PUBLIC_SECTION_ORDER = ''; }
+  }
+  return apiOk_({ wilayah_id: scope, settings: { tenants: (function() { var tenants = {}; tenants[scope] = result; return tenants; })() } });
+}
+
 function handleGetSettingsAudit_(session, payload) {
   if (['superadmin', 'pengawas', 'pembina'].indexOf(session.role) === -1) {
     return apiErr_('FORBIDDEN_ROLE', 'Hanya Dewan Pengawas, Pembina, atau Superadmin yang berwenang melihat riwayat perubahan pengaturan sistem.');
   }
+  var scopeGuard = assertLegacyDppScope_(session, 'riwayat pengaturan');
+  if (!scopeGuard.ok) return scopeGuard;
   var rows = dbFind('Sheet_Settings_Audit', null, 200);
   var list = rows.map(function(r) {
+    var rawKey = String(r[COL_SETTINGS_AUDIT.KEY] || '');
+    var tenantMatch = rawKey.match(/^TENANT:([^:]+):(.+)$/i);
     return {
       id: r[COL_SETTINGS_AUDIT.ID],
-      key: r[COL_SETTINGS_AUDIT.KEY],
+      key: tenantMatch ? tenantMatch[2] : rawKey,
+      wilayah_id: tenantMatch ? tenantMatch[1] : 'DPP_PUSAT',
       old_value: r[COL_SETTINGS_AUDIT.OLD_VALUE],
       new_value: r[COL_SETTINGS_AUDIT.NEW_VALUE],
       changed_by: r[COL_SETTINGS_AUDIT.CHANGED_BY],
@@ -7328,19 +10106,79 @@ function handleGetSettingsAudit_(session, payload) {
   return apiOk_({ list: list });
 }
 
+function normalizePublicBrandingSetting_(value) {
+  var brandingValue = value;
+  if (typeof brandingValue === 'string') {
+    try { brandingValue = JSON.parse(brandingValue); } catch (brandParseError) { return apiErr_('VALIDATION', 'Pengaturan identitas publik harus berupa data JSON yang valid.'); }
+  }
+  if (!brandingValue || typeof brandingValue !== 'object' || Array.isArray(brandingValue)) return apiErr_('VALIDATION', 'Pengaturan identitas publik tidak valid.');
+  var logoUrl = String(brandingValue.logo_url || brandingValue.logoUrl || '').trim();
+  var logoDarkUrl = String(brandingValue.logo_dark_url || brandingValue.logoDarkUrl || '').trim();
+  var faviconUrl = String(brandingValue.favicon_url || brandingValue.faviconUrl || '').trim();
+  var safeLogo = !logoUrl || /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]{1,5})?(?:[/?#][^\s]*)?$/i.test(logoUrl) || (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(logoUrl) && !/(^|\/)\.\.(?:\/|$)/.test(logoUrl) && !logoUrl.startsWith('//'));
+  if (!safeLogo || logoUrl.length > 1000 || /[\u0000-\u001f\u007f]/.test(logoUrl)) return apiErr_('VALIDATION', 'Logo harus memakai URL HTTPS atau path lokal aman.');
+  var safeDarkLogo = !logoDarkUrl || /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]{1,5})?(?:[/?#][^\s]*)?$/i.test(logoDarkUrl) || (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(logoDarkUrl) && !/(^|\/)\.\.(?:\/|$)/.test(logoDarkUrl) && !logoDarkUrl.startsWith('//'));
+  if (!safeDarkLogo || logoDarkUrl.length > 1000 || /[\u0000-\u001f\u007f]/.test(logoDarkUrl)) return apiErr_('VALIDATION', 'Logo latar gelap harus memakai URL HTTPS atau path lokal aman.');
+  var safeFavicon = !faviconUrl || /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]{1,5})?(?:[/?#][^\s]*)?$/i.test(faviconUrl) || (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(faviconUrl) && !/(^|\/)\.\.(?:\/|$)/.test(faviconUrl) && !faviconUrl.startsWith('//'));
+  if (!safeFavicon || faviconUrl.length > 1000 || /[\u0000-\u001f\u007f]/.test(faviconUrl)) return apiErr_('VALIDATION', 'Favicon harus memakai URL HTTPS atau path lokal aman.');
+  var primaryColor = String(brandingValue.primary_color || brandingValue.primaryColor || '').trim();
+  var accentColor = String(brandingValue.accent_color || brandingValue.accentColor || '').trim();
+  var surfaceColor = String(brandingValue.surface_color || brandingValue.surfaceColor || '').trim();
+  var secondaryColor = String(brandingValue.secondary_color || brandingValue.secondaryColor || '').trim();
+  if ((primaryColor && !/^#[0-9a-fA-F]{6}$/.test(primaryColor)) || (secondaryColor && !/^#[0-9a-fA-F]{6}$/.test(secondaryColor)) || (accentColor && !/^#[0-9a-fA-F]{6}$/.test(accentColor)) || (surfaceColor && !/^#[0-9a-fA-F]{6}$/.test(surfaceColor))) {
+    return apiErr_('VALIDATION', 'Warna identitas harus berformat #RRGGBB.');
+  }
+  var fontFamily = String(brandingValue.font_family || brandingValue.fontFamily || 'Jost');
+  if (['Jost', 'Source Serif 4'].indexOf(fontFamily) === -1) return apiErr_('VALIDATION', 'Tipografi harus dipilih dari katalog nasional yang tersedia.');
+  function luminance(hex) {
+    var channels = [1, 3, 5].map(function(offset) {
+      var value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+      return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  }
+  function ratio(first, second) {
+    var a = luminance(first);
+    var b = luminance(second);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  }
+  var effectivePrimary = (primaryColor || '#155C39').toUpperCase();
+  var effectiveSurface = (surfaceColor || '#FAFAF7').toUpperCase();
+  var effectiveSecondary = (secondaryColor || '#0F4A2E').toUpperCase();
+  if (ratio(effectivePrimary, effectiveSurface) < 4.5 || ratio('#FFFFFF', effectivePrimary) < 4.5 || ratio('#FFFFFF', effectiveSecondary) < 4.5) {
+    return apiErr_('VALIDATION', 'Kontras teks pada bidang serta teks putih pada warna utama dan sekunder harus minimal 4,5:1.');
+  }
+  return apiOk_({ value: JSON.stringify({
+    logo_url: logoUrl,
+    logo_dark_url: logoDarkUrl,
+    favicon_url: faviconUrl,
+    primary_color: primaryColor.toUpperCase(),
+    secondary_color: secondaryColor.toUpperCase(),
+    accent_color: accentColor.toUpperCase(),
+    surface_color: surfaceColor.toUpperCase(),
+    font_family: fontFamily
+  }) });
+}
+
 function handleSaveSettings_(session, payload) {
-  var roleGuard = assertAllowedRoles_(session, ['superadmin']);
+  var roleGuard = assertAllowedRoles_(session, ['superadmin', 'ketua_divisi']);
   if (!roleGuard.ok) return roleGuard;
 
   var rawSettings = (payload && payload.settings) || {};
+  var isSuperadmin = String(session.role || '') === 'superadmin';
+  var isHumasEditor = String(session.role || '') === 'ketua_divisi' && String(session.divisi || '').toLowerCase() === 'humas';
+  if (!isSuperadmin && !isHumasEditor) return apiErr_('FORBIDDEN_ROLE', 'Hanya Superadmin atau Ketua Divisi Humas yang dapat mengatur identitas website.');
+  if (!isSuperadmin) {
+    var submittedKeys = Object.keys(rawSettings).map(function(k) { return String(k).trim().toUpperCase(); });
+    var humasPublicKeys = ['PUBLIC_BRANDING_DRAFT', 'PUBLIC_SECTION_ORDER', 'PUBLIC_MODULE_LAYOUT_DRAFT', 'PUBLIC_SHOW_VERIFIKASI', 'PUBLIC_SHOW_PROFIL', 'PUBLIC_SHOW_WARTA', 'PUBLIC_SHOW_AGENDA', 'PUBLIC_SHOW_INFAQ', 'PUBLIC_SHOW_DONASI', 'PUBLIC_SHOW_TRANSPARANSI', 'PUBLIC_SHOW_DAFTAR', 'PUBLIC_SHOW_PETA', 'PUBLIC_SHOW_KONSULTASI', 'PUBLIC_SHOW_ADVOKASI', 'PUBLIC_SHOW_KONTAK'];
+    if (!submittedKeys.length || submittedKeys.some(function(k) { return humasPublicKeys.indexOf(k) === -1; })) {
+      return apiErr_('FORBIDDEN_ROLE', 'Ketua Divisi Humas hanya dapat mengatur fitur publik, urutan beranda, serta mengirim draf identitas dan modul untuk wilayah tugasnya.');
+    }
+  }
   var targetScope = String((payload && payload.wilayah_id) || rawSettings.scope || 'DPP_PUSAT').trim() || 'DPP_PUSAT';
-  var GLOBAL_SETTINGS_KEYS = {
-    PUBLIC_SHOW_VERIFIKASI: true, PUBLIC_SHOW_PROFIL: true, PUBLIC_SHOW_WARTA: true,
-    PUBLIC_SHOW_AGENDA: true, PUBLIC_SHOW_INFAQ: true, PUBLIC_SHOW_PETA: true,
-    PUBLIC_SHOW_KONSULTASI: true, PUBLIC_SHOW_ADVOKASI: true, PUBLIC_SHOW_KONTAK: true,
-    PUBLIC_KTA_STATUS: true, PUBLIC_KTA_MESSAGE: true, PUBLIC_SECTION_COPY: true,
-    PLAFON_KAS_TUNAI: true, plafon_kas_tunai: true, plafonKasTunai: true
-  };
+  var scopeGuard = assertAuthorizedWriteWilayah_(session, targetScope);
+  if (!scopeGuard.ok) return scopeGuard;
+  targetScope = scopeGuard.wilayah_id;
   var normalizedSettings = {};
   for (var sKey in rawSettings) {
     if (!Object.prototype.hasOwnProperty.call(rawSettings, sKey)) continue;
@@ -7352,34 +10190,125 @@ function handleSaveSettings_(session, payload) {
         return apiErr_('VALIDATION', 'Nilai PUBLIC_KTA_STATUS tidak valid. Pilihan: BUKA, PENDING, atau TUTUP.');
       }
       val = ktaStatusVal;
+    } else if (upperKey === 'PUBLIC_SITE_STATUS') {
+      if (!isSuperadmin) return apiErr_('FORBIDDEN_ROLE', 'Hanya Superadmin DPP yang dapat mengubah status situs publik.');
+      var siteStatusVal = String(val || '').trim().toUpperCase();
+      if (['ACTIVE', 'PREPARATION', 'MAINTENANCE', 'FROZEN'].indexOf(siteStatusVal) === -1) {
+        return apiErr_('VALIDATION', 'Nilai PUBLIC_SITE_STATUS tidak valid. Pilihan: ACTIVE, PREPARATION, MAINTENANCE, atau FROZEN.');
+      }
+      val = siteStatusVal;
+    } else if (upperKey === 'PUBLIC_SITE_STATUS_MESSAGE') {
+      if (!isSuperadmin) return apiErr_('FORBIDDEN_ROLE', 'Hanya Superadmin DPP yang dapat mengubah pesan status situs publik.');
+      val = String(val || '').replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().substring(0, 240);
     } else if (upperKey === 'PLAFON_KAS_TUNAI') {
       var plafonNum = Number(val);
       if (!isFinite(plafonNum) || plafonNum <= 0) {
         return apiErr_('VALIDATION', 'Plafon kas tunai harus berupa nominal positif.');
       }
       val = String(plafonNum);
+    } else if (upperKey === 'PUBLIC_BRANDING' || upperKey === 'PUBLIC_BRANDING_DRAFT') {
+      if (upperKey === 'PUBLIC_BRANDING' && !isSuperadmin) return apiErr_('FORBIDDEN_ROLE', 'Draf identitas harus ditinjau Superadmin sebelum diterapkan.');
+      if (upperKey === 'PUBLIC_BRANDING_DRAFT' && (val === null || val === undefined || String(val).trim() === '')) {
+        val = '';
+      } else {
+        var normalizedBranding = normalizePublicBrandingSetting_(val);
+        if (!normalizedBranding.ok) return normalizedBranding;
+        val = normalizedBranding.data.value;
+      }
+    } else if (upperKey === 'PUBLIC_SECTION_ORDER') {
+      var orderValue = val;
+      if (typeof orderValue === 'string') {
+        try { orderValue = JSON.parse(orderValue); } catch (orderParseError) { return apiErr_('VALIDATION', 'Urutan bagian publik tidak valid.'); }
+      }
+      var allowedOrder = ['beranda', 'warta', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak'];
+      var normalizedOrder = Array.isArray(orderValue)
+        ? orderValue.map(function(item) { return String(item || '').trim().toLowerCase(); })
+        : [];
+      var uniqueOrder = normalizedOrder.filter(function(item, index, list) { return list.indexOf(item) === index; });
+      if (!Array.isArray(orderValue) || normalizedOrder.length !== allowedOrder.length || uniqueOrder.length !== allowedOrder.length || normalizedOrder.some(function(item) { return allowedOrder.indexOf(item) === -1; })) {
+        return apiErr_('VALIDATION', 'Urutan bagian publik harus memuat setiap bagian yang tersedia tepat satu kali.');
+      }
+      val = JSON.stringify(normalizedOrder);
+    } else if (upperKey === 'PUBLIC_SECTION_COPY') {
+      var normalizedCopySetting = normalizePublicSectionCopySetting_(val);
+      if (!normalizedCopySetting.ok) return normalizedCopySetting;
+      val = normalizedCopySetting.data.value;
+    } else if (upperKey === 'PUBLIC_MODULE_LAYOUT') {
+      if (!isSuperadmin) return apiErr_('FORBIDDEN_ROLE', 'Modul publik wilayah hanya dapat diterbitkan Superadmin setelah meninjau draf.');
+      var normalizedModuleLayout = normalizePublicModuleLayoutSetting_(val, targetScope);
+      if (!normalizedModuleLayout.ok) return normalizedModuleLayout;
+      if (targetScope !== 'DPP_PUSAT') {
+        var dppModuleControls = getPublicPortalConfig_('DPP_PUSAT').module_layout || [];
+        var dppModulesById = {};
+        dppModuleControls.forEach(function(item) { dppModulesById[item.id] = item; });
+        for (var moduleIndex = 0; moduleIndex < normalizedModuleLayout.data.modules.length; moduleIndex++) {
+          var moduleItem = normalizedModuleLayout.data.modules[moduleIndex];
+          var nationalItem = dppModulesById[moduleItem.id];
+          if (moduleItem.visible && nationalItem && !nationalItem.visible) return apiErr_('FEATURE_LOCKED_BY_DPP', 'Modul ' + moduleItem.id + ' dinonaktifkan DPP dan tidak dapat ditampilkan di wilayah.');
+        }
+      }
+      val = normalizedModuleLayout.data.value;
+    } else if (upperKey === 'PUBLIC_MODULE_LAYOUT_DRAFT') {
+      if (val === null || val === undefined || String(val).trim() === '') {
+        val = '';
+      } else {
+        var normalizedModuleDraft = normalizePublicModuleLayoutSetting_(val, targetScope);
+        if (!normalizedModuleDraft.ok) return normalizedModuleDraft;
+        if (!isSuperadmin && normalizedModuleDraft.data.modules.some(function(item) { return item.source === 'locked'; })) return apiErr_('FORBIDDEN_ROLE', 'Humas tidak dapat mengunci modul saat mengirim draf.');
+        if (targetScope !== 'DPP_PUSAT') {
+          var dppDraftCaps = getPublicPortalConfig_('DPP_PUSAT').module_layout || [];
+          var dppDraftById = {};
+          dppDraftCaps.forEach(function(item) { dppDraftById[item.id] = item; });
+          for (var draftIndex = 0; draftIndex < normalizedModuleDraft.data.modules.length; draftIndex++) {
+            var draftItem = normalizedModuleDraft.data.modules[draftIndex];
+            if (draftItem.visible && dppDraftById[draftItem.id] && !dppDraftById[draftItem.id].visible) return apiErr_('FEATURE_LOCKED_BY_DPP', 'Modul ' + draftItem.id + ' dinonaktifkan DPP dan tidak dapat ditampilkan di wilayah.');
+          }
+        }
+        val = normalizedModuleDraft.data.value;
+      }
+    } else if (/^PUBLIC_SHOW_(VERIFIKASI|PROFIL|WARTA|AGENDA|INFAQ|DONASI|TRANSPARANSI|DAFTAR|PETA|KONSULTASI|ADVOKASI|KONTAK)$/.test(upperKey)) {
+      var publicFlag = String(val === null || val === undefined ? '' : val).trim().toLowerCase();
+      if (['true', '1', 'yes', 'ya', 'on'].indexOf(publicFlag) !== -1) publicFlag = 'TRUE';
+      else if (['false', '0', 'no', 'tidak', 'off'].indexOf(publicFlag) !== -1) publicFlag = 'FALSE';
+      else return apiErr_('VALIDATION', 'Sakelar fitur publik harus bernilai TRUE atau FALSE.');
+      if (!isSuperadmin && publicFlag === 'TRUE') {
+        var fieldByPublicKey = {
+          PUBLIC_SHOW_VERIFIKASI: 'show_verifikasi', PUBLIC_SHOW_PROFIL: 'show_profil', PUBLIC_SHOW_WARTA: 'show_warta',
+          PUBLIC_SHOW_AGENDA: 'show_agenda', PUBLIC_SHOW_INFAQ: 'show_infaq', PUBLIC_SHOW_DONASI: 'show_donasi',
+          PUBLIC_SHOW_TRANSPARANSI: 'show_transparansi', PUBLIC_SHOW_DAFTAR: 'show_daftar', PUBLIC_SHOW_PETA: 'show_peta',
+          PUBLIC_SHOW_KONSULTASI: 'show_konsultasi', PUBLIC_SHOW_ADVOKASI: 'show_advokasi', PUBLIC_SHOW_KONTAK: 'show_kontak'
+        };
+        var dppPublicConfig = getPublicPortalConfig_('DPP_PUSAT');
+        if (!dppPublicConfig[fieldByPublicKey[upperKey]]) return apiErr_('FEATURE_LOCKED_BY_DPP', 'Fitur ini dinonaktifkan oleh DPP dan tidak dapat diaktifkan dari wilayah.');
+      }
+      val = publicFlag;
     } else if (val !== null && typeof val === 'object') {
       val = JSON.stringify(val);
     }
-    var storageKey = (!GLOBAL_SETTINGS_KEYS[sKey] && !GLOBAL_SETTINGS_KEYS[upperKey] && targetScope !== 'DPP_PUSAT')
-      ? ('TENANT:' + targetScope + ':' + sKey)
-      : sKey;
+    var storageKey = targetScope !== 'DPP_PUSAT' ? ('TENANT:' + targetScope + ':' + sKey) : sKey;
     normalizedSettings[storageKey] = val;
   }
 
   return withScriptLock_(function() {
     var newSettings = normalizedSettings;
     var nowStr = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
-    var existingRows = dbFind('Sheet_Settings', null);
-    var existingMap = {};
-    for (var i = 0; i < existingRows.length; i++) {
-      existingMap[existingRows[i][0]] = existingRows[i][1];
-    }
 
     var changedKeys = [];
     for (var key in newSettings) {
       if (!Object.prototype.hasOwnProperty.call(newSettings, key)) continue;
-      var oldVal = String(existingMap[key] === undefined || existingMap[key] === null ? '' : existingMap[key]);
+      var matchingSettingRows = dbFind('Sheet_Settings', { key: key });
+      var existingRow = null;
+      var existingScopeFilter = null;
+      var oldVal = '';
+      for (var msi = 0; msi < matchingSettingRows.length; msi++) {
+        var storedScope = String(matchingSettingRows[msi][COL_SETTINGS.WILAYAH_ID] || '');
+        if (storedScope === targetScope || (!storedScope && targetScope === 'DPP_PUSAT')) {
+          existingRow = matchingSettingRows[msi];
+          existingScopeFilter = { key: key, wilayah_id: storedScope };
+          oldVal = String(existingRow[COL_SETTINGS.VALUE] || '');
+          break;
+        }
+      }
       var newVal = String(newSettings[key] === undefined || newSettings[key] === null ? '' : newSettings[key]);
       if (oldVal !== newVal) {
         var auditId = 'SET-AUD-' + Utilities.getUuid().substring(0, 6).toUpperCase();
@@ -7392,9 +10321,8 @@ function handleSaveSettings_(session, payload) {
           nowStr
         ]);
 
-        var existingRow = dbFindOne('Sheet_Settings', { key: key });
         if (existingRow) {
-          dbUpdate('Sheet_Settings', { key: key }, {
+          dbUpdate('Sheet_Settings', existingScopeFilter, {
             value: newVal,
             updated_by: session.userId,
             updated_at: nowStr
@@ -7403,12 +10331,11 @@ function handleSaveSettings_(session, payload) {
           dbInsert('Sheet_Settings', [
             key,
             newVal,
-            (payload && payload.wilayah_id) || 'DPP_PUSAT',
+            targetScope,
             session.userId,
             nowStr
           ]);
         }
-        existingMap[key] = newVal;
         changedKeys.push(key);
       }
     }
@@ -7416,7 +10343,7 @@ function handleSaveSettings_(session, payload) {
     logAudit(session.userId, targetScope, 'UPDATE_SETTINGS', 'Settings', 'MASTER_SETTINGS', { changed_keys: changedKeys, scope: targetScope });
     var updatedSettingsRes = handleGetSettings_(session);
     return apiOk_({
-      settings: updatedSettingsRes.ok ? updatedSettingsRes.data.settings : existingMap,
+      settings: updatedSettingsRes.ok ? updatedSettingsRes.data.settings : {},
       changed_count: changedKeys.length,
       message: 'Master Pengaturan Yayasan berhasil disinkronkan.'
     });
@@ -7647,7 +10574,7 @@ function handleExecuteDeadlockBreaker_(session, payload) {
           else if (tipeSurat.indexOf('Maklumat') !== -1 || /\bMAK\b/i.test(tipeSurat)) kodeTipe = 'MAK';
           else if (tipeSurat.indexOf('Edaran') !== -1 || /\bSE\b/i.test(tipeSurat)) kodeTipe = 'SE';
           var seqNum = getNextSequence(wilSurat, 'SURAT_' + kodeTipe);
-          var padSeq = ('000' + seqNum).slice(-3);
+          var padSeq = String(seqNum).padStart(3, '0');
           nomorResmi = padSeq + '/' + kodeTipe + '-' + kopMeta.kodeSuratTenant + '/' + toRomanMonth(jktNow.month) + '/' + jktNow.year;
         }
         var signer = session.userId + ' [SUPERADMIN DEADLOCK OVERRIDE]';
@@ -7666,7 +10593,17 @@ function handleExecuteDeadlockBreaker_(session, payload) {
         if (String(kas[COL_KEUANGAN.STATUS_APPROVAL] || '').toUpperCase() === 'APPROVED') {
           return apiErr_('VALIDATION', 'Transaksi kas ini sudah berstatus APPROVED dan tidak dapat di-override ulang.');
         }
+        if (kas[COL_KEUANGAN.TIPE] !== 'KELUAR' || ['DRAFT', 'VERIFIKASI_BENDAHARA', 'VERIFIKASI_KETUM'].indexOf(kas[COL_KEUANGAN.STATUS_APPROVAL]) === -1) {
+          return apiErr_('VALIDATION', 'Hanya pengeluaran tertunda yang dapat ditangani.');
+        }
         var kasNominal = Number(kas[COL_KEUANGAN.NOMINAL]) || 0;
+        var wilayahKas = kas[COL_KEUANGAN.WILAYAH_ID];
+        var wallet = String(kas[COL_KEUANGAN.KANTONG_SYARIAH]).toLowerCase();
+        var saldoKas = computeKasBalancesForRows_(dbFind('Sheet_Keuangan', { wilayah_id: wilayahKas })).total;
+        if (!wilayahKas || !Number.isSafeInteger(kasNominal) || kasNominal <= 0 ||
+            !Number.isSafeInteger(saldoKas[wallet]) || saldoKas[wallet] < kasNominal) {
+          return apiErr_('VALIDATION', 'Periksa nominal dan kecukupan saldo kantong wilayah ini.');
+        }
         var bufferGuard = validateCashBufferRule_(payload && payload.metode, kasNominal);
         if (!bufferGuard.ok) return bufferGuard;
 
@@ -7686,7 +10623,7 @@ function handleExecuteDeadlockBreaker_(session, payload) {
         var noKwitansi = kas[COL_KEUANGAN.NO_KWITANSI];
         if (!noVoucher || noVoucher.indexOf('DRAFT') !== -1) {
           var seqBkk = getNextSequence(wilKas, 'KAS_BKK');
-          var padSeqBkk = ('000' + seqBkk).slice(-3);
+          var padSeqBkk = kasSequenceLabel_(wilKas, seqBkk);
           var ym = Utilities.formatDate(now, 'Asia/Jakarta', 'yyyyMM');
           noVoucher = 'BKK-' + ym + '-' + padSeqBkk;
           noKwitansi = 'KW-OUT-' + ym + '-' + padSeqBkk;
@@ -7760,7 +10697,7 @@ function handleExecuteDeadlockBreaker_(session, payload) {
 
     return apiOk_({
       resolved_item: resolvedItem,
-      message: 'Deadlock Breaker Berhasil: Pengesahan darurat telah dieksekusi dan dicatat di WORM Audit Trail.'
+      message: 'Deadlock Breaker Berhasil: Pengesahan darurat telah dieksekusi dan dicatat pada jejak audit aplikasi.'
     });
   }, 10000);
 }
@@ -7804,9 +10741,6 @@ function doGet(e) {
       if (!checkRateLimit_(vBucket, 60, 600, true).allowed) {
         return createJsonResponse_(apiErr_('RATE_LIMITED', 'Terlalu banyak permintaan verifikasi. Silakan coba lagi beberapa saat.'));
       }
-      if (!getPublicPortalConfig_().show_verifikasi) {
-        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan verifikasi dokumen saat ini dinonaktifkan.'));
-      }
       return createJsonResponse_(handleVerifyPublicDoc_(vTok, params.hash || ''));
     }
 
@@ -7816,30 +10750,22 @@ function doGet(e) {
     }
 
     if (action === 'getPublicCauses') {
-      if (!getPublicPortalConfig_().show_infaq) {
-        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan program infaq dan crowdfunding saat ini dinonaktifkan.'));
-      }
       return createJsonResponse_(handleGetPublicCauses_(params.wilayah || ''));
     }
 
+    if (action === 'getPublicPaymentAccounts') {
+      return createJsonResponse_(handleGetPublicPaymentAccounts_(params.wilayah || ''));
+    }
+
     if (action === 'getPublicAgenda') {
-      if (!getPublicPortalConfig_().show_agenda) {
-        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan agenda kegiatan publik saat ini dinonaktifkan.'));
-      }
       return createJsonResponse_(handleGetPublicAgenda_(params.wilayah || 'pusat'));
     }
 
     if (action === 'getPublicAgendaRsvps') {
-      if (!getPublicPortalConfig_().show_agenda) {
-        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan agenda kegiatan publik saat ini dinonaktifkan.'));
-      }
-      return createJsonResponse_(handleGetPublicAgendaRsvps_(null, params));
+      return createJsonResponse_(apiErr_('UNAUTHORIZED', 'Daftar peserta hanya tersedia di Portal Pengurus.'));
     }
 
     if (action === 'getKasTransparency') {
-      if (!getPublicPortalConfig_().show_infaq) {
-        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan transparansi kas infaq saat ini dinonaktifkan.'));
-      }
       return createJsonResponse_(handleGetKasTransparency_(params.wilayah || ''));
     }
 
@@ -7848,9 +10774,6 @@ function doGet(e) {
     }
 
     if (action === 'checkConsultation') {
-      if (!getPublicPortalConfig_().show_konsultasi) {
-        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan konsultasi akidah saat ini dinonaktifkan.'));
-      }
       var ticketNo = params.ticket || '';
       var secretToken = params.token || '';
       var consultRl = checkRateLimit_('consult_check:' + String(ticketNo).toLowerCase(), 20, 600, false);
@@ -7907,14 +10830,19 @@ var READ_ONLY_POST_ACTIONS_ = [
   'getMeetingsList',
   'getCausesList',
   'getPublicContentList',
+  'getPublicContentRevisions',
+  'getPublicContentDistribution',
   'getPublicAgendaRsvps',
   'searchKnowledgeBase',
   'getConsultationsList',
   'getAuditLogs',
   'getSettings',
+  'getPublicBrandingSettings',
   'getSettingsAudit',
   'listDriveFiles',
   'getDriveVaultSummary',
+  'getCmsMediaLibrary',
+  'auditPublicReferences',
   'getDriveFile',
   'getUsers',
   'getUsersList',
@@ -7951,41 +10879,35 @@ function doPost(e) {
     var payload = request.payload || {};
 
     if (action === 'login') {
-      return createJsonResponse_(handleLogin_(payload.username, payload.password, payload.wilayah_id, payload.meta));
+      return createJsonResponse_(handleLogin_(payload.username, payload.password, payload.wilayah_id, payload.meta, payload.mandate_id));
     }
     if (action === 'verifyDocument' || action === 'verifyPublic') {
       var postVerifScope = sha256Hex_(String(payload.token || payload.id || payload.hash || 'anon')).substring(0, 12);
       if (!checkRateLimit_('pub_post:verifyPublic:' + postVerifScope, 60, 600, true).allowed) {
         return createJsonResponse_(apiErr_('RATE_LIMITED', 'Terlalu banyak permintaan verifikasi. Silakan coba lagi beberapa saat.'));
       }
-      if (!getPublicPortalConfig_().show_verifikasi) {
-        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan verifikasi dokumen saat ini dinonaktifkan.'));
-      }
       return createJsonResponse_(handleVerifyPublicDoc_(payload.token || payload.id || '', payload.hash || ''));
     }
     if (action === 'registerMember') {
       var regScope = sha256Hex_(String(payload.nik || payload.no_wa || payload.email || 'anon')).substring(0, 12);
-      if (!checkRateLimit_('pub_post:registerMember:' + regScope, 20, 600, true).allowed) {
+      var regBucket = getPublicSubmissionTenantBucket_(payload);
+      if (!allowPublicSubmission_('registerMember', regScope, regBucket)) {
         return createJsonResponse_(apiErr_('RATE_LIMITED', 'Batas sementara pendaftaran tercapai. Silakan coba lagi nanti.'));
       }
       return createJsonResponse_(handleRegisterMember_(payload));
     }
     if (action === 'submitAdvokasiIntake') {
-      if (!getPublicPortalConfig_().show_advokasi) {
-        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan pengaduan advokasi publik saat ini dinonaktifkan.'));
-      }
       var advScope = sha256Hex_(String(payload.kontak || payload.nama_dai || 'anon')).substring(0, 12);
-      if (!checkRateLimit_('pub_post:submitAdvokasiIntake:' + advScope, 20, 600, true).allowed) {
+      var advBucket = getPublicSubmissionTenantBucket_(payload);
+      if (!allowPublicSubmission_('submitAdvokasiIntake', advScope, advBucket)) {
         return createJsonResponse_(apiErr_('RATE_LIMITED', 'Batas sementara pengajuan advokasi tercapai. Silakan coba lagi nanti.'));
       }
       return createJsonResponse_(handleSubmitAdvokasiIntake_(payload));
     }
     if (action === 'submitConsultation') {
-      if (!getPublicPortalConfig_().show_konsultasi) {
-        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan konsultasi akidah saat ini dinonaktifkan.'));
-      }
       var conScope = sha256Hex_(String(payload.pertanyaan || payload.topik || 'anon').substring(0, 80)).substring(0, 12);
-      if (!checkRateLimit_('pub_post:submitConsultation:' + conScope, 20, 600, true).allowed) {
+      var conBucket = getPublicSubmissionTenantBucket_(payload);
+      if (!allowPublicSubmission_('submitConsultation', conScope, conBucket)) {
         return createJsonResponse_(apiErr_('RATE_LIMITED', 'Batas sementara pengajuan konsultasi tercapai. Silakan coba lagi nanti.'));
       }
       return createJsonResponse_(handleSubmitConsultation_(payload));
@@ -7998,24 +10920,31 @@ function doPost(e) {
       return createJsonResponse_(handleRecordVisitor_(payload));
     }
     if (action === 'recordPublicAgendaRsvp') {
-      if (!getPublicPortalConfig_().show_agenda) {
-        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan RSVP agenda publik saat ini dinonaktifkan.'));
-      }
       var rsvpScope = sha256Hex_(String(payload.agenda_id || '') + ':' + String(payload.whatsapp || 'anon')).substring(0, 12);
-      if (!checkRateLimit_('pub_post:recordPublicAgendaRsvp:' + rsvpScope, 20, 600, true).allowed) {
+      var rsvpBucket = getPublicAgendaSubmissionTenantBucket_(payload.agenda_id);
+      if (!allowPublicSubmission_('recordPublicAgendaRsvp', rsvpScope, rsvpBucket)) {
         return createJsonResponse_(apiErr_('RATE_LIMITED', 'Batas sementara pengiriman RSVP tercapai. Silakan coba lagi nanti.'));
       }
       return createJsonResponse_(handleRecordPublicAgendaRsvp_(payload));
     }
-    if (action === 'submitPublicDonationIntent') {
-      if (!getPublicPortalConfig_().show_infaq) {
-        return createJsonResponse_(apiErr_('FEATURE_DISABLED', 'Layanan konfirmasi donasi dan infaq publik saat ini dinonaktifkan.'));
+    if (action === 'confirmAgendaRsvpPromotion') {
+      var confirmScope = sha256Hex_(String(payload.agenda_id || '') + ':' + String(payload.confirmation_code || '') + ':' + String(payload.whatsapp || payload.no_wa || '')).substring(0, 12);
+      var confirmBucket = getPublicAgendaSubmissionTenantBucket_(payload.agenda_id);
+      if (!allowPublicSubmission_('confirmAgendaRsvpPromotion', confirmScope, confirmBucket)) {
+        return createJsonResponse_(apiErr_('RATE_LIMITED', 'Batas sementara konfirmasi kursi tercapai. Silakan coba lagi nanti.'));
       }
+      return createJsonResponse_(handleConfirmAgendaRsvpPromotion_(payload));
+    }
+    if (action === 'submitPublicDonationIntent') {
       var donScope = sha256Hex_(String(payload.wilayah_id || '') + ':' + String(payload.donor_name || 'anon')).substring(0, 12);
-      if (!checkRateLimit_('pub_post:submitPublicDonationIntent:' + donScope, 20, 600, true).allowed) {
+      var donBucket = getPublicSubmissionTenantBucket_(payload);
+      if (!allowPublicSubmission_('submitPublicDonationIntent', donScope, donBucket)) {
         return createJsonResponse_(apiErr_('RATE_LIMITED', 'Batas sementara konfirmasi donasi publik tercapai. Silakan coba lagi beberapa saat.'));
       }
       return createJsonResponse_(handleSubmitPublicDonationIntent_(payload));
+    }
+    if (action === 'getPublicPaymentAccounts') {
+      return createJsonResponse_(handleGetPublicPaymentAccounts_(payload.wilayah || ''));
     }
 
     var session = validateSession_(token);
@@ -8078,6 +11007,10 @@ function doPost(e) {
       // Modul 4: Keuangan Kas Syar'i (4 Kantong & Dual-Approval)
       case 'getKeuanganList':
         return createJsonResponse_(handleGetKeuanganList_(session, payload));
+      case 'getPaymentRegistry':
+        return createJsonResponse_(handlePaymentRegistry_(session, payload, true));
+      case 'processPaymentDecision':
+        return createJsonResponse_(handlePaymentRegistry_(session, payload, false));
       case 'getKasBalances':
         return createJsonResponse_(handleGetKasBalances_(session, payload));
       case 'saveKasMasuk':
@@ -8154,17 +11087,41 @@ function doPost(e) {
         return createJsonResponse_(handleGetCausesList_(session, payload));
       case 'getPublicContentList':
         return createJsonResponse_(handleGetPublicContentList_(session, payload));
+      case 'previewLegacyPublicContentMigration':
+        return createJsonResponse_(handlePreviewLegacyPublicContentMigration_(session, payload));
+      case 'getPublicContentRevisions':
+        return createJsonResponse_(handleGetPublicContentRevisions_(session, payload));
+      case 'getPublicContentDistribution':
+        return createJsonResponse_(handleGetPublicContentDistribution_(session, payload));
       case 'getPublicAgendaRsvps':
         return createJsonResponse_(handleGetPublicAgendaRsvps_(session, payload));
+      case 'cancelPublicAgendaRsvp':
+        return createJsonResponse_(handleCancelPublicAgendaRsvp_(session, payload));
+      case 'completeAgendaChangeNotice':
+        return createJsonResponse_(handleCompleteAgendaChangeNotice_(session, payload));
+      case 'updatePublicAgendaRegistrationSettings':
+        return createJsonResponse_(handleUpdatePublicAgendaRegistrationSettings_(session, payload));
+      case 'acknowledgeEditorialReview':
+        return createJsonResponse_(handleAcknowledgeEditorialReview_(session, payload));
       case 'savePublicContent': {
-        var pubSaveGuard = assertRouterRoles_(session, ['superadmin']);
+        var pubSaveGuard = assertRouterRoles_(session, ['superadmin', 'sekretaris', 'ketua_divisi']);
         if (!pubSaveGuard.ok) return createJsonResponse_(pubSaveGuard);
         return createJsonResponse_(handleSavePublicContent_(session, payload));
       }
       case 'updatePublicContent': {
-        var pubUpdGuard = assertRouterRoles_(session, ['superadmin']);
+        var pubUpdGuard = assertRouterRoles_(session, ['superadmin', 'sekretaris', 'ketua_divisi']);
         if (!pubUpdGuard.ok) return createJsonResponse_(pubUpdGuard);
         return createJsonResponse_(handleUpdatePublicContent_(session, payload));
+      }
+      case 'restorePublicContentRevision': {
+        var pubRestoreGuard = assertRouterRoles_(session, ['superadmin', 'sekretaris', 'ketua_divisi']);
+        if (!pubRestoreGuard.ok) return createJsonResponse_(pubRestoreGuard);
+        return createJsonResponse_(handleRestorePublicContentRevision_(session, payload));
+      }
+      case 'updatePublicContentDistribution': {
+        var pubDistributionGuard = assertRouterRoles_(session, ['superadmin']);
+        if (!pubDistributionGuard.ok) return createJsonResponse_(pubDistributionGuard);
+        return createJsonResponse_(handleUpdatePublicContentDistribution_(session, payload));
       }
       case 'deletePublicContent': {
         var pubDelGuard = assertRouterRoles_(session, ['superadmin']);
@@ -8177,8 +11134,20 @@ function doPost(e) {
         return createJsonResponse_(handleListDriveFiles_(session, payload));
       case 'getDriveVaultSummary':
         return createJsonResponse_(handleGetDriveVaultSummary_(session, payload));
+      case 'getCmsMediaLibrary':
+        return createJsonResponse_(handleGetCmsMediaLibrary_(session, payload));
+      case 'auditPublicReferences':
+        return createJsonResponse_(handleAuditPublicReferences_(session, payload));
+      case 'savePublicHealthTask':
+        return createJsonResponse_(handleSavePublicHealthTask_(session, payload));
+      case 'updatePublicHealthTask':
+        return createJsonResponse_(handleUpdatePublicHealthTask_(session, payload));
+      case 'replaceCmsMediaReferences':
+        return createJsonResponse_(handleReplaceCmsMediaReferences_(session, payload));
+      case 'revokeCmsMediaPublicAccess':
+        return createJsonResponse_(handleRevokeCmsMediaPublicAccess_(session, payload));
       case 'uploadDriveFile': {
-        var upGuard = assertRouterRoles_(session, ['superadmin']);
+        var upGuard = assertRouterRoles_(session, ['superadmin', 'ketua_divisi']);
         if (!upGuard.ok) return createJsonResponse_(upGuard);
         return createJsonResponse_(handleUploadDriveFile_(session, payload));
       }
@@ -8195,6 +11164,23 @@ function doPost(e) {
         if (!usrSaveGuard.ok) return createJsonResponse_(usrSaveGuard);
         return createJsonResponse_(handleSaveUser_(session, payload));
       }
+      case 'getMandates':
+        return createJsonResponse_(handleGetMandates_(session));
+      case 'proposeMandate': {
+        var mandateProposeGuard = assertRouterRoles_(session, ['superadmin']);
+        if (!mandateProposeGuard.ok) return createJsonResponse_(mandateProposeGuard);
+        return createJsonResponse_(handleProposeMandate_(session, payload));
+      }
+      case 'decideMandate': {
+        var mandateDecideGuard = assertRouterRoles_(session, ['ketua', 'sekretaris']);
+        if (!mandateDecideGuard.ok) return createJsonResponse_(mandateDecideGuard);
+        return createJsonResponse_(handleDecideMandate_(session, payload));
+      }
+      case 'revokeMandate': {
+        var mandateRevokeGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris']);
+        if (!mandateRevokeGuard.ok) return createJsonResponse_(mandateRevokeGuard);
+        return createJsonResponse_(handleRevokeMandate_(session, payload));
+      }
       case 'toggleUserStatus': {
         var usrToggleGuard = assertRouterRoles_(session, ['superadmin']);
         if (!usrToggleGuard.ok) return createJsonResponse_(usrToggleGuard);
@@ -8205,6 +11191,10 @@ function doPost(e) {
         if (!usrResetGuard.ok) return createJsonResponse_(usrResetGuard);
         return createJsonResponse_(handleResetUserPassword_(session, payload));
       }
+      case 'getWilayahRegistry':
+        return createJsonResponse_(handleWilayahRegistry_(session));
+      case 'processWilayahDecision':
+        return createJsonResponse_(handleWilayahDecision_(session, payload));
       case 'saveWilayah':
       case 'addNewTenantWilayah':
       case 'registerNewWilayah': {
@@ -8229,13 +11219,15 @@ function doPost(e) {
       }
       case 'getSettings':
         return createJsonResponse_(handleGetSettings_(session));
+      case 'getPublicBrandingSettings':
+        return createJsonResponse_(handleGetPublicBrandingSettings_(session, payload));
       case 'getSettingsAudit': {
         var setAudGuard = assertRouterRoles_(session, ['superadmin', 'pengawas', 'pembina']);
         if (!setAudGuard.ok) return createJsonResponse_(setAudGuard);
         return createJsonResponse_(handleGetSettingsAudit_(session, payload));
       }
       case 'saveSettings': {
-        var setSaveGuard = assertRouterRoles_(session, ['superadmin']);
+        var setSaveGuard = assertRouterRoles_(session, ['superadmin', 'ketua_divisi']);
         if (!setSaveGuard.ok) return createJsonResponse_(setSaveGuard);
         return createJsonResponse_(handleSaveSettings_(session, payload));
       }

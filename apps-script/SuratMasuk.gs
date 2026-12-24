@@ -101,6 +101,18 @@ function mapDisposisiSummary_(dRow) {
   };
 }
 
+function mapDisposisiSummaryForSession_(dRow, session) {
+  var dto = mapDisposisiSummary_(dRow);
+  if (!dto || !session || session.role !== 'ketua_divisi') return dto;
+  var divisi = String(session.divisi || '').toLowerCase();
+  var targetList = dto.target_divisi || [];
+  if (!divisi || targetList.map(function(value) { return String(value).toLowerCase(); }).indexOf(divisi) === -1) return null;
+  var ownReport = dto.laporan_per_divisi && dto.laporan_per_divisi[divisi] ? dto.laporan_per_divisi[divisi] : null;
+  dto.laporan_per_divisi = ownReport ? (function() { var out = {}; out[divisi] = ownReport; return out; })() : {};
+  dto.laporan_tindak_lanjut = ownReport ? String(ownReport.text || ownReport.laporan || '') : '';
+  return dto;
+}
+
 function mapSuratMasukRow_(row, dispSummary) {
   var pdfUrl = row[COL_SURAT_MASUK.PDF_FILE_URL] || '';
   return {
@@ -122,6 +134,9 @@ function mapSuratMasukRow_(row, dispSummary) {
 }
 
 function handleGetSuratMasukList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -130,11 +145,21 @@ function handleGetSuratMasukList_(session, payload) {
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
   var rawList = dbFind('Sheet_Surat_Masuk', filter);
   var rawDisposisi = dbFind('Sheet_Disposisi', filter);
+  if (session.role === 'ketua_divisi') {
+    var requestedDivisi = String(session.divisi || '').toLowerCase();
+    if (!requestedDivisi) return apiErr_('DIVISION_FORBIDDEN', 'Akun Ketua Divisi belum terikat ke divisi kerja.');
+    rawDisposisi = rawDisposisi.filter(function(row) {
+      return String(row[COL_DISPOSISI.TUJUAN_DIVISI_PEJABAT] || '').split(',').some(function(name) { return String(name).trim().toLowerCase() === requestedDivisi; });
+    });
+    var targetedIds = {};
+    rawDisposisi.forEach(function(row) { targetedIds[String(row[COL_DISPOSISI.SURAT_MASUK_ID] || '')] = true; });
+    rawList = rawList.filter(function(row) { return targetedIds[String(row[COL_SURAT_MASUK.ID] || '')] === true; });
+  }
 
   var dispBySuratMasuk = {};
   for (var i = 0; i < rawDisposisi.length; i++) {
     var dRow = rawDisposisi[i];
-    dispBySuratMasuk[dRow[COL_DISPOSISI.SURAT_MASUK_ID]] = mapDisposisiSummary_(dRow);
+    dispBySuratMasuk[dRow[COL_DISPOSISI.SURAT_MASUK_ID]] = mapDisposisiSummaryForSession_(dRow, session);
   }
 
   var list = rawList.map(function(row) {
@@ -186,7 +211,9 @@ function handleSaveSuratMasuk_(session, payload) {
   }
 
   return withScriptLock_(function() {
-    var suratMasukId = (payload && payload.id) || ('SM-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().substring(0, 6).toUpperCase());
+    // Surat masuk is create-only. Generate the ID server-side so callers cannot
+    // collide with a private record or cause the response to read that record.
+    var suratMasukId = 'SM-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().substring(0, 6).toUpperCase();
     var now = new Date();
 
     var seqAgenda = getNextSequence(wilayahId, 'AGENDA_MASUK');

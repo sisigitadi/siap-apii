@@ -318,8 +318,8 @@ const ApiClient = (() => {
     'getWilayahList',
     'checkConsultation',
     'getPublicCauses',
+    'getPublicPaymentAccounts',
     'getPublicAgenda',
-    'getPublicAgendaRsvps',
     'getKasTransparency'
   ]);
 

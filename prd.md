@@ -1,4 +1,86 @@
-# PRD (Product Requirements Document) - SIAP APII v3.4.0 Enterprise
+# PRD SIAP APII — Revisi 07
+
+**Dokumen induk pengembangan • Revisi 07 • Acuan kerja lokal yang disetujui**
+
+Sistem Informasi Administrasi Pengurus Apologet Islam Indonesia menghubungkan satu portal nasional dengan situs publik setiap wilayah. Pilot mencakup DPP dan DPW Jabodetabek. Setiap DPW mengelola konten, logo, warna, rekening dan sumber dananya sendiri. DPP menetapkan kebijakan dan mengawasi sesuai mandat.
+
+**[Baca PRD Revisi 07 yang diperbarui](docs/prd-revisi-07/README.md)** · [PDF snapshot sebelum pembaruan status kerja](docs/prd-revisi-07/PRD-SIAP-APII-R07.pdf) · **[Checklist 234 pemeriksaan, salinan review V48–V53](outputs/01a29484-7046-77d1-83cd-6409868dbb19/Checklist-SIAP-APII-R07-v48-v53-reviewed.xlsx)** · [Audit checklist V48–V53](docs/prd-revisi-07/12-audit-checklist-v48-v53.md) · [Lembar keputusan](docs/prd-revisi-07/09-roadmap-dan-serah-terima.md#keputusan-pemilik-proyek)
+
+Keputusan produk telah disetujui untuk dikonsolidasikan. Pemilik proyek menyetujui penerapan lokal dan melanjutkan revisi tanpa konfirmasi per langkah. Rilis, perubahan DNS, pengeluaran baru dan migrasi produksi memerlukan keputusan tersendiri.
+
+**[Login portal pengurus](docs/prd-revisi-07/02-tata-kelola-dan-tugas.md#login-portal-pengurus)** • Pertahankan akun demo yang ada selama pengembangan sampai pemilik proyek menetapkan peralihan ke produksi. Rekomendasi produksi mencakup Google Sign-In serta username dan kata sandi pribadi untuk satu identitas pengurus.
+
+**[Rangkap jabatan](docs/prd-revisi-07/02-tata-kelola-dan-tugas.md#satu-pengurus-dengan-beberapa-jabatan)** • Satu pengurus dapat memegang beberapa jabatan. Superadmin hanya mengaktifkan penugasan sesuai keputusan resmi pengurus yang berwenang. Setiap mandat berlaku terpisah. Orang yang sama tidak dapat mengesahkan usulannya sendiri.
+
+**[Ruang kerja DPP dan DPW](docs/prd-revisi-07/02-tata-kelola-dan-tugas.md#siapa-yang-boleh-masuk-ke-portal)** • Portal nasional membuka ruang kerja sesuai mandat. Pintasan wilayah tidak memberikan hak akses.
+
+**[Tautan donasi permanen](docs/prd-revisi-07/03-website-dan-keuangan.md#tautan-permanen-qris-dan-rekening)** • Setiap situs memiliki /donasi, /qris dan /rekening. Hanya instruksi pembayaran aktif yang disahkan oleh wilayah terkait boleh tampil.
+
+**[Manajemen Tautan](docs/prd-revisi-07/03-website-dan-keuangan.md#manajemen-tautan-di-portal-pengurus)** • Portal Pengurus → Manajemen Tautan mengelola kode pendek di domain utama apologetislamindonesia.org untuk konten publik dan donasi. Keuangan → Tautan Donasi menjadi pintasan. Tidak diperlukan domain tambahan atau layanan pemendek eksternal.
+
+## Kepatuhan wajib lintas perangkat dan keamanan
+
+[Kontrol UX01–UX10 dan SEC01–SEC10](docs/prd-revisi-07/08-matriks-dan-pengujian.md#kepatuhan-wajib-sebelum-rilis) mengikat seluruh kebutuhan dan tahap 00–12. Website dan portal DPP serta DPW harus dapat digunakan pada ponsel, tablet, layar lipat, laptop dan desktop. Uji aksesibilitas, otorisasi, keandalan transaksi, konfigurasi aman, integritas rilis dan pemulihan pada versi yang ditinjau. Tahan rilis jika kontrol wajib belum lulus atau temuan kritis maupun tinggi masih terbuka.
+
+## Catatan pelaksanaan lokal
+
+V41–V46 telah diterapkan pada portal lokal memakai akun demo/data sintetis. V44 menampilkan status simpan lokal, sedang diperiksa, berhasil disimpan, belum terkirim, hasil jaringan belum pasti, serta waktu penyimpanan server terakhir. Permintaan mutasi identik yang masih berjalan memakai satu permintaan bersama; sistem tidak mengirim ulang otomatis setelah hasil jaringan tidak pasti dan meminta pengurus memeriksa daftar sebelum mencoba kembali. V45 menyimpan posisi kerja dan nilai kontrol filter saja dalam `sessionStorage` per akun, wilayah, peran dan tab; isi draf tidak disimpan. Pemulihan memeriksa ulang akses ruang kerja. V46 merangkum tugas setelah jeda minimal 12 jam dalam kelompok tidak tumpang tindih, membuang item duplikat dan item yang sudah dialihkan. V48–V53 ditelaah pada salinan checklist. V52 diperbaiki di salinan review dan gate diuji dengan skenario sintetis. V54 diuji terbatas dengan HTTP 429/503 simulasi. V55 dihitung dari asumsi ilustratif. Pemeriksaan lokal tambahan memetakan bukti regresi E2E untuk AUD-01–04 dan S31–S38. E2E-39 kini membuktikan pendaftaran tenant serentak hanya menghasilkan satu tenant efektif dan mutasi dari sesi yang dicabut ditolak, sementara data publik tetap tersedia. V56 memiliki profil pilot lokal 20 pembaca/5 staf selama 15 menit, bukan kapasitas nasional. V57 memiliki prototipe ekspor-pemulihan sintetis antarinstans PGlite, bukan bukti keluar dari penyedia. V58 memiliki template kosong dan belum ada estimasi yang dapat disahkan. Celah uji khusus dan peninjauan independen tetap dicatat, sehingga V47, V50, V51 dan V53 belum ditutup. Catatan ini melaporkan implementasi lokal dan tidak mengubah persetujuan rilis atau status uji produksi.
+
+## Batas pengembangan dan arah arsitektur
+
+**Biaya tambahan pra-DP Rp0.** Gunakan arsitektur gratis dan akun demo yang ada. Konfirmasi DP dan keputusan melanjutkan proyek membuka evaluasi. Penyedia, anggaran, akses uji terhubung, data nyata, migrasi, domain, produksi dan ekspansi memerlukan persetujuan sesuai lingkup masing-masing. [Batas persetujuan](docs/prd-revisi-07/01-keputusan-dan-lingkup.md#batas-persetujuan-dan-pendanaan).
+
+**Arah teknis** • Backend modular dan API berversi, dengan transisi bertahap dari GAS dan Sheets menuju PostgreSQL. Satu penulis resmi per modul. Uji ekspor, pemulihan, isolasi dan pembatalan sebelum berpindah. [Perbandingan layanan](docs/prd-revisi-07/07-layanan-dan-biaya.md) mencatat asumsi kapasitas dan biaya untuk evaluasi. Belum ada keputusan membeli layanan.
+
+## Bab acuan Revisi 07
+
+| Bab | Ruang lingkup | Halaman PDF |
+| --- | --- | --- |
+| 01 | [Keputusan dan lingkup](docs/prd-revisi-07/01-keputusan-dan-lingkup.md) | 02–07 |
+| 02 | [Tata kelola dan tugas](docs/prd-revisi-07/02-tata-kelola-dan-tugas.md) | 08–22 |
+| 03 | [Website dan keuangan](docs/prd-revisi-07/03-website-dan-keuangan.md) | 23–42 |
+| 04 | [Arsitektur dan data](docs/prd-revisi-07/04-arsitektur-dan-data.md) | 43–61 |
+| 05 | [Audit dan perlindungan](docs/prd-revisi-07/05-audit-dan-perlindungan.md) | 62–73 |
+| 06 | [Diagram dan relasi data](docs/prd-revisi-07/06-diagram-dan-relasi-data.md) | 74–91 |
+| 07 | [Layanan dan biaya](docs/prd-revisi-07/07-layanan-dan-biaya.md) | 92–99 |
+| 08 | [Matriks dan pengujian](docs/prd-revisi-07/08-matriks-dan-pengujian.md) | 100–147 |
+| 09 | [Roadmap dan serah terima](docs/prd-revisi-07/09-roadmap-dan-serah-terima.md) | 148–165 |
+
+## Panduan review R07
+
+[Peta F01–F57 untuk rapat pengurus](docs/prd-revisi-07/README.md) memuat topik, halaman dan peninjau yang disarankan.
+
+[Inventaris Tahap 02](docs/prd-revisi-07/02-inventaris-tahap-02.md) memetakan 37 deklarasi sheet terbaru dan menandai tabel yang butuh keputusan lingkup tenant; deklarasi kode belum membuktikan keadaan workbook operasional.
+[Matriks endpoint-handler Tahap 02](docs/prd-revisi-07/03-matriks-endpoint-handler.md) mencatat 76 grup action portal dan public handler yang berjalan di luar switch sesi, beserta referensi tabel dan guard yang tampak dari kode statis.
+[Kamus skema statis Tahap 02](docs/prd-revisi-07/04-kamus-skema-statis.md) mencatat seluruh header, kandidat key, tenant, relasi yang terlihat, dan kolom yang belum punya tipe atau constraint terverifikasi.
+
+1. **Lingkup dan kewenangan, hlm. 2–7.** Keputusan 1A–14B dan D01–D12 tetap berlaku. R07 menjadi acuan rancangan untuk ditinjau bila ada perbedaan dengan arsip.
+2. **Telusuri [F01–F57](docs/prd-revisi-07/08-matriks-dan-pengujian.md#f01f05--dashboard-dan-riwayat), hlm. 136–147.** Pemetaan memuat kriteria, pemilik, kebutuhan dan tahap. V01–V58 tetap ada pada hlm. 126–135. F merupakan temuan review rancangan. Empat AUD pada hlm. 63 tetap terbuka.
+3. **Periksa keputusan yang berdampak pada pengurus.** Rujuk pergantian mandat dan sengketa pada hlm. 22, alokasi dan pengendalian kas pada hlm. 40–41, publikasi pada hlm. 42, kontrak data pada hlm. 60–61, privasi dan perangkat pada hlm. 71–73 serta diagram 17 pada hlm. 90.
+4. **Gunakan checklist 19 lembar.** Pengujian berisi 177 ID lama dan 57 ID baru. Jadwal berisi 419 pasangan uji–tahap. Catat satu putaran per baris di Riwayat. Status awal mentah Belum diuji. Tinjau lingkup 217 W, 15 T dan 2 L. Tiga temuan tinggi dan satu sedang masih terbuka.
+5. **Baca [panduan keputusan](docs/prd-revisi-07/09-roadmap-dan-serah-terima.md#pra-00-dan-izin-pelaksanaan), hlm. 158–165.** Pengembangan lokal memakai alat gratis, akun demo dan data sintetis telah diizinkan serta berjalan. Izin tersebut tidak mencakup penyedia berbayar, layanan eksternal, data nyata, DNS, migrasi produksi atau deployment. Catat hasil dan keterbatasan di [riwayat revisi](revisi.md). Tinjau estimasi lagi setelah stabilisasi dan inventaris.
+
+**Arsip** • [PRD R06](docs/prd-revisi-06/PRD-SIAP-APII-R06.pdf) · [Checklist R06](outputs/01a29484-7046-77d1-83cd-6409868dbb19/Checklist-SIAP-APII-R06.xlsx) · [PRD R05](docs/prd-revisi-05/PRD-SIAP-APII-R05.pdf) · [Checklist R05](outputs/01a29484-7046-77d1-83cd-6409868dbb19/Checklist-SIAP-APII-R05.xlsx) · [PRD R04](docs/prd-revisi-04/PRD-SIAP-APII-R04.pdf) · [Checklist R04](outputs/01a29484-7046-77d1-83cd-6409868dbb19/Checklist-SIAP-APII-R04.xlsx). Materi lama di bawah tetap disimpan untuk penelusuran.
+
+---
+
+## Arsip PRD dan adendum sebelum Revisi 04
+
+Bagian berikut menyimpan riwayat, termasuk versi aplikasi, tahap dan usulan lama. Gunakan daftar bab di atas untuk rencana pengembangan terkini.
+
+## PRD (Product Requirements Document) - SIAP APII v3.4.0 Enterprise
+
+> **Adendum DPP dan DPW • 22 Desember 2026 • Menunggu tinjauan sebelum pengembangan.**
+>
+> **Lampiran Draf 03** • [Perbandingan hosting gratis dan uji kecepatan](docs/review-dpp-dpw/05-hosting.md). Cloudflare Workers dan Static Assets diusulkan sebagai kandidat pilot. Pemilihan penyedia produksi bergantung pada syarat penggunaan, kuota, kompatibilitas dan hasil pengukuran.
+>
+> **Draf 03 • Kemudahan kerja pengurus.** [Tugas Saya di ponsel](docs/review-dpp-dpw/01-prd.md#tugas-saya-di-ponsel) menjadi titik masuk pekerjaan rutin. Ketua, Sekretaris dan Bendahara memperoleh satu bagian tambahan sesuai jabatan. Pengaturan teknis tetap di area admin. [Contoh dua layar](docs/review-dpp-dpw/diagram/07-tugas-saya.svg) dan [uji penerimaan pengurus](docs/review-dpp-dpw/04-roadmap.md#uji-penggunaan-oleh-pengurus-yang-sibuk) melengkapi rancangan.
+>
+> **Draf 02 • Keputusan 7C diperbarui.** Setiap DPW memiliki sumber pendanaan, rekening, QRIS dan pembukuan sendiri. DPW mengelola transaksi lokal tanpa bergantung pada dana atau persetujuan rutin dari DPP. DPP memantau laporan konsolidasi sesuai mandat. Tidak ada pemindahan saldo otomatis ke pusat. [Rincian keuangan DPW](docs/review-dpp-dpw/01-prd.md#sumber-dana-dan-rekening-mandiri)
+>
+> [Paket review PDF](docs/review-dpp-dpw/SIAP-APII-Rancangan-DPP-DPW.pdf) · [PRD](docs/review-dpp-dpw/01-prd.md) · [Arsitektur](docs/review-dpp-dpw/02-arsitektur.md) · [Diagram](docs/review-dpp-dpw/03-diagram.md) · [Roadmap](docs/review-dpp-dpw/04-roadmap.md)
+>
+> Arah produk disetujui melalui opsi B. Sasaran pengembangan mencakup 21 kebutuhan, satu portal nasional, subdomain DPW, tema mandiri dan CMS modular. Jabodetabek tetap menjadi wilayah regional dengan ID `DPW_JABO`. Adendum memisahkan sasaran ini dari perilaku sistem yang tercatat di bawah. Belum ada perubahan versi aplikasi atau penerapan produksi.
 
 **Sistem Informasi Administrasi Pengurus Apologet Islam Indonesia (SIAP APII)**
 *Dielaborasi dan diselaraskan secara komprehensif dari Kerangka Acuan Kerja (TOR) resmi oleh RetroBOT by Sigit Adi (<https://sigitadi.id>)*
@@ -432,7 +514,7 @@ Seluruh tabel menggunakan penamaan bersih dengan awalan `Sheet_` tanpa karakter 
 4. `Sheet_Settings`: Parameter konfigurasi yayasan, nama Ketua Umum, Sekretaris, Bendahara, KOP surat resmi, dan konfigurasi folder induk Google Drive Vault.
 5. `Sheet_Settings_Audit`: Riwayat audit atas setiap perubahan parameter yayasan pada `Sheet_Settings`.
 6. `Sheet_Sequences`: Counter nomor urut sekuensial atomic per tenant wilayah untuk menjamin tidak ada nomor ganda pada surat dinas, voucher kas, nomor agenda, dan NIA anggota.
-7. `Sheet_AuditLogs`: Rekam jejak permanen WORM (*Write-Once-Read-Many*) atas setiap login, mutasi kas, pengesahan surat, dan perubahan hak akses pengurus (dilengkapi timestamp, user, IP, dan payload aksi).
+7. `Sheet_AuditLogs`: Baris jejak audit aplikasi berisi waktu, pelaku, wilayah, tindakan dan objek. Implementasi Google Sheets saat ini bukan WORM: pemilik/editor dapat mengubah lembar, dan `logAudit()` menelan kegagalan tulis. Catatan ini menggantikan klaim permanen pada teks rancangan lama. Sebelum produksi, pencatatan keputusan wajib dibuat atomik dengan efek bisnis dan disalin ke penyimpanan audit independen yang tahan-perubahan.
 
 ### 5.2 Kelompok Administrasi & Persuratan
 
@@ -458,7 +540,11 @@ Seluruh tabel menggunakan penamaan bersih dengan awalan `Sheet_` tanpa karakter 
 ### 5.5 Kelompok Redaksi, Komunikasi & Publikasi
 
  1. `Sheet_EditorialHistory`: Riwayat pembaruan teks redaksi portal publik (warta maklumat, agenda kegiatan, pengumuman, rilis tabayyun).
- 2. `Sheet_Visitors`: Rekam statistik anonim kunjungan portal publik (device viewport, waktu akses, hit counter).
+ 2. `Sheet_EditorialRevisions`: Snapshot konten dan jadwal sebelum perubahan, pelaku, alasan, dan nomor revisi; pemulihan selalu menghasilkan draf.
+ 3. `Sheet_EditorialSchedule`: Waktu mulai/akhir editorial dengan zona `Asia/Jakarta`; duplikasi jadwal menahan konten sampai diperiksa.
+ 4. `Sheet_EditorialDistribution`: Persetujuan konten DPP ke DPW, status `ACTIVE`/`WITHDRAWN`, pelaku/waktu, serta alasan. Item bersama hanya baca dari DPW; penarikan atau sumber yang tidak lagi terbit menghentikan penayangan.
+ 5. `Sheet_Visitors`: Rekam statistik anonim kunjungan portal publik (device viewport, waktu akses, hit counter).
+ 6. `Sheet_Agenda_Registration`: Satu konfigurasi per agenda untuk kapasitas peserta, batas daftar tunggu, tenggat pendaftaran dan jejak perubahan. Kapasitas `0` berarti tanpa batas.
 
 ### 5.6 Kelompok Modul Khusus Inovasi Dakwah
 
@@ -648,20 +734,27 @@ const COL_MEETINGS = { ID: 0, WILAYAH_ID: 1, JUDUL_RAPAT: 2, TANGGAL: 3, NOTULEN
 
 ### D. Log Pembaruan Resmi (Official Update Log)
 
+#### Revisi lokal kontrol publik dan privasi RSVP
+
+- Sakelar Pendaftaran KTA yang mati menolak pengajuan sebelum berkas diproses. Saat aktif, status Buka, Pending atau Tutup tetap berlaku.
+- Donasi dan Transparansi Kas memiliki izin terpisah. `PUBLIC_SHOW_INFAQ` menjadi cadangan bagi masing-masing nilai yang belum tersimpan. Warta dan Agenda memiliki jalur publik berbeda. Kegagalan membaca pengaturan menghentikan layanan terkait sampai pengaturan berhasil dimuat.
+- Daftar peserta RSVP hanya tersedia lewat POST dengan sesi dan cakupan wilayah yang sah bagi Superadmin, Ketua, Sekretaris dan Ketua Divisi Dakwah atau Umum. Penutupan agenda publik tetap mengizinkan pengurus mengelola presensi.
+- Lima jenis formulir publik memakai batas bersama masing-masing 120 percobaan dalam 10 menit terakhir untuk seluruh wilayah, ditambah batas per kelompok isian. Angka ini merupakan nilai awal untuk ditinjau berdasarkan volume kegiatan.
+
 - **v1.0.0 s/d v2.0.0:** Fondasi awal sistem administrasi internal berbasis Google Apps Script monolitik dan spreadsheet tunggal.
 - **v2.5.0:** Pemisahan arsitektur monolitik menjadi 17 modul modular Apps Script, integrasi Mini-CMS Redaksi, pemantauan pengunjung `Visitor.gs`, penegasan dual-approval kas keluar, dan standardisasi UI Anti-AI.
 - **v2.5.1 & v2.5.2:** Audit performa RetroBOT, eliminasi N+1 kueri dashboard, akselerasi `createTextFinder`, perbaikan race condition verifikasi sesi, cache-busting `&_t=` dinamis, dan penegakan `SpreadsheetApp.flush()` mutlak di setiap penulisan data.
 - **v3.0.0 Enterprise (Harmonisasi Paripurna PRD, TOR Resmi, & Rangkaian Inovasi Terpadu):**
   - **Arsitektur Subdomain & Multi-Tenant Routing:** Penetapan pemisahan tenant DPP (`DPP_PUSAT`) dan DPW (`DPW_*`) se-Indonesia berbasis deteksi hostname dan parameter wilayah (`detectCurrentTenant()`).
   - **Tenant Switcher & Otonomi DPW:** Penambahan pemilih tenant instan $0\text{ ms}$ untuk pimpinan DPP di topbar ruang kerja pengurus, disertai partisi data terisolasi untuk masing-masing DPW.
-  - **Superadmin RBAC Omnipresence & Governance:** Wewenang global Superadmin melintasi tenant DPP & seluruh DPW, dilengkapi penegakan WORM Audit Trail bertanda `SUPERADMIN_OVERRIDE`.
+  - **Superadmin RBAC Omnipresence & Governance:** Wewenang global Superadmin melintasi tenant DPP dan seluruh DPW, dengan label `SUPERADMIN_OVERRIDE` pada jejak audit aplikasi. Klaim tahan-perubahan untuk log Google Sheets dicabut melalui audit Revisi 07; lihat batas S37.
   - **Spesifikasi 8 Peran RBAC Terpadu:** Kodifikasi mendalam atas alur kerja harian, batasan wewenang, dan personalisasi antarmuka UI/UX untuk Ketua, Sekretaris, Bendahara, Ketua Divisi, Anggota Divisi, Pembina, Pengawas, dan Superadmin.
   - **Smart WhatsApp Handover & Relay Dispatcher:** Penegasan alur pendaftaran anggota hanya untuk internal antar-pengurus (tanpa pesan WA ke publik), serta fitur *Community Broadcast* 1-klik untuk syiar Warta, Agenda Dakwah, dan Infaq ke WhatsApp Group.
   - **Rangkaian 17 Fitur Inovasi Dakwah:** Penambahan PWA & Offline Fallback, One-Click Decree Generator, LBH Siaga Advokasi, Infaq Tematik Crowdfunding, Presensi Scan QR KTA, Benteng 4 Kantong Fiqih Kas (Sharia Guard), Kanal Konsultasi Aqidah Rahasia, Maktabah Dalil, Muallaf Care & E-Sertifikat Syahadat, Aset QR Tracker, Anti-Leak Dynamic Watermarking, Auto-Hijri Engine, Auto-Closing Kas Bulanan, Radar Tabayyun Media, Jenjang Lisensi Da'i di KTA, Geo-Dakwah Hub, dan Risalah Musyawarah Digital.
   - **Ekspansi Basis Data ACID:** Skema database ditingkatkan dari 19 menjadi **28 Tabel Google Sheets ACID Wrapper** terindeks numerik.
   - **Kepatuhan Regulasi Penuh:** Penegakan tata kelola AD/ART APII 16 Bab dan standar UU Perlindungan Data Pribadi No. 27/2022.
 - **v3.2.0 (Fullstack Server-Authoritative: Aplikasi Pengurus & Layanan Publik <-> Google Apps Script):**
-  - **Backend sebagai Sumber Kebenaran Tunggal:** Seluruh 10 workspace Pengurus (`/portal/`) dan Layanan Publik (`/public/`) terhubung penuh ke backend Google Apps Script (`apps-script/*.gs`) dan 28 tabel Google Sheets melalui kontrak API baku (`docs/API_CONTRACT.md`) dengan envelope `{ ok, data, error, code }` berformat `snake_case`.
+  - **Backend sebagai Sumber Kebenaran Tunggal:** Seluruh 10 workspace Pengurus (`/portal/`) dan Layanan Publik (`/public/`) terhubung penuh ke backend Google Apps Script (`apps-script/*.gs`) dan 37 tabel Google Sheets melalui kontrak API baku (`docs/API_CONTRACT.md`) dengan envelope `{ ok, data, error, code }` berformat `snake_case`.
   - **Pemisahan Ketat Mode Server vs Mode Demo:** Mode Demo (`RUNTIME_MODE='demo'`) hanya aktif secara eksplisit melalui parameter `?demo=1` (disimpan di `sessionStorage` tab aktif) atau host demo terkonfigurasi dengan banner **MODE DEMO**. Seluruh host produksi berjalan di Mode Server tanpa silent fallback ke `localStorage`, serta tanpa penyimpanan snapshot database `siap_apii_shared_db_v3` di `localStorage` (kepatuhan UU PDP).
   - **Keamanan Akun Produksi & Gate Ganti Sandi Wajib:** `setup()` membuat tepat 1 akun Superadmin dengan kata sandi acak kriptografis yang dicetak di log Apps Script (`Logger.log`) dan `must_change_password = true`; akun lain dibuat melalui IAM (`saveUser`/`resetUserPassword`) dengan sandi sementara satu kali pakai. Fixture akun `Demo123` dipisahkan ke `seedDevFixtures_()` khusus lingkungan dev/pengujian.
   - **Validasi Server-Side & Drive Vault Privat:** Penegakan Sharia Guard (`SHARIA_GUARD`), Cash Buffer maksimal Rp 2.000.000 tunai (`VALIDATION`), validasi unggahan base64 (allowlist WebP/JPEG/PNG/PDF, KTP < 200 KB, foto < 500 KB, PDF <= 5 MB) yang disimpan privat di Google Drive Vault serta diakses via `getDriveFile` berbasis RBAC dan isolasi tenant.

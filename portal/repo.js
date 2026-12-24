@@ -126,40 +126,40 @@ const Repo = (() => {
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-labelledby', 'forced-pwd-title');
-    modal.className = 'fixed inset-0 z-[70] bg-[#1B1712]/70 hidden flex items-center justify-center p-4';
+    modal.className = 'fixed inset-0 z-[70] bg-[#1F2937]/70 hidden flex items-center justify-center p-4';
     modal.innerHTML = `
-      <div class="diwan-modal-card bg-[#FAF6EC] max-w-md w-full shadow-float border-2 border-[#1B1712] overflow-hidden flex flex-col">
-        <div class="p-4 bg-[#1B1712] text-[#FAF6EC] flex items-center gap-2.5 border-b-2 border-[#9A3412]">
+      <div class="diwan-modal-card bg-[#FFFFFF] max-w-md w-full shadow-float border-2 border-[#1F2937] overflow-hidden flex flex-col">
+        <div class="p-4 bg-[#1F2937] text-[#FFFFFF] flex items-center gap-2.5 border-b-2 border-[#9A3412]">
           <span class="material-symbols-outlined text-[20px] text-[#E4572E]" aria-hidden="true">lock_reset</span>
           <h2 id="forced-pwd-title" class="font-display font-bold text-base">Wajib Ganti Kata Sandi</h2>
         </div>
         <form id="forced-pwd-form" class="p-5 flex flex-col gap-3.5" novalidate>
-          <p id="forced-pwd-desc" class="text-xs text-[#1B1712] leading-relaxed">
+          <p id="forced-pwd-desc" class="text-xs text-[#1F2937] leading-relaxed">
             Demi keamanan akun, Anda wajib mengganti kata sandi sementara sebelum mengakses fitur portal.
           </p>
           <div id="forced-pwd-error" role="alert" class="hidden p-3 bg-[#FCEAEA] border border-[#B3261E] text-[#9A2121] text-xs font-medium"></div>
           <div>
-            <label for="forced-pwd-old" class="block text-xs font-bold text-[#1B1712] mb-1">Kata Sandi Saat Ini</label>
+            <label for="forced-pwd-old" class="block text-xs font-bold text-[#1F2937] mb-1">Kata Sandi Saat Ini</label>
             <input type="password" id="forced-pwd-old" autocomplete="current-password" required
-              class="w-full min-h-[44px] px-3 py-2 border-[1.5px] border-[#1B1712] bg-[#FAF6EC] text-sm text-[#1B1712] focus:outline-none focus:ring-2 focus:ring-[#9A3412]"/>
+              class="w-full min-h-[44px] px-3 py-2 border-[1.5px] border-[#1F2937] bg-[#FFFFFF] text-sm text-[#1F2937] focus:outline-none focus:ring-2 focus:ring-[#9A3412]"/>
           </div>
           <div>
-            <label for="forced-pwd-new" class="block text-xs font-bold text-[#1B1712] mb-1">Kata Sandi Baru (Min. 8 Karakter Huruf &amp; Angka)</label>
+            <label for="forced-pwd-new" class="block text-xs font-bold text-[#1F2937] mb-1">Kata Sandi Baru (Min. 8 Karakter Huruf &amp; Angka)</label>
             <input type="password" id="forced-pwd-new" autocomplete="new-password" required minlength="8"
-              class="w-full min-h-[44px] px-3 py-2 border-[1.5px] border-[#1B1712] bg-[#FAF6EC] text-sm text-[#1B1712] focus:outline-none focus:ring-2 focus:ring-[#9A3412]"/>
+              class="w-full min-h-[44px] px-3 py-2 border-[1.5px] border-[#1F2937] bg-[#FFFFFF] text-sm text-[#1F2937] focus:outline-none focus:ring-2 focus:ring-[#9A3412]"/>
           </div>
           <div>
-            <label for="forced-pwd-confirm" class="block text-xs font-bold text-[#1B1712] mb-1">Konfirmasi Kata Sandi Baru</label>
+            <label for="forced-pwd-confirm" class="block text-xs font-bold text-[#1F2937] mb-1">Konfirmasi Kata Sandi Baru</label>
             <input type="password" id="forced-pwd-confirm" autocomplete="new-password" required minlength="8"
-              class="w-full min-h-[44px] px-3 py-2 border-[1.5px] border-[#1B1712] bg-[#FAF6EC] text-sm text-[#1B1712] focus:outline-none focus:ring-2 focus:ring-[#9A3412]"/>
+              class="w-full min-h-[44px] px-3 py-2 border-[1.5px] border-[#1F2937] bg-[#FFFFFF] text-sm text-[#1F2937] focus:outline-none focus:ring-2 focus:ring-[#9A3412]"/>
           </div>
-          <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-3 border-t border-[#DCD5C2]">
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-3 border-t border-[#D9E2DC]">
             <button type="button" id="forced-pwd-logout"
-              class="min-h-[44px] px-4 py-2 border border-[#1B1712] bg-[#FAF6EC] hover:bg-[#F2ECDC] text-[#1B1712] font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-[#9A3412]">
+              class="min-h-[44px] px-4 py-2 border border-[#1F2937] bg-[#FFFFFF] hover:bg-[#F3F5F3] text-[#1F2937] font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-[#9A3412]">
               Keluar dari Akun
             </button>
             <button type="submit" id="forced-pwd-submit"
-              class="min-h-[44px] px-4 py-2 bg-[#9A3412] hover:bg-[#7C2D12] text-[#FAF6EC] font-bold text-xs border border-[#1B1712] shadow-btn focus:outline-none focus:ring-2 focus:ring-[#9A3412] focus:ring-offset-2">
+              class="min-h-[44px] px-4 py-2 bg-[#9A3412] hover:bg-[#7C2D12] text-[#FFFFFF] font-bold text-xs border border-[#1F2937] shadow-btn focus:outline-none focus:ring-2 focus:ring-[#9A3412] focus:ring-offset-2">
               Simpan Kata Sandi Baru
             </button>
           </div>
@@ -319,16 +319,42 @@ const Repo = (() => {
     return forcedModalActive;
   }
 
-  async function call(action, payload = {}, options = {}) {
+  const inflightMutations = new Map();
+  const READ_ACTION = /^(get|list|check|verify|ping|preview|load|search|find|fetch|restoreSession|validate)/i;
+
+  function emitSaveState(detail) {
+    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
+    try { window.dispatchEvent(new CustomEvent('portal:save-state', { detail })); } catch (e) {}
+  }
+
+  function call(action, payload = {}, options = {}) {
+    const actionName = String(action || 'aksi');
+    const isMutation = !READ_ACTION.test(actionName) && !['login', 'logout', 'changePassword'].includes(actionName);
+    let dedupeKey = '';
+    if (isMutation) {
+      try { dedupeKey = `${actionName}:${JSON.stringify(payload || {})}`; } catch (e) { dedupeKey = ''; }
+      if (dedupeKey && inflightMutations.has(dedupeKey)) return inflightMutations.get(dedupeKey);
+    }
+    const promise = performCall(action, payload, options, isMutation);
+    if (!isMutation || !dedupeKey) return promise;
+    inflightMutations.set(dedupeKey, promise);
+    promise.finally(() => {
+      if (inflightMutations.get(dedupeKey) === promise) inflightMutations.delete(dedupeKey);
+    }).catch(() => {});
+    return promise;
+  }
+
+  async function performCall(action, payload = {}, options = {}, isMutation = false) {
     const demo = isDemoMode();
     const timeoutMs = Number(options.timeoutMs) > 0
       ? Number(options.timeoutMs)
       : getDefaultTimeoutMs(action);
 
     let rawResponse;
+    if (isMutation) emitSaveState({ state: demo ? 'local' : 'checking', action: String(action || '') });
     if (demo) {
       const demoSess = getActiveSession();
-      const exempt = ['login', 'changePassword', 'logout', 'getBootstrap', 'verifyPublic', 'verifyDocument', 'getPublicContent', 'getPublicCauses', 'getPublicAgenda', 'getPublicAgendaRsvps', 'getKasTransparency', 'getWilayahList', 'registerMember', 'submitAdvokasiIntake', 'submitConsultation', 'checkConsultation', 'recordVisitor', 'recordPublicAgendaRsvp', 'submitPublicDonationIntent'];
+      const exempt = ['login', 'changePassword', 'logout', 'getBootstrap', 'verifyPublic', 'verifyDocument', 'getPublicContent', 'getPublicCauses', 'getPublicPaymentAccounts', 'getPublicAgenda', 'getKasTransparency', 'getWilayahList', 'registerMember', 'submitAdvokasiIntake', 'submitConsultation', 'checkConsultation', 'recordVisitor', 'recordPublicAgendaRsvp', 'confirmAgendaRsvpPromotion', 'submitPublicDonationIntent'];
       if (demoSess && (demoSess.mustChangePassword || (demoSess.user && demoSess.user.mustChangePassword)) && !exempt.includes(action)) {
         rawResponse = {
           ok: false,
@@ -373,6 +399,12 @@ const Repo = (() => {
       }
     }
 
+    if (isMutation) {
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      const state = envelope.ok ? (demo ? 'local' : 'saved') :
+        (envelope.code === 'NETWORK' ? (offline ? 'not-sent' : 'uncertain') : 'error');
+      emitSaveState({ state, action: String(action || ''), error: envelope.error || '', code: envelope.code || '', at: envelope.ok ? Date.now() : 0 });
+    }
     return envelope;
   }
 

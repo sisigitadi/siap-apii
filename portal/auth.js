@@ -8,7 +8,7 @@ const Auth = (() => {
   const STORAGE_KEY = (typeof CONFIG !== 'undefined' && CONFIG.SESSION_STORAGE_KEY) || 'siap_apii_session_v3';
   const VALID_WORKSPACES = [
     'dashboard', 'surat', 'disposisi', 'kas', 'proker',
-    'keanggotaan', 'advokasi', 'muallaf', 'maktabah', 'audit', 'sistem'
+    'keanggotaan', 'advokasi', 'muallaf', 'maktabah', 'audit', 'sistem', 'publikasi'
   ];
   let currentSession = null;
   let lastAuthMessage = '';
@@ -68,6 +68,7 @@ const Auth = (() => {
       username: u.username || '',
       fullName: u.fullName || '',
       role: u.role || '',
+      mandateId: u.mandateId || '',
       tenantId: u.tenantId || 'DPP_PUSAT',
       divisi: u.divisi || null,
       expiresAt: session.expiresAt || '',
@@ -78,6 +79,7 @@ const Auth = (() => {
         username: u.username || '',
         fullName: u.fullName || '',
         role: u.role || '',
+        mandateId: u.mandateId || '',
         divisi: u.divisi || null,
         category: u.category || '',
         tenantId: u.tenantId || 'DPP_PUSAT',
@@ -214,13 +216,13 @@ const Auth = (() => {
       banner.id = 'portal-demo-mode-banner';
       banner.setAttribute('role', 'status');
       banner.setAttribute('aria-live', 'polite');
-      banner.className = 'fixed top-0 left-0 right-0 z-[55] w-full bg-[#FCF1DF] text-[#7A4B12] border-b border-[#A67C52] px-4 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2';
+      banner.className = 'fixed top-0 left-0 right-0 z-[55] w-full bg-[#FCF1DF] text-[#7A4B12] border-b border-[#D9E2DC] px-4 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2';
       banner.innerHTML = `
         <div class="flex items-center gap-2 min-w-0">
-          <span class="px-2 py-0.5 rounded-[3px] bg-[#9A3412] text-[#FAF6EC] text-[11px] font-mono font-bold tracking-wide shrink-0">MODE DEMO</span>
+          <span class="px-2 py-0.5 rounded-[3px] bg-[#9A3412] text-[#FFFFFF] text-[11px] font-mono font-bold tracking-wide shrink-0">MODE DEMO</span>
           <span class="leading-snug">Simulasi lokal aktif: data tersimpan di peramban ini dan bukan data server produksi.</span>
         </div>
-        <button type="button" id="btn-exit-demo-mode" class="min-h-[44px] px-3 py-1.5 bg-[#FAF6EC] border border-[#1B1712] text-[#7A4B12] hover:bg-[#F2ECDC] font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#9A3412]">
+        <button type="button" id="btn-exit-demo-mode" class="min-h-[44px] px-3 py-1.5 bg-[#FFFFFF] border border-[#1F2937] text-[#7A4B12] hover:bg-[#F3F5F3] font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#9A3412]">
           Kembali ke Mode Server
         </button>
       `;
@@ -277,19 +279,19 @@ const Auth = (() => {
       screen.id = 'portal-server-error-screen';
       screen.setAttribute('role', 'alert');
       screen.setAttribute('aria-labelledby', 'server-error-title');
-      screen.className = 'fixed inset-0 z-[65] bg-[#FAF6EC] flex items-center justify-center p-4';
+      screen.className = 'fixed inset-0 z-[65] bg-[#FFFFFF] flex items-center justify-center p-4';
       screen.innerHTML = `
-        <div class="max-w-md w-full bg-[#FAF6EC] border-2 border-[#1B1712] shadow-float p-6 flex flex-col gap-4">
+        <div class="max-w-md w-full bg-[#FFFFFF] border-2 border-[#1F2937] shadow-float p-6 flex flex-col gap-4">
           <div class="flex items-start gap-3">
             <span class="material-symbols-outlined text-[28px] text-[#9A2121] shrink-0" aria-hidden="true">cloud_off</span>
             <div>
-              <h2 id="server-error-title" class="font-display font-bold text-xl text-[#1B1712]">Koneksi Server Bermasalah</h2>
-              <p id="portal-server-error-text" class="text-xs text-[#4A4238] mt-1 leading-relaxed"></p>
+              <h2 id="server-error-title" class="font-display font-bold text-xl text-[#1F2937]">Koneksi Server Bermasalah</h2>
+              <p id="portal-server-error-text" class="text-xs text-[#4B5563] mt-1 leading-relaxed"></p>
             </div>
           </div>
-          <div class="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-[#DCD5C2]">
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-[#D9E2DC]">
             <button type="button" id="btn-retry-server-connection"
-              class="min-h-[44px] px-4 py-2 bg-[#9A3412] hover:bg-[#7C2D12] text-[#FAF6EC] font-bold text-xs border border-[#1B1712] shadow-btn focus:outline-none focus:ring-2 focus:ring-[#9A3412] focus:ring-offset-2">
+              class="min-h-[44px] px-4 py-2 bg-[#9A3412] hover:bg-[#7C2D12] text-[#FFFFFF] font-bold text-xs border border-[#1F2937] shadow-btn focus:outline-none focus:ring-2 focus:ring-[#9A3412] focus:ring-offset-2">
               Coba Lagi
             </button>
           </div>
@@ -367,7 +369,7 @@ const Auth = (() => {
     loadStoredSession();
   }
 
-  async function login(username, password) {
+  async function login(username, password, mandateId = '') {
     const cleanUser = String(username || '').trim();
     const rawPass = String(password || '');
     if (!cleanUser || !rawPass) {
@@ -383,6 +385,7 @@ const Auth = (() => {
       res = await Repo.call('login', {
         username: cleanUser,
         password: rawPass,
+        mandate_id: mandateId || undefined,
         meta: { device: deviceLabel }
       }, { skipGlobalAuthHandling: true });
     } else {
@@ -396,6 +399,7 @@ const Auth = (() => {
         code: (res && res.code) || 'VALIDATION',
         isKaderNonPengurus: isKader,
         user: res && res.data && res.data.user ? normalizeUser(res.data.user) : undefined,
+        mandates: res && res.data && Array.isArray(res.data.mandates) ? res.data.mandates : [],
         error: (res && res.error) ? res.error : 'Username jabatan atau kata sandi tidak valid.'
       };
     }
@@ -659,6 +663,7 @@ const Auth = (() => {
       if (permission === 'advokasi:manage' && user.divisi !== 'hukum') return false;
       if (permission === 'muallaf:manage' && user.divisi !== 'dakwah') return false;
       if (permission === 'aset:loan' && user.divisi !== 'umum' && user.divisi !== 'dakwah') return false;
+      if (permission === 'cms:write' && String(user.divisi || '').toLowerCase() !== 'humas') return false;
     }
 
     if (user.role === 'anggota_divisi') {
@@ -677,11 +682,15 @@ const Auth = (() => {
     if (!user) return false;
     if (user.role === 'superadmin') return true;
     if (user.isPengurus === false || user.role === 'kader_biasa') return false;
-    if (workspaceName === 'sistem') return false;
+    if (workspaceName === 'sistem') {
+      return (user.role === 'ketua_divisi' && String(user.divisi || '').toLowerCase() === 'humas')
+        || (['ketua', 'sekretaris'].includes(user.role) && String(user.tenantId || '').toUpperCase() === 'DPP_PUSAT');
+    }
 
     if (user.role === 'ketua_divisi') {
       if (workspaceName === 'advokasi') return user.divisi === 'hukum';
       if (workspaceName === 'muallaf') return user.divisi === 'dakwah' || user.divisi === 'umum';
+      if (workspaceName === 'publikasi') return String(user.divisi || '').toLowerCase() === 'humas';
     }
 
     if (user.role === 'anggota_divisi') {

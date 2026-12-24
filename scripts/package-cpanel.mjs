@@ -15,6 +15,8 @@ const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const DIST_CPANEL = path.join(ROOT_DIR, 'dist', 'cpanel');
 
 const PUBLIC_FILES = [
+  'module-catalog.js',
+  'tenant-theme.css',
   'index.html',
   'app.js',
   'config.js',
@@ -26,6 +28,8 @@ const PUBLIC_FILES = [
 ];
 
 const PORTAL_EXACT_FILES = [
+  'tenant-theme.css',
+  'responsive.css',
   'index.html',
   'app.js',
   'auth.js',
@@ -157,8 +161,9 @@ Options -Indexes
   RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
-  # Trailing slash normalization for /portal and /public
+  # Trailing slash normalization for /portal, /pengurus and /public
   RewriteRule ^portal$ /portal/ [R=302,L]
+  RewriteRule ^pengurus$ /pengurus/ [R=302,L]
   RewriteRule ^public$ /public/ [R=302,L]
 
   # Clean /verifikasi redirect (preserves relative ./ assets at /)
@@ -166,6 +171,8 @@ Options -Indexes
 
   # Direct portal routing
   RewriteRule ^portal/?$ portal/index.html [L]
+  RewriteRule ^pengurus/?$ portal/index.html [L]
+  RewriteRule ^pengurus/(.*)$ portal/$1 [L]
 
   # Serve existing files inside public/ or portal/ directly
   RewriteCond %{REQUEST_FILENAME} -f [OR]

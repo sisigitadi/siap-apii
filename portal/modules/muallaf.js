@@ -332,14 +332,13 @@ const MuallafModule = (() => {
     return [];
   }
 
+  function canReadRsvps(user) {
+    return Boolean(user && (['superadmin', 'ketua', 'sekretaris'].includes(user.role)
+      || (user.role === 'ketua_divisi' && ['dakwah', 'umum'].includes(String(user.divisi || '').toLowerCase()))));
+  }
+
   function getAgendaRsvpsList() {
-    if (isDemoMode() && typeof State !== 'undefined' && typeof State.getDb === 'function') {
-      const db = State.getDb();
-      if (db && Array.isArray(db.agendaRsvps) && db.agendaRsvps.length > 0) {
-        return db.agendaRsvps.slice();
-      }
-    }
-    return cache.agendaRsvps.slice();
+    return canReadRsvps(Auth.getCurrentUser()) ? cache.agendaRsvps.slice() : [];
   }
 
   function clearCache() {
@@ -426,6 +425,13 @@ const MuallafModule = (() => {
           },
           async ({ call, tenant, session }) => {
             const user = session && session.user;
+            // Ketua Divisi Dakwah can load attendance and muallaf records, but
+            // must not fetch the tenant-wide KTA / applicant registry to
+            // decorate that workspace. Attendance already carries the name.
+            if (user && user.role === 'ketua_divisi') {
+              cache.members = [];
+              return { ok: true, data: { list: [] } };
+            }
             const reqW = (user && user.isNationalExecutive && (!tenant || tenant === 'DPP_PUSAT')) ? 'ALL' : (tenant || 'DPP_PUSAT');
             const byKey = new Map();
             try {
@@ -469,25 +475,37 @@ const MuallafModule = (() => {
           async ({ call, tenant, session }) => {
             const user = session && session.user;
             const reqW = (user && user.isNationalExecutive && (!tenant || tenant === 'DPP_PUSAT')) ? 'ALL' : (tenant || 'DPP_PUSAT');
+            cache.agendaRsvps = [];
+            if (!isDemoMode()) State.patchDb({ agendaRsvps: [] });
+            if (!canReadRsvps(user)) return { ok: true, data: { list: [] } };
             try {
               const rsvpRes = await call('getPublicAgendaRsvps', { wilayah_id: reqW });
+              if (rsvpRes && !rsvpRes.ok) return rsvpRes;
               if (rsvpRes && rsvpRes.ok && rsvpRes.data && Array.isArray(rsvpRes.data.list)) {
                 cache.agendaRsvps = rsvpRes.data.list.map((r) => ({
                   id: r.id || r.rsvp_id || '',
                   agendaId: r.agenda_id || r.agendaId || '',
                   agendaJudul: r.agenda_judul || r.agendaJudul || r.event_nama || 'Kajian & Dakwah APII',
                   nama: r.nama || r.nama_peserta || r.fullname || '-',
-                  noWa: r.no_wa || r.noWa || r.telepon || '',
+                  noWa: r.whatsapp || r.no_wa || r.noWa || r.telepon || '',
                   nia: r.nia || '',
-                  wilayahId: r.wilayah_id || r.tenantId || 'DPP_PUSAT',
+                  wilayahId: r.wilayah_id || r.wilayahId || r.tenantId || 'DPP_PUSAT',
                   status: r.status || 'TERDAFTAR',
+                  confirmation_deadline: r.confirmation_deadline || r.confirmationDeadline || '',
+                  eventState: String(r.agenda_event_state || 'SCHEDULED').toUpperCase(),
+                  eventStartAt: r.agenda_event_start_at || '',
+                  changeNote: r.agenda_change_note || '',
+                  noticeCycle: Number(r.agenda_notice_cycle) || 0,
+                  noticePending: Boolean(r.agenda_notice_pending),
                   createdAt: normalizeDateTime(r.created_at || r.createdAt || '')
                 }));
                 if (typeof State !== 'undefined' && typeof State.patchDb === 'function' && !isDemoMode()) {
                   State.patchDb({ agendaRsvps: cache.agendaRsvps.slice() });
                 }
               }
-            } catch (_e) {}
+            } catch (_e) {
+              return { ok: false, code: 'NETWORK', error: 'Daftar peserta belum dapat dimuat. Silakan coba lagi.' };
+            }
             return { ok: true, data: { list: cache.agendaRsvps } };
           }
         ],
@@ -507,6 +525,13 @@ const MuallafModule = (() => {
     if (typeof DemoBackend !== 'undefined' && typeof DemoBackend.register === 'function') {
       DemoBackend.register('getMuallafList', (payload = {}, session, ctx) => {
         if (!session || !session.user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak valid.' };
+        const role = session.user.role;
+        if (!['superadmin', 'ketua', 'ketua_divisi', 'anggota_divisi'].includes(role)) {
+          return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Peran Anda tidak berwenang membaca data pembinaan Muallaf.' };
+        }
+        if ((role === 'ketua_divisi' || role === 'anggota_divisi') && String(session.user.divisi || '').toLowerCase() !== 'dakwah') {
+          return { ok: false, code: 'DIVISION_FORBIDDEN', error: 'Data pembinaan Muallaf hanya tersedia bagi pengurus Divisi Dakwah.' };
+        }
         const db = ctx.getDb() || { muallaf: [] };
         const target = getDemoAuthorizedWilayah(session, payload.wilayah_id);
         const list = (db.muallaf || [])
@@ -642,6 +667,11 @@ const MuallafModule = (() => {
 
       DemoBackend.register('getAttendanceList', (payload = {}, session, ctx) => {
         if (!session || !session.user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak valid.' };
+        const allowedRoles = ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi'];
+        if (!allowedRoles.includes(session.user.role)) return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Peran Anda tidak berwenang melihat daftar presensi.' };
+        if (session.user.role === 'ketua_divisi' && !['dakwah', 'umum'].includes(String(session.user.divisi || '').toLowerCase())) {
+          return { ok: false, code: 'DIVISION_FORBIDDEN', error: 'Daftar presensi hanya tersedia bagi Ketua Divisi Dakwah dan Umum.' };
+        }
         const db = ctx.getDb() || { attendance: [] };
         const target = getDemoAuthorizedWilayah(session, payload.wilayah_id);
         const list = (db.attendance || [])
@@ -700,7 +730,7 @@ const MuallafModule = (() => {
           return {
             ok: true,
             data: {
-              list: list.filter(r => target === 'ALL' || !r.wilayahId || !r.wilayah_id || (r.wilayahId || r.wilayah_id) === target)
+              list: list.filter(r => target === 'ALL' || (r.wilayahId || r.wilayah_id || r.tenantId) === target)
             }
           };
         });
@@ -708,6 +738,8 @@ const MuallafModule = (() => {
 
       DemoBackend.register('getAssetsList', (payload = {}, session, ctx) => {
         if (!session || !session.user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak valid.' };
+        const allowedRoles = ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi'];
+        if (!allowedRoles.includes(session.user.role)) return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Peran Anda tidak berwenang melihat daftar aset.' };
         const db = ctx.getDb() || { assets: [], assetLoans: [] };
         const target = getDemoAuthorizedWilayah(session, payload.wilayah_id);
         const loans = (db.assetLoans || [])
@@ -835,6 +867,7 @@ const MuallafModule = (() => {
     getAssetLoansList,
     getMembersForAttendance,
     getAgendaRsvpsList,
+    canReadRsvps,
     getProkerOptions,
     clearCache
   };

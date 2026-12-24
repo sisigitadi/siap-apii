@@ -3,11 +3,13 @@
 
 ---
 
+> **Pengembangan lokal R07** • [Status dan bukti pengembangan lokal Tahap 00–12](docs/prd-revisi-07/18-status-implementasi-lokal.md). Gunakan akun demo dan data sintetis. Petunjuk penerapan di dokumen lama tidak memberi izin rilis.
+
 ## Tentang SIAP APII Enterprise
 
 **SIAP APII** (**Sistem Informasi Administrasi Pengurus Apologet Islam Indonesia**) adalah sistem tata kelola kelembagaan, persuratan dinas digital, transparansi keuangan syariah, dan pembinaan anggota berskala nasional untuk **Yayasan Apologet Islam Indonesia (APII)**.
 
-Sistem berjalan dengan arsitektur **Serverless Zero-Cloud-Cost** di atas Google Workspace (Google Apps Script, Google Sheets 28 Tabel ACID, dan Google Drive Vault) yang dipadukan dengan antarmuka **Dwi-Zona Responsive** (Layanan Publik Berkelanjutan dan Ruang Kerja Pengurus Private SPA 10-Workspace).
+Prototipe menghubungkan situs publik dan portal pengurus dengan simulasi Apps Script. Skema lokal mendeklarasikan 42 sheet. Penyimpanan Sheets tidak menjamin transaksi atomik lintas tabel. Jalankan `npm run verify:r07` untuk pemeriksaan lokal.
 
 ---
 
@@ -114,7 +116,7 @@ Development Website DPP APII/
 │   ├── config.js                       # Pengaturan publik, RUNTIME_MODE & ApiClient
 │   ├── lib/qr.js                       # Encoder QR ISO/IEC 18004 & EMVCo QRIS CRC-16 mandiri
 │   ├── app.js                          # Subdomain Sniffer, Hash Router, KTP Watermarker
-│   ├── src.css                         # Sumber CSS Tailwind & utilitas Field Notes
+│   ├── src.css                         # Sumber CSS Tailwind untuk desain editorial publik APII
 │   ├── styles.css                      # CSS terkompilasi produksi (via npm run build:css)
 │   ├── index.html                      # Landing Page Publik Adaptif & Verification Hub
 │   ├── manifest.json                   # Web App Manifest PWA Publik
@@ -131,8 +133,9 @@ Development Website DPP APII/
 │   ├── generate-diagrams.mjs           # Image Exporter 7 Diagram Alur SIAP APII
 │   └── generate-html.mjs               # Kompiler Dokumen Panduan Eksekutif Base64
 ├── assets/diagrams/                    # 7 Diagram Arsitektur Format PNG & JPG
-├── DESIGN.md                           # Sistem Desain Field Notes v3.5.1 (Kertas, Kraft, Tinta)
-├── prd.md                              # Blueprint Teknis Lengkap 28 Tabel & 10 Workspace
+├── DESIGN.md                           # Sistem desain Field Notes untuk portal pengurus
+├── public/DESIGN.md                    # Sistem desain editorial untuk website publik APII
+├── prd.md                              # Indeks rancangan dan revisi
 ├── revisi.md                           # Catatan Revisi Resmi v3.0.0 - v3.6.0
 ├── vercel.json                         # Konfigurasi Static Deploy Vercel (outputDirectory ".") & Isolasi Edge
 ├── PANDUAN_EKSEKUTIF_DAN_FITUR_SIAP_APII.md   # Dokumen Presentasi Klien
@@ -154,7 +157,7 @@ Development Website DPP APII/
 3. Salin seluruh isi `build/dist_Code.gs` ke editor Apps Script menggantikan `Code.gs` (atau salin per modul di `apps-script/*.gs` secara manual).
 4. Jalankan fungsi **`setup()`** dari editor Apps Script:
    * Bersifat **idempotent** (aman dijalankan ulang dan otomatis menambahkan kolom skema baru ke sheet yang sudah ada).
-   * Membuat 28 tabel Google Sheets ACID dan data master awal (wilayah aktif, rekening, pengaturan, dan bank dalil).
+   * Membuat 40 tabel Google Sheets dan data master awal (wilayah aktif, rekening, pengaturan, dan bank dalil).
    * Membuat **tepat 1 akun Superadmin** (`username: admin`) dengan kata sandi acak kriptografis dan status `must_change_password = true` (tidak ada akun demo `Demo123` atau sandi statis di produksi).
 5. Buka tab **Executions** di editor Apps Script dan catat kata sandi acak sementara milik `admin` dari log `Logger.log` (`Password Sementara: ...`).
 6. Klik **Deploy -> New deployment**:
@@ -248,7 +251,7 @@ Frontend (`/public` dan `/portal`) berupa berkas statis murni tanpa bundler dan 
 # 1. Validasi & gabungkan modul backend GAS -> build/dist_Code.gs
 npm run build:gas
 
-# 2. Kompilasi CSS Field Notes statis -> public/styles.css & portal/styles.css
+# 2. Kompilasi CSS publik APII dan portal pengurus -> public/styles.css & portal/styles.css
 npm run build:css
 
 # 3. Kompilasi dokumentasi eksekutif -> PANDUAN_EKSEKUTIF_DAN_FITUR_SIAP_APII.html
@@ -272,7 +275,7 @@ node scripts/test-audit-verification.mjs
 
 ---
 
-* **Rencana & Panduan Desain:** Lihat [DESIGN.md](./DESIGN.md) untuk standar visual **Field Notes v3.5.1 / v3.6.0** (`#FAF6EC` kertas, `#C49A6C` kraft, `#1B1712` tinta, `#9A3412` aksen stempel, sudut tajam `0px`, encoder QR ISO/IEC 18004 mandiri di `public/lib/qr.js` & `portal/lib/qr.js`, kontras WCAG AA, tap target minimal `44px`, dan navigasi workspace `audit` khusus Pembina/Pengawas).
+* **Rencana & Panduan Desain:** [public/DESIGN.md](./public/DESIGN.md) menjelaskan identitas editorial website publik APII. [DESIGN.md](./DESIGN.md) menjelaskan sistem Field Notes untuk portal pengurus. Kedua permukaan menjaga kontras dan target sentuh minimal `44px`; encoder QR berada di `public/lib/qr.js` dan `portal/lib/qr.js`.
 
 ## Dukungan Teknis & Konsultasi
 

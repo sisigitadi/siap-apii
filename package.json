@@ -11,9 +11,18 @@
     "build:docs": "node scripts/generate-html.mjs",
     "build": "npm run build:gas && npm run build:css && npm run build:docs",
     "package:cpanel": "node scripts/package-cpanel.mjs",
-    "test": "node scripts/test-superadmin-suite.mjs && node scripts/test-fullstack-e2e.mjs"
+    "test": "node scripts/audit-public-references.mjs && node scripts/test-route-alias.mjs && node scripts/test-superadmin-suite.mjs && node scripts/test-fullstack-e2e.mjs",
+    "test:s37:postgres": "node scripts/test-postgres-s37.mjs",
+    "test:v56:local": "node scripts/test-v56-local-load.mjs",
+    "test:v57:portability": "node scripts/test-v57-portability.mjs",
+    "test:synthetic:restore": "node scripts/test-synthetic-backup-restore.mjs",
+    "test:v59:mandates": "node scripts/test-v59-mandates.mjs",
+    "test:v60:onboarding": "node scripts/test-v60-onboarding.mjs",
+    "test:regional": "node scripts/build-apps-script.mjs && node scripts/test-regional-pilot.mjs",
+    "verify:r07": "node scripts/verify-r07.mjs"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "tailwindcss": "^3.4.19"
   },
   "engines": {

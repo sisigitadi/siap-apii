@@ -146,19 +146,19 @@ const State = (() => {
 
     const roleKey = String(role || '').toLowerCase();
     const palette = {
-      superadmin: '#1B1712',
+      superadmin: '#1F2937',
       ketua: '#9A3412',
       sekretaris: '#1D5C85',
       bendahara: '#7A4B12',
-      pembina: '#4A4238',
+      pembina: '#4B5563',
       pengawas: '#7C2D12',
       ketua_divisi: '#143D17',
-      anggota_divisi: '#3A2A18',
+      anggota_divisi: '#374151',
       kader_biasa: '#6A5B4B'
     };
     let bg = palette[roleKey];
     if (!bg) {
-      const fallbacks = ['#1B1712', '#9A3412', '#1D5C85', '#7A4B12', '#143D17', '#4A4238'];
+      const fallbacks = ['#1F2937', '#9A3412', '#1D5C85', '#7A4B12', '#143D17', '#4B5563'];
       let hash = 0;
       for (let i = 0; i < raw.length; i++) {
         hash = ((hash << 5) - hash + raw.charCodeAt(i)) | 0;
@@ -166,7 +166,7 @@ const State = (() => {
       bg = fallbacks[Math.abs(hash) % fallbacks.length];
     }
 
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="${initials}"><rect width="100" height="100" rx="0" fill="${bg}"/><rect x="6" y="6" width="88" height="88" fill="none" stroke="rgba(250,246,236,0.28)" stroke-width="1.5"/><text x="50" y="57" text-anchor="middle" font-family="Jost,Arial,sans-serif" font-size="36" font-weight="700" fill="#FAF6EC" letter-spacing="1">${initials}</text></svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="${initials}"><rect width="100" height="100" rx="0" fill="${bg}"/><rect x="6" y="6" width="88" height="88" fill="none" stroke="rgba(250,246,236,0.28)" stroke-width="1.5"/><text x="50" y="57" text-anchor="middle" font-family="Jost,Arial,sans-serif" font-size="36" font-weight="700" fill="#FFFFFF" letter-spacing="1">${initials}</text></svg>`;
     return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
   }
 
@@ -1079,6 +1079,9 @@ const State = (() => {
         show_warta: true,
         show_agenda: true,
         show_infaq: true,
+        show_donasi: true,
+        show_transparansi: true,
+        show_daftar: true,
         show_peta: true,
         show_konsultasi: true,
         show_advokasi: true,
@@ -1310,6 +1313,13 @@ const State = (() => {
 
   function init() {
     loadDatabase();
+    if (isDemoMode() && typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('storage', refreshSharedDemo);
+    }
+  }
+
+  function refreshSharedDemo(event) {
+    if (isDemoMode() && event.key === STORAGE_KEY && event.newValue) loadDatabase();
   }
 
   function parseDate(str) {
@@ -1529,19 +1539,106 @@ const State = (() => {
       });
     }
 
+    const legacyInfaq = parseBoolPublicFlag(src.show_infaq ?? src.PUBLIC_SHOW_INFAQ, true);
+    const donasi = parseBoolPublicFlag(src.show_donasi ?? src.PUBLIC_SHOW_DONASI, legacyInfaq);
+    const transparansi = parseBoolPublicFlag(src.show_transparansi ?? src.PUBLIC_SHOW_TRANSPARANSI, legacyInfaq);
+    let rawBranding = src.branding !== undefined ? src.branding : src.PUBLIC_BRANDING;
+    if (typeof rawBranding === 'string') {
+      try { rawBranding = JSON.parse(rawBranding); } catch (_e) { rawBranding = {}; }
+    }
+    rawBranding = rawBranding && typeof rawBranding === 'object' && !Array.isArray(rawBranding) ? rawBranding : {};
+    let rawBrandDraft = src.branding_draft !== undefined ? src.branding_draft : src.PUBLIC_BRANDING_DRAFT;
+    if (typeof rawBrandDraft === 'string') {
+      try { rawBrandDraft = JSON.parse(rawBrandDraft); } catch (_e) { rawBrandDraft = {}; }
+    }
+    rawBrandDraft = rawBrandDraft && typeof rawBrandDraft === 'object' && !Array.isArray(rawBrandDraft) ? rawBrandDraft : {};
+    const branding = {
+      logo_url: String(rawBranding.logo_url || rawBranding.logoUrl || '').trim(),
+      logo_dark_url: String(rawBranding.logo_dark_url || rawBranding.logoDarkUrl || '').trim(),
+      favicon_url: String(rawBranding.favicon_url || rawBranding.faviconUrl || '').trim(),
+      secondary_color: /^#[0-9a-fA-F]{6}$/.test(String(rawBranding.secondary_color || rawBranding.secondaryColor || '')) ? String(rawBranding.secondary_color || rawBranding.secondaryColor).toUpperCase() : '',
+      font_family: ['Jost', 'Source Serif 4'].includes(String(rawBranding.font_family || rawBranding.fontFamily || '')) ? String(rawBranding.font_family || rawBranding.fontFamily) : 'Jost',
+      primary_color: /^#[0-9a-fA-F]{6}$/.test(String(rawBranding.primary_color || rawBranding.primaryColor || '')) ? String(rawBranding.primary_color || rawBranding.primaryColor).toUpperCase() : '',
+      accent_color: /^#[0-9a-fA-F]{6}$/.test(String(rawBranding.accent_color || rawBranding.accentColor || '')) ? String(rawBranding.accent_color || rawBranding.accentColor).toUpperCase() : '',
+      surface_color: /^#[0-9a-fA-F]{6}$/.test(String(rawBranding.surface_color || rawBranding.surfaceColor || '')) ? String(rawBranding.surface_color || rawBranding.surfaceColor).toUpperCase() : ''
+    };
+    const allowedHomeSections = ['beranda', 'profil', 'peta', 'warta', 'agenda', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak'];
+    let rawHomeOrder = src.section_order !== undefined ? src.section_order : src.PUBLIC_SECTION_ORDER;
+    if (typeof rawHomeOrder === 'string') {
+      try { rawHomeOrder = JSON.parse(rawHomeOrder); } catch (_e) { rawHomeOrder = rawHomeOrder.split(','); }
+    }
+    const sectionOrder = Array.isArray(rawHomeOrder) ? rawHomeOrder.map(value => String(value || '').trim().toLowerCase()).filter((value, index, list) => allowedHomeSections.includes(value) && list.indexOf(value) === index) : [];
+    allowedHomeSections.forEach(value => { if (!sectionOrder.includes(value)) sectionOrder.push(value); });
+    const moduleDefaults = typeof window.PublicModuleLayoutDefaults === 'function' ? window.PublicModuleLayoutDefaults() : [];
+    const moduleIds = moduleDefaults.map(item => item.id);
+    const normalizeModuleLayout = (rawValue, emptyIfMissing = false) => {
+      if (emptyIfMissing && (rawValue === undefined || rawValue === null || rawValue === '')) return [];
+      let rawModuleLayout = rawValue;
+      if (typeof rawModuleLayout === 'string') {
+        try { rawModuleLayout = JSON.parse(rawModuleLayout); } catch (_e) { rawModuleLayout = null; }
+      }
+      if (rawModuleLayout && !Array.isArray(rawModuleLayout) && Array.isArray(rawModuleLayout.modules)) rawModuleLayout = rawModuleLayout.modules;
+      const moduleById = new Map((Array.isArray(rawModuleLayout) ? rawModuleLayout : []).filter(item => item && typeof item === 'object' && moduleIds.includes(String(item.id))).map(item => [String(item.id), item]));
+      return moduleDefaults.map((item, moduleIndex) => {
+        const raw = moduleById.get(item.id) || {};
+        const source = ['tenant', 'follow_dpp', 'combined', 'locked'].includes(String(raw.source || item.source)) ? String(raw.source || item.source) : item.source;
+        const layout = ['standard', 'feature', 'cards', 'list'].includes(String(raw.layout || item.layout)) ? String(raw.layout || item.layout) : item.layout;
+        const after = allowedHomeSections.includes(String(raw.after || item.after)) ? String(raw.after || item.after) : item.after;
+        return {
+          id: item.id,
+          order: Number.isInteger(Number(raw.order)) ? Math.max(0, Math.min(33, Number(raw.order))) : moduleIndex,
+          visible: raw.visible === true || String(raw.visible).toUpperCase() === 'TRUE',
+          source,
+          layout,
+          after,
+          title: String(raw.title || '').slice(0, 140),
+          body: String(raw.body || '').slice(0, 1200),
+          image_url: String(raw.image_url || '').slice(0, 1000),
+          image_alt: String(raw.image_alt || '').slice(0, 200),
+          items: (Array.isArray(raw.items) ? raw.items : []).slice(0, 8).map(entry => ({
+            title: String(entry && entry.title || '').slice(0, 140),
+            body: String(entry && entry.body || '').slice(0, 1200),
+            media_url: String(entry && (entry.media_url || entry.image_url) || '').slice(0, 1000),
+            image_alt: String(entry && (entry.image_alt || entry.alt) || '').slice(0, 200)
+          }))
+        };
+      });
+    };
+    const publicModuleLayout = normalizeModuleLayout(src.module_layout !== undefined ? src.module_layout : src.PUBLIC_MODULE_LAYOUT);
+    const publicModuleLayoutDraft = normalizeModuleLayout(src.module_layout_draft !== undefined ? src.module_layout_draft : src.PUBLIC_MODULE_LAYOUT_DRAFT, true);
+    const siteStatusRaw = String(src.site_status !== undefined ? src.site_status : (src.PUBLIC_SITE_STATUS || 'ACTIVE')).trim().toUpperCase();
     return {
+      site_status: ['ACTIVE', 'PREPARATION', 'MAINTENANCE', 'FROZEN'].includes(siteStatusRaw) ? siteStatusRaw : 'ACTIVE',
+      site_status_message: String(src.site_status_message !== undefined ? src.site_status_message : (src.PUBLIC_SITE_STATUS_MESSAGE || '')).replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 240),
       show_verifikasi: parseBoolPublicFlag(src.show_verifikasi !== undefined ? src.show_verifikasi : src.PUBLIC_SHOW_VERIFIKASI, false),
       show_profil: parseBoolPublicFlag(src.show_profil !== undefined ? src.show_profil : src.PUBLIC_SHOW_PROFIL, true),
       show_warta: parseBoolPublicFlag(src.show_warta !== undefined ? src.show_warta : src.PUBLIC_SHOW_WARTA, true),
       show_agenda: parseBoolPublicFlag(src.show_agenda !== undefined ? src.show_agenda : src.PUBLIC_SHOW_AGENDA, true),
-      show_infaq: parseBoolPublicFlag(src.show_infaq !== undefined ? src.show_infaq : src.PUBLIC_SHOW_INFAQ, true),
+      show_infaq: donasi || transparansi,
+      show_donasi: donasi,
+      show_transparansi: transparansi,
+      show_daftar: parseBoolPublicFlag(src.show_daftar !== undefined ? src.show_daftar : src.PUBLIC_SHOW_DAFTAR, true),
       show_peta: parseBoolPublicFlag(src.show_peta !== undefined ? src.show_peta : src.PUBLIC_SHOW_PETA, true),
       show_konsultasi: parseBoolPublicFlag(src.show_konsultasi !== undefined ? src.show_konsultasi : src.PUBLIC_SHOW_KONSULTASI, true),
       show_advokasi: parseBoolPublicFlag(src.show_advokasi !== undefined ? src.show_advokasi : src.PUBLIC_SHOW_ADVOKASI, true),
       show_kontak: parseBoolPublicFlag(src.show_kontak !== undefined ? src.show_kontak : src.PUBLIC_SHOW_KONTAK, true),
       kta_status: ktaStatus,
       kta_message: String(src.kta_message !== undefined ? src.kta_message : (src.PUBLIC_KTA_MESSAGE || '')).trim(),
-      section_copy: safeCopy
+      section_copy: safeCopy,
+      section_order: sectionOrder,
+      module_layout: publicModuleLayout,
+      module_layout_draft: publicModuleLayoutDraft,
+      branding,
+      branding_draft: {
+        logo_url: String(rawBrandDraft.logo_url || rawBrandDraft.logoUrl || '').trim(),
+        logo_dark_url: String(rawBrandDraft.logo_dark_url || rawBrandDraft.logoDarkUrl || '').trim(),
+        favicon_url: String(rawBrandDraft.favicon_url || rawBrandDraft.faviconUrl || '').trim(),
+        secondary_color: /^#[0-9a-fA-F]{6}$/.test(String(rawBrandDraft.secondary_color || rawBrandDraft.secondaryColor || '')) ? String(rawBrandDraft.secondary_color || rawBrandDraft.secondaryColor).toUpperCase() : '',
+        font_family: ['Jost', 'Source Serif 4'].includes(String(rawBrandDraft.font_family || rawBrandDraft.fontFamily || '')) ? String(rawBrandDraft.font_family || rawBrandDraft.fontFamily) : 'Jost',
+        primary_color: /^#[0-9a-fA-F]{6}$/.test(String(rawBrandDraft.primary_color || rawBrandDraft.primaryColor || '')) ? String(rawBrandDraft.primary_color || rawBrandDraft.primaryColor).toUpperCase() : '',
+        accent_color: /^#[0-9a-fA-F]{6}$/.test(String(rawBrandDraft.accent_color || rawBrandDraft.accentColor || '')) ? String(rawBrandDraft.accent_color || rawBrandDraft.accentColor).toUpperCase() : '',
+        surface_color: /^#[0-9a-fA-F]{6}$/.test(String(rawBrandDraft.surface_color || rawBrandDraft.surfaceColor || '')) ? String(rawBrandDraft.surface_color || rawBrandDraft.surfaceColor).toUpperCase() : ''
+      }
     };
   }
 
@@ -1729,20 +1826,57 @@ const State = (() => {
     }
     database.settings.publicControls = normalizePublicControls(database.settings.publicControls || {});
     const activeScope = scope || database.settings.activeSettingsScope || 'DPP_PUSAT';
-    const tenantCfg = database.settings.tenants[activeScope] || database.settings.tenants['DPP_PUSAT'] || {};
+    const nationalCfg = database.settings.tenants['DPP_PUSAT'] || {};
+    const tenantCfg = activeScope === 'DPP_PUSAT'
+      ? nationalCfg
+      : Object.assign({}, nationalCfg, database.settings.tenants[activeScope] || {});
 
     return Object.assign({}, database.settings, tenantCfg, {
       currentScope: activeScope,
-      publicControls: normalizePublicControls(database.settings.publicControls),
+      publicControls: normalizePublicControls(tenantCfg.publicControls || database.settings.publicControls),
       tenants: database.settings.tenants
     });
   }
 
-  function getPublicControls() {
+  function getPublicControls(scope) {
     const database = getDb();
     if (!database.settings) database.settings = JSON.parse(JSON.stringify(INITIAL_DB.settings));
     database.settings.publicControls = normalizePublicControls(database.settings.publicControls || {});
-    return normalizePublicControls(database.settings.publicControls);
+    const activeScope = scope || database.settings.activeSettingsScope || 'DPP_PUSAT';
+    const tenantCfg = database.settings.tenants && database.settings.tenants[activeScope];
+    const effective = normalizePublicControls((tenantCfg && tenantCfg.publicControls) || database.settings.publicControls);
+    if (activeScope !== 'DPP_PUSAT') {
+      const nationalTenant = database.settings.tenants && database.settings.tenants.DPP_PUSAT;
+      const national = normalizePublicControls((nationalTenant && nationalTenant.publicControls) || database.settings.publicControls);
+      ['show_verifikasi', 'show_profil', 'show_warta', 'show_agenda', 'show_donasi', 'show_transparansi', 'show_daftar', 'show_peta', 'show_konsultasi', 'show_advokasi', 'show_kontak']
+        .forEach((key) => { if (!national[key]) effective[key] = false; });
+      effective.show_infaq = Boolean(effective.show_donasi || effective.show_transparansi);
+      const nationalModules = new Map((national.module_layout || []).map(item => [item.id, item]));
+      effective.module_layout = (effective.module_layout || []).map(item => {
+        const nationalModule = nationalModules.get(item.id);
+        if (!nationalModule) return Object.assign({}, item, { visible: false });
+        const effectiveItem = Object.assign({}, item, { visible: Boolean(item.visible && nationalModule.visible) });
+        if (item.source === 'follow_dpp' || item.source === 'locked') {
+          effectiveItem.title = nationalModule.title || '';
+          effectiveItem.body = nationalModule.body || '';
+          effectiveItem.image_url = nationalModule.image_url || '';
+          effectiveItem.image_alt = nationalModule.image_alt || '';
+        } else if (item.source === 'combined') {
+          effectiveItem.title = item.title || nationalModule.title || '';
+          effectiveItem.body = [nationalModule.body, item.body].filter(Boolean).join('\n\n');
+          effectiveItem.image_url = item.image_url || nationalModule.image_url || '';
+          effectiveItem.image_alt = item.image_alt || nationalModule.image_alt || '';
+        }
+        return effectiveItem;
+      });
+    }
+    const region = (database.wilayah || []).find(w => w.code === activeScope);
+    if (region?.isActive === false) effective.site_status = 'FROZEN';
+    else if (region?.decision?.phase === 'PAUSED') {
+      for (const key of ['show_donasi', 'show_daftar', 'show_agenda', 'show_advokasi', 'show_konsultasi']) effective[key] = false;
+      effective.show_infaq = effective.show_transparansi;
+    } else if (region?.decision && region.decision.phase !== 'LIVE') effective.site_status = 'PREPARATION';
+    return effective;
   }
 
   function getTenantSettings(scope) {
@@ -1766,13 +1900,14 @@ const State = (() => {
     if (!database.settings.tenants[scope]) {
       database.settings.tenants[scope] = JSON.parse(JSON.stringify(database.settings.tenants.DPP_PUSAT || {}));
       database.settings.tenants[scope].scope = scope;
+      delete database.settings.tenants[scope].publicControls;
     }
 
     const oldTenant = database.settings.tenants[scope];
     const diffs = [];
 
     if (newSettings && newSettings.publicControls && typeof newSettings.publicControls === 'object') {
-      const prevPub = normalizePublicControls(database.settings.publicControls || {});
+      const prevPub = normalizePublicControls((scope !== 'DPP_PUSAT' && oldTenant.publicControls) || database.settings.publicControls || {});
       const nextPub = normalizePublicControls(Object.assign({}, prevPub, newSettings.publicControls, {
         section_copy: Object.assign({}, prevPub.section_copy || {}, newSettings.publicControls.section_copy || {})
       }));
@@ -1782,19 +1917,24 @@ const State = (() => {
         ['PUBLIC_SHOW_WARTA', prevPub.show_warta ? 'TRUE' : 'FALSE', nextPub.show_warta ? 'TRUE' : 'FALSE'],
         ['PUBLIC_SHOW_AGENDA', prevPub.show_agenda ? 'TRUE' : 'FALSE', nextPub.show_agenda ? 'TRUE' : 'FALSE'],
         ['PUBLIC_SHOW_INFAQ', prevPub.show_infaq ? 'TRUE' : 'FALSE', nextPub.show_infaq ? 'TRUE' : 'FALSE'],
+        ['PUBLIC_SHOW_DONASI', prevPub.show_donasi ? 'TRUE' : 'FALSE', nextPub.show_donasi ? 'TRUE' : 'FALSE'],
+        ['PUBLIC_SHOW_TRANSPARANSI', prevPub.show_transparansi ? 'TRUE' : 'FALSE', nextPub.show_transparansi ? 'TRUE' : 'FALSE'],
+        ['PUBLIC_SHOW_DAFTAR', prevPub.show_daftar ? 'TRUE' : 'FALSE', nextPub.show_daftar ? 'TRUE' : 'FALSE'],
         ['PUBLIC_SHOW_PETA', prevPub.show_peta ? 'TRUE' : 'FALSE', nextPub.show_peta ? 'TRUE' : 'FALSE'],
         ['PUBLIC_SHOW_KONSULTASI', prevPub.show_konsultasi ? 'TRUE' : 'FALSE', nextPub.show_konsultasi ? 'TRUE' : 'FALSE'],
         ['PUBLIC_SHOW_ADVOKASI', prevPub.show_advokasi ? 'TRUE' : 'FALSE', nextPub.show_advokasi ? 'TRUE' : 'FALSE'],
         ['PUBLIC_SHOW_KONTAK', prevPub.show_kontak ? 'TRUE' : 'FALSE', nextPub.show_kontak ? 'TRUE' : 'FALSE'],
         ['PUBLIC_KTA_STATUS', prevPub.kta_status, nextPub.kta_status],
         ['PUBLIC_KTA_MESSAGE', prevPub.kta_message, nextPub.kta_message],
-        ['PUBLIC_SECTION_COPY', JSON.stringify(prevPub.section_copy || {}), JSON.stringify(nextPub.section_copy || {})]
+        ['PUBLIC_SECTION_COPY', JSON.stringify(prevPub.section_copy || {}), JSON.stringify(nextPub.section_copy || {})],
+        ['PUBLIC_MODULE_LAYOUT', JSON.stringify(prevPub.module_layout || []), JSON.stringify(nextPub.module_layout || [])],
+        ['PUBLIC_BRANDING', JSON.stringify(prevPub.branding || {}), JSON.stringify(nextPub.branding || {})]
       ];
       pubAuditPairs.forEach(([auditKey, oldVal, newVal]) => {
         if (oldVal !== newVal) {
           const auditEntry = {
             id: 'SET-AUD-' + Math.random().toString(36).substring(2, 7).toUpperCase(),
-            key: auditKey,
+          key: (scope !== 'DPP_PUSAT' ? `${scope}_` : '') + auditKey,
             oldValue: oldVal,
             newValue: newVal,
             changedBy: changedBy,
@@ -1804,7 +1944,8 @@ const State = (() => {
           diffs.push(auditEntry);
         }
       });
-      database.settings.publicControls = nextPub;
+      if (scope === 'DPP_PUSAT') database.settings.publicControls = nextPub;
+      else oldTenant.publicControls = nextPub;
     }
 
     // Track diffs and update tenant/master settings
@@ -1979,15 +2120,21 @@ const State = (() => {
     } else if (docType === 'kas') {
       const trx = database.kas.transactions.find(t => t.id === docId);
       if (trx) {
+        if (!getDeadlockQueue().some(item => item.type === 'kas' && item.id === docId)) {
+          return { ok: false, error: 'Pengeluaran ini tidak lagi menunggu persetujuan.' };
+        }
+        const balances = database.kas.balances[trx.tenantId];
+        const saldo = Number(balances?.[trx.kantongSyariah]);
+        const nominal = Number(trx.nominal);
+        if (!Number.isSafeInteger(saldo) || !Number.isSafeInteger(nominal) || nominal <= 0 || saldo < nominal) {
+          return { ok: false, error: 'Periksa nominal dan kecukupan saldo kantong wilayah ini.' };
+        }
         trx.statusApproval = 'APPROVED';
         trx.approvedKetuaBy = actor.fullName + ' [SUPERADMIN DEADLOCK OVERRIDE]';
         trx.verifiedBendaharaBy = trx.verifiedBendaharaBy || actor.fullName;
         trx.noKwitansi = 'KWT-' + trx.noVoucher;
         trx.catatanDeadlock = reason;
-        const balances = database.kas.balances[trx.tenantId] || database.kas.balances['DPP_PUSAT'];
-        if (balances && balances[trx.kantongSyariah] !== undefined) {
-          balances[trx.kantongSyariah] = Math.max(0, Number(balances[trx.kantongSyariah]) - Number(trx.nominal));
-        }
+        balances[trx.kantongSyariah] = saldo - nominal;
         resolvedItem = { nomor: trx.noVoucher, perihal: trx.keterangan };
       }
     } else if (docType === 'disposisi') {
@@ -2031,25 +2178,23 @@ const State = (() => {
     const existing = (database.wilayah || []).find(w => w.code === wilayahData.code);
     if (existing) return { ok: false, error: 'Kode wilayah sudah terdaftar!' };
 
+    const slug = String(wilayahData.slug || wilayahData.code.replace(/^dpw[_-]/i, '')).toLowerCase().trim();
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 63 || (database.wilayah || []).some(w => w.slug === slug || (w.slugAliases || []).includes(slug))) {
+      return { ok: false, error: 'Alamat wilayah tidak valid atau sudah digunakan.' };
+    }
     const newW = {
       code: wilayahData.code,
       name: wilayahData.name,
-      slug: wilayahData.slug || wilayahData.code.toLowerCase().replace('dpw_', ''),
+      slug,
       level: 'DPW',
       phone: wilayahData.phone || '6281234567899',
       city: wilayahData.city || 'Ibukota Provinsi',
-      address: wilayahData.address || 'Sekretariat DPW APII',
-      isActive: true
+      address: wilayahData.address || '',
+      isActive: false
     };
 
     if (!database.wilayah) database.wilayah = [];
     database.wilayah.push(newW);
-
-    if (window.CONFIG && Array.isArray(window.CONFIG.TENANTS)) {
-      if (!window.CONFIG.TENANTS.find(t => t.code === newW.code)) {
-        window.CONFIG.TENANTS.push(newW);
-      }
-    }
 
     if (database.kas && database.kas.balances && !database.kas.balances[newW.code]) {
       database.kas.balances[newW.code] = {

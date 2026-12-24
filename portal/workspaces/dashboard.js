@@ -5,6 +5,7 @@
 window.AppWorkspaces = window.AppWorkspaces || {};
 
 window.AppWorkspaces.dashboard = (() => {
+  let activeAbsenceWindow = null;
   function esc(val) {
     if (typeof App !== 'undefined' && App.util && typeof App.util.escapeHtml === 'function') {
       return App.util.escapeHtml(val);
@@ -41,6 +42,52 @@ window.AppWorkspaces.dashboard = (() => {
     if (!text || text === '-' || text.toLowerCase() === 'undefined') return false;
     if (!reporter || reporter === '-' || reporter.toLowerCase() === 'undefined') return false;
     return true;
+  }
+
+  function absenceStorageKey(user) {
+    return `siap_apii_dashboard_last_visit_v1:${encodeURIComponent(user.id || user.username || '')}:${encodeURIComponent(user.tenantId || 'DPP_PUSAT')}:${encodeURIComponent(user.role || '')}`;
+  }
+
+  function beginVisit(user) {
+    if (!user) return;
+    const key = absenceStorageKey(user);
+    const now = Date.now();
+    let previous = 0;
+    try { previous = Number(sessionStorage.getItem(key)) || 0; } catch (e) {}
+    activeAbsenceWindow = { key, since: previous && now - previous >= 12 * 60 * 60 * 1000 ? previous : 0 };
+    try { sessionStorage.setItem(key, String(now)); } catch (e) {}
+  }
+
+  function buildAbsenceGroups(items, user) {
+    const key = absenceStorageKey(user);
+    if (!activeAbsenceWindow || activeAbsenceWindow.key !== key || !activeAbsenceWindow.since) return null;
+    const now = Date.now();
+    const overdue = [];
+    const changed = [];
+    const followUp = [];
+    const seen = new Set();
+    const parseDate = value => {
+      if (!value) return 0;
+      const text = String(value).trim();
+      const parsed = Date.parse(text);
+      if (Number.isFinite(parsed)) return parsed;
+      const local = text.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+      if (!local) return 0;
+      const [, day, month, year, hour = '0', minute = '0', second = '0'] = local;
+      const date = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second));
+      return Number.isFinite(date.getTime()) ? date.getTime() : 0;
+    };
+    items.forEach(item => {
+      const itemKey = `${item.workspace}:${item.id}`;
+      if (seen.has(itemKey)) return;
+      seen.add(itemKey);
+      const due = parseDate(item.dueAt);
+      const changedAt = parseDate(item.changedAt);
+      if (due && due < now) overdue.push(item);
+      else if (changedAt > activeAbsenceWindow.since) changed.push(item);
+      else followUp.push(item);
+    });
+    return { since: activeAbsenceWindow.since, overdue, changed, followUp };
   }
 
   function renderRepoBanner() {
@@ -86,8 +133,34 @@ window.AppWorkspaces.dashboard = (() => {
     const items = [];
     const countsBySource = { surat: 0, disposisi: 0, kas: 0, proker: 0, kta: 0, advokasi: 0, konsultasi: 0 };
 
+    const finish = (isReadOnlySummary = false) => {
+      const sourceByWorkspace = {
+        surat: suratList, disposisi: suratMasukList, kas: kasTrxList, proker: prokerList,
+        keanggotaan: anggotaList, advokasi: advokasiList, maktabah: consultationsList
+      };
+      const unique = new Map();
+      items.forEach(item => {
+        const id = String(item.id || '').trim();
+        const key = `${item.workspace || ''}:${id}`;
+        if (!id || unique.has(key)) return;
+        const record = (sourceByWorkspace[item.workspace] || []).find(row => String(row.id || row.tiketNo || row.noVoucher || '') === id) || {};
+        const assignee = String(record.assigned_to || record.assignedTo || record.assignee || record.assignee_id || record.assigneeId || record.penanggung_jawab || '').trim().toLowerCase();
+        const me = [user.id, user.username, user.fullName].filter(Boolean).map(x => String(x).trim().toLowerCase());
+        if (assignee && !me.includes(assignee)) return;
+        item.dueAt = record.due_at || record.dueAt || record.deadline || record.tenggat || record.batasWaktu || record.tanggal_tenggat || '';
+        item.changedAt = record.updated_at || record.updatedAt || record.modified_at || record.last_changed_at || '';
+        item.tenantId = record.tenantId || record.wilayah_id || user.tenantId || 'DPP_PUSAT';
+        unique.set(key, item);
+      });
+      const cleanItems = Array.from(unique.values());
+      Object.keys(countsBySource).forEach(key => { countsBySource[key] = 0; });
+      const sourceByWorkspaceKey = { surat: 'surat', disposisi: 'disposisi', kas: 'kas', proker: 'proker', keanggotaan: 'kta', advokasi: 'advokasi', maktabah: 'konsultasi' };
+      cleanItems.forEach(item => { const key = sourceByWorkspaceKey[item.workspace]; if (key) countsBySource[key]++; });
+      return { items: cleanItems, countsBySource, isReadOnlySummary, absenceGroups: buildAbsenceGroups(cleanItems, user) };
+    };
+
     if (role === 'pembina' || role === 'pengawas' || role === 'anggota_divisi') {
-      return { items, countsBySource, isReadOnlySummary: true };
+      return finish(true);
     }
 
     const pushPendingAdvokasi = () => {
@@ -157,7 +230,7 @@ window.AppWorkspaces.dashboard = (() => {
       });
       pushPendingAdvokasi();
       pushPendingConsultations();
-      return { items, countsBySource, isReadOnlySummary: false };
+      return finish(false);
     }
 
     if (role === 'bendahara') {
@@ -170,7 +243,7 @@ window.AppWorkspaces.dashboard = (() => {
             id: t.id,
             workspace: 'kas',
             badge: isPublicMasuk ? 'DONASI PUBLIK MASUK' : 'VERIFIKASI KAS TAHAP 1',
-            badgeCls: isPublicMasuk ? 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]' : 'bg-[#FCF1DF] text-[#7A4B12] border border-[#A67C52]',
+            badgeCls: isPublicMasuk ? 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]' : 'bg-[#FCF1DF] text-[#7A4B12] border border-[#D9E2DC]',
             meta: t.kantongSyariah || 'INFAQ_DAKWAH',
             title: t.keterangan || t.noVoucher || (isPublicMasuk ? 'Donasi Masuk' : 'Pengajuan BKK'),
             subtitle: `Rp ${Number(t.nominal || 0).toLocaleString('id-ID')} (${t.noVoucher || t.id})`,
@@ -196,7 +269,7 @@ window.AppWorkspaces.dashboard = (() => {
           });
         }
       });
-      return { items, countsBySource, isReadOnlySummary: false };
+      return finish(false);
     }
 
     if (role === 'sekretaris') {
@@ -234,7 +307,7 @@ window.AppWorkspaces.dashboard = (() => {
           });
         }
       });
-      return { items, countsBySource, isReadOnlySummary: false };
+      return finish(false);
     }
 
     if (role === 'ketua') {
@@ -334,7 +407,7 @@ window.AppWorkspaces.dashboard = (() => {
       pushPendingAdvokasi();
       pushPendingConsultations();
 
-      return { items, countsBySource, isReadOnlySummary: false };
+      return finish(false);
     }
 
     if (role === 'ketua_divisi' && user.divisi) {
@@ -401,10 +474,10 @@ window.AppWorkspaces.dashboard = (() => {
       if (divCode === 'hukum') pushPendingAdvokasi();
       if (divCode === 'dakwah' || divCode === 'litbang') pushPendingConsultations();
 
-      return { items, countsBySource, isReadOnlySummary: false };
+      return finish(false);
     }
 
-    return { items, countsBySource, isReadOnlySummary: false };
+    return finish(false);
   }
 
   function buildBellBreakdownText(user, urgentCount, countsBySource, scopeLabel) {
@@ -445,6 +518,54 @@ window.AppWorkspaces.dashboard = (() => {
     guideEl.className = 'p-4 rounded-xl bg-primary-fixed border border-primary/25 text-primary text-xs flex items-start gap-2.5';
     guideEl.innerHTML = `<span class="material-symbols-outlined text-[18px] shrink-0 mt-0.5" aria-hidden="true">tips_and_updates</span><div><strong class="font-bold">Panduan Ringkas (${esc(roleLabel)}):</strong> ${esc(msg)}</div>`;
     guideEl.classList.remove('hidden');
+  }
+
+  function renderSimpleDashboardContext(user, tenantName) {
+    const host = document.getElementById('dashboard-simple-context');
+    if (!host) return;
+    const simpleMode = Boolean(user && user.role !== 'superadmin');
+    host.classList.toggle('hidden', !simpleMode);
+    if (!simpleMode) {
+      host.innerHTML = '';
+      return;
+    }
+    const roleLabel = CONFIG.ROLES[user.role]?.label || user.role || 'Pengurus';
+    const position = user.jabatan || user.position || roleLabel;
+    host.innerHTML = `
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div class="min-w-0">
+          <p class="text-[11px] font-bold uppercase tracking-wide text-emerald-900">Beranda tugas Anda</p>
+          <h2 class="mt-1 text-base font-bold text-[#1F2937]">${esc(user.fullName || user.fullname || user.username || 'Pengurus')}</h2>
+        </div>
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:min-w-[360px]">
+          <div class="rounded-lg border border-emerald-800/15 bg-white px-3 py-2">
+            <span class="block text-[10px] font-bold uppercase tracking-wide text-[#6B6257]">Wilayah aktif</span>
+            <span class="mt-0.5 block text-sm font-semibold text-[#1F2937]">${esc(tenantName)}</span>
+          </div>
+          <div class="rounded-lg border border-emerald-800/15 bg-white px-3 py-2">
+            <span class="block text-[10px] font-bold uppercase tracking-wide text-[#6B6257]">Jabatan aktif</span>
+            <span class="mt-0.5 block text-sm font-semibold text-[#1F2937]">${esc(position)}</span>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderDailyOfficerActions(user, tenantName) {
+    const section = document.getElementById('dashboard-daily-actions');
+    const content = document.getElementById('dashboard-daily-actions-content');
+    if (!section || !content) return;
+    const actions = {
+      ketua: { title: 'Satu langkah tambahan untuk Ketua', text: 'Periksa persetujuan surat, kas, dan agenda yang menunggu keputusan Anda.', workspace: 'surat', label: 'Buka antrean keputusan' },
+      sekretaris: { title: 'Satu langkah tambahan untuk Sekretaris', text: 'Rapikan surat masuk dan lanjutkan dokumen yang perlu diteruskan kepada pimpinan.', workspace: 'disposisi', label: 'Buka surat dan disposisi' },
+      bendahara: { title: 'Satu langkah tambahan untuk Bendahara', text: 'Cocokkan bukti masuk dan periksa permohonan kas wilayah sebelum disahkan.', workspace: 'kas', label: 'Buka buku kas' }
+    };
+    const item = user && actions[user.role];
+    section.classList.toggle('hidden', !item);
+    if (!item) {
+      content.innerHTML = '';
+      return;
+    }
+    content.innerHTML = `<div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p class="text-[10px] font-bold uppercase tracking-wide text-emerald-900">${esc(tenantName)}</p><h2 class="mt-1 text-base font-bold text-[#1F2937]">${esc(item.title)}</h2><p class="mt-1 text-sm text-[#4B5563]">${esc(item.text)}</p></div><button type="button" onclick="App.switchWorkspace('${esc(item.workspace)}')" class="min-h-[44px] shrink-0 rounded-lg bg-emerald-800 px-4 py-2 text-sm font-bold text-white">${esc(item.label)}</button></div>`;
   }
 
   function renderNationalOverviewPanel(user, db, wilayahList) {
@@ -518,7 +639,7 @@ window.AppWorkspaces.dashboard = (() => {
                 </td>
                 <td class="px-4 py-3 text-right font-mono font-bold text-primary tabular-nums whitespace-nowrap">Rp ${Number(w.saldo_total || 0).toLocaleString('id-ID')}</td>
                 <td class="px-4 py-3 text-center tabular-nums">
-                  <span class="px-2 py-0.5 rounded-[3px] text-[11px] font-mono font-bold ${totalPending > 0 ? 'bg-[#FCF1DF] text-[#7A4B12] border border-[#A67C52]' : 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]'}">${totalPending} Berkas</span>
+                  <span class="px-2 py-0.5 rounded-[3px] text-[11px] font-mono font-bold ${totalPending > 0 ? 'bg-[#FCF1DF] text-[#7A4B12] border border-[#D9E2DC]' : 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]'}">${totalPending} Berkas</span>
                 </td>
                 <td class="px-4 py-3 text-center font-semibold text-on-surface tabular-nums">${Number(w.active_advokasi || 0)}</td>
                 <td class="px-4 py-3 text-center font-semibold text-on-surface tabular-nums">${Number(w.active_anggota || 0)}</td>
@@ -560,14 +681,45 @@ window.AppWorkspaces.dashboard = (() => {
     const scopeLabel = user.role === 'superadmin'
       ? 'Nasional (Semua Wilayah)'
       : (activeWilayahMeta ? activeWilayahMeta.name : tenantId);
+    const simpleMode = user.role !== 'superadmin';
+    const advancedSummary = document.getElementById('dashboard-advanced-summary');
+    if (advancedSummary) advancedSummary.open = !simpleMode;
+    renderSimpleDashboardContext(user, scopeLabel);
+    renderDailyOfficerActions(user, scopeLabel);
 
     const suratList = Array.isArray(db.surat) ? db.surat : [];
     const suratMasukList = Array.isArray(db.suratMasuk) ? db.suratMasuk : [];
     const kasTrxList = (db.kas && Array.isArray(db.kas.transactions)) ? db.kas.transactions : [];
     const anggotaList = Array.isArray(db.anggota) ? db.anggota : [];
 
-    const { items: actionItems, countsBySource, isReadOnlySummary } = buildRoleActionItems(user, db);
+    const { items: actionItems, countsBySource, isReadOnlySummary, absenceGroups } = buildRoleActionItems(user, db);
     const urgentCount = actionItems.length;
+    const visibleActionItems = simpleMode ? actionItems.slice(0, 3) : actionItems;
+    const priorityTitle = document.getElementById('dashboard-priority-title');
+    const priorityCaption = document.getElementById('dashboard-priority-caption');
+    if (priorityTitle) priorityTitle.textContent = simpleMode ? 'Prioritas utama Anda' : 'Tugas Anda Hari Ini';
+    if (priorityCaption) priorityCaption.textContent = simpleMode ? 'Tiga prioritas teratas untuk jabatan aktif' : 'Membutuhkan persetujuan otoritas';
+
+    const absenceEl = document.getElementById('dashboard-absence-summary');
+    if (absenceEl) {
+      if (absenceGroups && !isReadOnlySummary) {
+        const days = Math.max(1, Math.floor((Date.now() - absenceGroups.since) / (24 * 60 * 60 * 1000)));
+        const groups = [
+          { title: 'Terlambat', items: absenceGroups.overdue, tone: 'border-[#9A3412] bg-[#FCF1DF]' },
+          { title: 'Berubah sejak terakhir dibuka', items: absenceGroups.changed, tone: 'border-[#1E6B2E] bg-[#EAF3E0]' },
+          { title: 'Tindak lanjut', items: absenceGroups.followUp, tone: 'border-[#D9E2DC] bg-[#FFFFFF]' }
+        ];
+        absenceEl.innerHTML = `<div class="md:col-span-3 text-[11px] text-on-surface-variant">Ringkasan sejak Anda membuka dashboard ${days} hari lalu. Tugas yang sudah selesai atau dialihkan tidak ditampilkan.</div>${groups.map(group => `
+          <div class="rounded-lg border ${group.tone} px-3 py-2.5">
+            <div class="flex items-center justify-between gap-2"><span class="text-xs font-bold">${esc(group.title)}</span><span class="text-sm font-bold tabular-nums">${group.items.length}</span></div>
+            ${group.items.length ? `<ul class="mt-1.5 space-y-1 text-[11px]">${group.items.slice(0, 2).map(item => `<li class="truncate">${esc(item.title)}</li>`).join('')}</ul>` : '<p class="mt-1 text-[11px] text-on-surface-variant">Tidak ada</p>'}
+          </div>`).join('')}`;
+        absenceEl.classList.remove('hidden');
+      } else {
+        absenceEl.classList.add('hidden');
+        absenceEl.innerHTML = '';
+      }
+    }
 
     const badgeEl = document.getElementById('dash-urgent-count');
     if (badgeEl) badgeEl.textContent = urgentCount;
@@ -628,7 +780,7 @@ window.AppWorkspaces.dashboard = (() => {
             ? db.proker.filter(p => isInUserTenant(p.tenantId, user) && (!user.divisi || p.divisiKode === user.divisi)).length
             : 0;
           cardsHtml = `
-            <div class="md:col-span-3 p-5 bg-[#FAF6EC] border border-[#1B1712] border-l-[5px] border-l-[#1E6B2E] fn-taped flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="md:col-span-3 p-5 bg-[#FFFFFF] border border-[#1F2937] border-l-[5px] border-l-[#1E6B2E]  flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <span class="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-[3px] bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]">RINGKASAN KADER DIVISI</span>
                 <h3 class="font-bold text-sm text-on-surface mt-2">Tidak Ada Antrean Persetujuan Struktural</h3>
@@ -639,33 +791,36 @@ window.AppWorkspaces.dashboard = (() => {
           `;
         } else {
           cardsHtml = `
-            <div class="md:col-span-3 p-5 bg-[#FAF6EC] border border-[#1B1712] border-l-[5px] border-l-[#9A3412] fn-taped flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="md:col-span-3 p-5 bg-[#FFFFFF] border border-[#1F2937] border-l-[5px] border-l-[#9A3412]  flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <span class="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-[3px] bg-[#F2ECDC] text-[#1B1712] border border-[#1B1712]">RINGKASAN PENGAWASAN (READ-ONLY)</span>
-                <h3 class="font-bold text-sm text-[#1B1712] mt-2">Mode Tinjauan dan Audit Forensik</h3>
-                <p class="text-xs text-[#4A4238] mt-1">Peran ${esc(CONFIG.ROLES[user.role]?.label || user.role)} tidak memiliki antrean persetujuan atau mutasi. Gunakan panel Audit untuk inspeksi log WORM dan kepatuhan.</p>
+                <span class="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-[3px] bg-[#F3F5F3] text-[#1F2937] border border-[#1F2937]">RINGKASAN PENGAWASAN (READ-ONLY)</span>
+                <h3 class="font-bold text-sm text-[#1F2937] mt-2">Mode Tinjauan dan Audit Forensik</h3>
+                <p class="text-xs text-[#4B5563] mt-1">Peran ${esc(CONFIG.ROLES[user.role]?.label || user.role)} tidak memiliki antrean persetujuan atau mutasi. Gunakan panel Audit untuk inspeksi log WORM dan kepatuhan.</p>
               </div>
-              <button type="button" onclick="App.switchWorkspace('audit')" class="min-h-[44px] px-4 py-2 border border-[#1B1712] bg-[#1B1712] hover:bg-[#312B23] text-[#FAF6EC] text-xs font-bold shadow-btn shrink-0">Buka Panel Audit</button>
+              <button type="button" onclick="App.switchWorkspace('audit')" class="min-h-[44px] px-4 py-2 border border-[#1F2937] bg-[#1F2937] hover:bg-[#312B23] text-[#FFFFFF] text-xs font-bold shadow-btn shrink-0">Buka Panel Audit</button>
             </div>
           `;
         }
-      } else if (actionItems.length > 0) {
-        cardsHtml = actionItems.map((item) => `
-          <div class="p-4 bg-[#FAF6EC] border border-[#1B1712] border-l-[5px] border-l-[#9A3412] fn-pinned flex flex-col justify-between" data-inbox-id="${esc(item.id)}">
+      } else if (visibleActionItems.length > 0) {
+        cardsHtml = visibleActionItems.map((item) => `
+          <div class="p-4 bg-[#FFFFFF] border border-[#1F2937] border-l-[5px] border-l-[#9A3412]  flex flex-col justify-between" data-inbox-id="${esc(item.id)}">
             <div>
               <div class="flex items-center justify-between gap-2 mb-2">
                 <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-[3px] ${item.badgeCls}">${esc(item.badge)}</span>
-                <span class="text-xs font-mono text-[#4A4238] truncate">${esc(item.meta)}</span>
+                <span class="text-xs font-mono text-[#4B5563] truncate">${esc(item.meta)}</span>
               </div>
-              <h3 class="font-bold text-sm text-[#1B1712]">${esc(item.title)}</h3>
-              <p class="tabular-nums text-xs text-[#4A4238] font-medium mt-1">${esc(item.subtitle)}</p>
+              <h3 class="font-bold text-sm text-[#1F2937]">${esc(item.title)}</h3>
+              <p class="tabular-nums text-xs text-[#4B5563] font-medium mt-1">${esc(item.subtitle)}</p>
             </div>
-            <div class="mt-4 pt-3 border-t border-[#DCD5C2] flex items-center justify-between gap-2">
-              <span class="tabular-nums text-xs font-semibold text-[#4A4238] truncate">${esc(item.footerLeft)}</span>
+            <div class="mt-4 pt-3 border-t border-[#D9E2DC] flex items-center justify-between gap-2">
+              <span class="tabular-nums text-xs font-semibold text-[#4B5563] truncate">${esc(item.footerLeft)}</span>
               <button type="button" onclick="App.switchWorkspace('${esc(item.workspace)}', { recordId: '${esc(item.id)}', subTab: '${esc(item.subTab || '')}' })" class="min-h-[44px] px-2.5 text-xs font-bold text-[#9A3412] hover:underline whitespace-nowrap shrink-0">${esc(item.btnLabel)} &rarr;</button>
             </div>
           </div>
         `).join('');
+        if (simpleMode && actionItems.length > visibleActionItems.length) {
+          cardsHtml += `<p class="md:col-span-3 rounded-lg border border-[#D9E2DC] bg-white px-4 py-3 text-xs text-[#4B5563]">Menampilkan 3 prioritas teratas. Ada ${actionItems.length - visibleActionItems.length} tugas lain; buka ruang kerja terkait dari menu untuk melihat semuanya.</p>`;
+        }
       } else if (repoState.state === 'loading') {
         cardsHtml = `
           <div class="md:col-span-3 p-6 text-center rounded-lg bg-surface-container-lowest border border-surface-container">
@@ -676,7 +831,7 @@ window.AppWorkspaces.dashboard = (() => {
         `;
       } else {
         cardsHtml = `
-          <div class="md:col-span-3 p-6 text-center bg-[#FAF6EC] border border-[#1B1712] fn-taped">
+          <div class="md:col-span-3 p-6 text-center bg-[#FFFFFF] border border-[#1F2937] ">
             <span class="material-symbols-outlined text-[#1E6B2E] text-[36px]" aria-hidden="true">check_circle</span>
             <h4 class="font-bold text-sm text-on-surface mt-2">Semua Tindakan Mandat Selesai</h4>
             <p class="text-xs text-on-surface-variant">Tidak ada berkas yang membutuhkan persetujuan peran ${esc(CONFIG.ROLES[user.role]?.label || user.role)} pada wilayah ini saat ini.</p>
@@ -688,14 +843,13 @@ window.AppWorkspaces.dashboard = (() => {
     }
 
     const balMap = (db.kas && db.kas.balances) ? db.kas.balances : {};
-    const hasScopedBal = Boolean(balMap && (Object.prototype.hasOwnProperty.call(balMap, tenantId) || (tenantId === 'DPP_PUSAT' && Object.prototype.hasOwnProperty.call(balMap, 'DPP_PUSAT'))));
-    const balances = balMap[tenantId] || balMap.DPP_PUSAT || {};
-    const computedKas = (Number(balances.AMIL_OPERASIONAL) || 0) + (Number(balances.ZAKAT) || 0) + (Number(balances.INFAQ_DAKWAH) || 0) + (Number(balances.WAKAF) || 0);
-    const totalKas = (hasScopedBal || repoState.state === 'ready')
-      ? computedKas
-      : Number(db.dashboardStats?.saldoKas?.total !== undefined ? db.dashboardStats.saldoKas.total : (db.dashboardStats?.saldoKas || 0));
+    const balances = tenantId === 'ALL'
+      ? Object.entries(balMap).filter(([code]) => code !== 'ALL').map(([, value]) => value)
+      : [balMap[tenantId]].filter(Boolean);
+    const totalKas = balances.reduce((sum, value) => sum + (Number(value.AMIL_OPERASIONAL) || 0)
+      + (Number(value.ZAKAT) || 0) + (Number(value.INFAQ_DAKWAH) || 0) + (Number(value.WAKAF) || 0), 0);
     const totalKasEl = document.getElementById('dash-total-kas');
-    if (totalKasEl) totalKasEl.textContent = 'Rp ' + totalKas.toLocaleString('id-ID');
+    if (totalKasEl) totalKasEl.textContent = balances.length ? 'Rp ' + totalKas.toLocaleString('id-ID') : 'Belum tersedia';
 
     const scopedSurat = suratList.filter(s => App.util.isScopedRecordVisible(s.tenantId));
     const hasSuratData = repoState.state === 'ready' || suratList.length > 0;
@@ -797,6 +951,8 @@ window.AppWorkspaces.dashboard = (() => {
   }
 
   return {
-    render: renderDashboard
+    render: renderDashboard,
+    beginVisit,
+    buildRoleActionItems
   };
 })();

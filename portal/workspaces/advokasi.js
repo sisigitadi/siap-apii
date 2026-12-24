@@ -277,7 +277,7 @@ window.AppWorkspaces.advokasi = (() => {
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="tabular-nums px-2 py-0.5 rounded text-[11px] font-mono font-bold bg-surface-container-high text-on-surface">${escapeHtml(adv.tiketNo)}</span>
                   <span class="px-2 py-0.5 rounded text-[11px] font-bold ${urgClass}">${escapeHtml(adv.urgensi)}</span>
-                  <span class="px-2 py-0.5 rounded-[3px] text-[11px] font-mono font-bold ${isIssued ? 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]' : 'bg-[#F2ECDC] text-[#1B1712] border border-[#DCD5C2]'}">${statusLabel}</span>
+                  <span class="px-2 py-0.5 rounded-[3px] text-[11px] font-mono font-bold ${isIssued ? 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]' : 'bg-[#F3F5F3] text-[#1F2937] border border-[#D9E2DC]'}">${statusLabel}</span>
                   ${isIssued ? `
                     <span class="tabular-nums px-2.5 py-0.5 rounded-[3px] text-[11px] font-mono font-bold bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]">
                       Surat Tugas Terbit: ${escapeHtml(displaySuratNo)}
@@ -376,13 +376,13 @@ window.AppWorkspaces.advokasi = (() => {
     const subTabayyun = document.getElementById('subtab-tabayyun');
 
     if (tab === 'lbh') {
-      if (btnLbh) btnLbh.className = 'min-h-[44px] px-4 py-2 border border-[#1B1712] bg-[#1B1712] text-[#FAF6EC] font-bold text-xs transition-colors';
-      if (btnTabayyun) btnTabayyun.className = 'min-h-[44px] px-4 py-2 border border-[#DCD5C2] bg-[#FAF6EC] text-[#1B1712] hover:bg-[#F2ECDC] font-semibold text-xs transition-colors';
+      if (btnLbh) btnLbh.className = 'min-h-[44px] px-4 py-2 border border-[#1F2937] bg-[#1F2937] text-[#FFFFFF] font-bold text-xs transition-colors';
+      if (btnTabayyun) btnTabayyun.className = 'min-h-[44px] px-4 py-2 border border-[#D9E2DC] bg-[#FFFFFF] text-[#1F2937] hover:bg-[#F3F5F3] font-semibold text-xs transition-colors';
       subLbh?.classList.remove('hidden');
       subTabayyun?.classList.add('hidden');
     } else {
-      if (btnTabayyun) btnTabayyun.className = 'min-h-[44px] px-4 py-2 border border-[#1B1712] bg-[#1B1712] text-[#FAF6EC] font-bold text-xs transition-colors';
-      if (btnLbh) btnLbh.className = 'min-h-[44px] px-4 py-2 border border-[#DCD5C2] bg-[#FAF6EC] text-[#1B1712] hover:bg-[#F2ECDC] font-semibold text-xs transition-colors';
+      if (btnTabayyun) btnTabayyun.className = 'min-h-[44px] px-4 py-2 border border-[#1F2937] bg-[#1F2937] text-[#FFFFFF] font-bold text-xs transition-colors';
+      if (btnLbh) btnLbh.className = 'min-h-[44px] px-4 py-2 border border-[#D9E2DC] bg-[#FFFFFF] text-[#1F2937] hover:bg-[#F3F5F3] font-semibold text-xs transition-colors';
       subTabayyun?.classList.remove('hidden');
       subLbh?.classList.add('hidden');
     }

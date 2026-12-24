@@ -20,7 +20,10 @@ if (!fs.existsSync(buildDir)) {
 
 // Urutan penggabungan modul yang aman (Database & Auth terlebih dahulu)
 const order = [
+  '../portal/lib/wilayah.js',
+  '../portal/lib/payment-destinations.js',
   'Database.gs',
+  'Wilayah.gs',
   'Auth.gs',
   'HijriEngine.gs',
   'TemplateSuratDocs.gs',
@@ -58,7 +61,8 @@ let totalLines = 0;
 for (const filename of order) {
   const filePath = path.join(srcDir, filename);
   if (!fs.existsSync(filePath)) {
-    console.warn(`[SKIP] Berkas tidak ditemukan: ${filename}`);
+    hasError = true;
+    console.error(`[FAIL] Berkas tidak ditemukan: ${filename}`);
     continue;
   }
 

@@ -46,7 +46,7 @@ window.AppWorkspaces.audit = (() => {
     if (typeof App !== 'undefined' && App.util && typeof App.util.wrapResponsiveTable === 'function') {
       return App.util.wrapResponsiveTable(tableHtml, hint);
     }
-    return `<div class="responsive-table-scroll overflow-x-auto">${tableHtml}</div>`;
+    return `<div class="responsive-table-scroll overflow-x-auto" tabindex="0" role="region" aria-label="Tabel yang dapat digulir ke samping">${tableHtml}</div>`;
   }
 
   function getCurrentUser() {

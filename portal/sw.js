@@ -3,12 +3,17 @@
  * Network-First caching for same-origin assets with offline navigation fallback
  */
 
-const CACHE_NAME = 'siap-apii-portal-v3.6.0';
+const CACHE_NAME = 'siap-apii-portal-v3.6.4';
 const STATIC_ASSETS = [
   './index.html',
   './styles.css',
+  './tenant-theme.css',
+  './responsive.css?v=20261223-mobile-menu-fix',
+  './lib/wilayah.js',
+  './lib/payment-destinations.js',
   './env.js',
   './config.js',
+  '../public/module-catalog.js',
   './state.js',
   './repo.js',
   './adapters.js',
@@ -36,6 +41,7 @@ const STATIC_ASSETS = [
   './workspaces/advokasi.js',
   './workspaces/muallaf.js',
   './workspaces/maktabah.js',
+  './workspaces/publikasi.js',
   './workspaces/audit.js',
   './workspaces/sistem.js',
   './app.js',

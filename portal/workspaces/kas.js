@@ -51,7 +51,7 @@ window.AppWorkspaces.kas = (() => {
   function getCachedBalances(tenantId) {
     const db = (typeof State !== 'undefined' && typeof State.getDb === 'function') ? State.getDb() : {};
     const balMap = (db && db.kas && db.kas.balances) ? db.kas.balances : {};
-    const raw = balMap[tenantId] || balMap.DPP_PUSAT || {};
+    const raw = balMap[tenantId] || {};
     const mod = getKasHelper();
     if (mod && typeof mod.fromServerBalances === 'function') {
       return mod.fromServerBalances(raw);
@@ -322,17 +322,25 @@ window.AppWorkspaces.kas = (() => {
         const rejectStage = target.getAttribute('data-kas-reject');
         const trxId = target.getAttribute('data-kas-id');
         if (!trxId) return;
+        const trx = getCachedTransactions().find(item => String(item.id) === String(trxId));
+        if (!trx) {
+          App.showToast('Transaksi tidak ditemukan. Muat ulang daftar sebelum menolak.', 'error');
+          return;
+        }
+        const expectedState = { status: trx.statusApproval, nominal: trx.nominal, wilayahId: trx.tenantId };
         if (rejectStage === 'bendahara') {
           App.openConfirmDialog(
             'Tolak Pengajuan Kas (Bendahara)',
-            'Pengajuan kas keluar ini akan ditandai DITOLAK pada Tahap 1 Verifikasi Bendahara. Lanjutkan?',
-            () => submitRejectBendahara(trxId)
+            `Voucher ${trx.noVoucher || trx.id} sebesar Rp ${Number(trx.nominal || 0).toLocaleString('id-ID')} akan ditolak pada Tahap 1 Verifikasi Bendahara.`,
+            () => submitRejectBendahara(trxId, expectedState),
+            { tenant: trx.tenantId, object: `${trx.noVoucher || trx.id} · ${trx.keterangan || trx.kategori}`, amount: trx.nominal, permission: 'kas:verify_dual', consequence: 'Pengajuan ditolak dan tidak dapat lanjut ke otorisasi Ketua.' }
           );
         } else if (rejectStage === 'ketua') {
           App.openConfirmDialog(
             'Tolak Pencairan Kas (Ketua)',
-            'Pengajuan kas keluar ini akan ditandai DITOLAK pada Tahap 2 Otorisasi Ketua. Lanjutkan?',
-            () => submitRejectKetua(trxId)
+            `Voucher ${trx.noVoucher || trx.id} sebesar Rp ${Number(trx.nominal || 0).toLocaleString('id-ID')} akan ditolak pada Tahap 2 Otorisasi Ketua.`,
+            () => submitRejectKetua(trxId, expectedState),
+            { tenant: trx.tenantId, object: `${trx.noVoucher || trx.id} · ${trx.keterangan || trx.kategori}`, amount: trx.nominal, permission: 'kas:approve_dual', consequence: 'Pencairan ditolak dan saldo tidak berubah.' }
           );
         }
       });
@@ -379,10 +387,94 @@ window.AppWorkspaces.kas = (() => {
     }
   }
 
+  let paymentRequest = 0;
+  function paymentLink(row) {
+    const url = new URL('/', window.location.origin);
+    if (Config.isDemoMode()) url.searchParams.set('demo', '1');
+    url.searchParams.set('dpw', row.wilayah_id);
+    url.searchParams.set('tujuan', row.id);
+    url.hash = '/infaq';
+    return url.href;
+  }
+
+  function setupPaymentRegistry(user) {
+    const section = document.getElementById('kas-destinations');
+    const panel = document.getElementById('kas-destinations-content');
+    if (!section || !panel) return;
+    const allowed = ['ketua', 'bendahara'].includes(user.role) && (!user.homeTenantId || user.homeTenantId === user.tenantId);
+    section.classList.toggle('hidden', !allowed);
+    const request = ++paymentRequest;
+    panel.textContent = '';
+    section.ontoggle = null;
+    if (!allowed) return;
+    const tenant = user.tenantId;
+    const current = () => request === paymentRequest && Auth.getCurrentUser()?.tenantId === tenant && Auth.getCurrentUser()?.id === user.id;
+    const load = async () => {
+      if (!section.open || !current()) return;
+      panel.textContent = 'Memuat tujuan dana…';
+      const response = await Repo.call('getPaymentRegistry', { wilayah_id: tenant });
+      if (!current()) return;
+      if (!response.ok) { panel.textContent = response.error; return; }
+      const rows = response.data.list;
+      const status = { PENDING: 'Menunggu Ketua', ACTIVE: 'Disahkan', FROZEN: 'Dibekukan', REJECTED: 'Ditolak' };
+      const field = 'border rounded-lg min-h-[44px] w-full px-3';
+      const button = 'border rounded-lg min-h-[44px] px-3 font-semibold';
+      const evidence = '<label>Nomor bukti atau alasan<input class="' + field + '" name="note" minlength="5" maxlength="160" required></label>';
+      panel.innerHTML = `<p>Simulasi · ${escapeHtml(tenant)}. Gunakan data contoh. Tautan QRIS hanya menampilkan identitas merchant.</p>
+        ${user.role === 'bendahara' ? `<form class="grid gap-3 sm:grid-cols-2">
+          <label>Jenis<select name="tipe_akun" class="${field}"><option value="BANK">Rekening</option><option value="QRIS">QRIS</option></select></label>
+          <label>Bank atau peruntukan<input name="nama_akun" class="${field}" required maxlength="100"></label>
+          <label>Nomor rekening atau ID merchant<input name="no_rekening" class="${field}" required maxlength="40"></label>
+          <label>Nama penerima<input name="atas_nama" class="${field}" required maxlength="100"></label>
+          ${evidence}
+          <button class="${button}" value="PROPOSE">Ajukan ke Ketua</button>
+        </form>` : ''}
+        ${rows.length ? rows.map((row, index) => `<div class="border-t py-3 space-y-2 break-words">
+          <strong>${escapeHtml(row.nama_akun)} · ${status[row.status]}</strong>
+          <p>${escapeHtml(row.tipe_akun)} · ${escapeHtml(row.no_rekening)} · ${escapeHtml(row.atas_nama)}</p>
+          <p>Bukti pengajuan · ${escapeHtml(row.evidence)}</p>
+          ${row.status === 'ACTIVE' ? `<a class="underline" href="${escapeHtml(paymentLink(row))}" target="_blank" rel="noopener">Buka tautan</a> <button class="${button}" data-copy-payment="${index}">Salin tautan</button>` : ''}
+          ${row.status === 'ACTIVE' || (user.role === 'ketua' && row.status === 'PENDING') ? `<form class="flex flex-wrap items-end gap-2" data-index="${index}">
+            ${evidence}
+            ${row.status === 'ACTIVE' ? `<button class="${button}" value="FREEZE">Bekukan</button>` : `<button class="${button}" value="APPROVE">Sahkan</button><button class="${button}" value="REJECT">Tolak</button>`}
+          </form>` : ''}
+        </div>`).join('') : '<p>Belum ada pengajuan wilayah ini.</p>'}`;
+      panel.onclick = async e => {
+        const button = e.target.closest('[data-copy-payment]');
+        if (!button || !current()) return;
+        const url = paymentLink(rows[button.dataset.copyPayment]);
+        try { await navigator.clipboard.writeText(url); App.showToast('Tautan disalin.'); }
+        catch { button.textContent = url; }
+      };
+      panel.onsubmit = e => {
+        e.preventDefault();
+        const form = e.target;
+        const row = rows[form.dataset.index];
+        const action = e.submitter?.value;
+        const data = { ...Object.fromEntries(new FormData(form)), wilayah_id: tenant, action_type: action, id: row?.id, version: row?.version };
+        const save = async () => {
+          if (!current() || form.dataset.busy) return;
+          form.dataset.busy = '1';
+          try {
+            const result = await Repo.call('processPaymentDecision', data);
+            if (!current()) return;
+            App.showToast(result.ok ? 'Tujuan dana diperbarui.' : result.error, result.ok ? 'success' : 'error');
+            if (result.ok || result.code === 'STALE_VERSION') await load();
+          } finally { delete form.dataset.busy; }
+        };
+        if (row) App.openConfirmDialog(e.submitter.textContent + ' tujuan dana', row.nama_akun + ' · ' + row.no_rekening + ' · ' + row.atas_nama, save, { tenant });
+        else save();
+      };
+    };
+    section.ontoggle = load;
+    if (section.open) load();
+  }
+
   function renderKasWorkspace() {
     bindDomEventsOnce();
     const user = Auth.getCurrentUser();
     if (!user) return;
+    setupPaymentRegistry(user);
     const tenantId = user.tenantId || 'DPP_PUSAT';
     const repoStatus = getRepoStatus();
     const balances = getCachedBalances(tenantId);
@@ -587,9 +679,9 @@ window.AppWorkspaces.kas = (() => {
       } else if (isPublicDonationPending) {
         approvalBadge = '<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]">DONASI PUBLIK (CEK MUTASI)</span>';
       } else if (isAwaitingBendahara) {
-        approvalBadge = '<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#FCF1DF] text-[#7A4B12] border border-[#A67C52]">TAHAP 1: MENUNGGU BENDAHARA</span>';
+        approvalBadge = '<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#FCF1DF] text-[#7A4B12] border border-[#D9E2DC]">TAHAP 1: MENUNGGU BENDAHARA</span>';
       } else {
-        approvalBadge = `<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#F2ECDC] text-[#1B1712] border border-[#DCD5C2]">${escapeHtml(status || 'PROSES')}</span>`;
+        approvalBadge = `<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#F3F5F3] text-[#1F2937] border border-[#D9E2DC]">${escapeHtml(status || 'PROSES')}</span>`;
       }
 
       let actionsHtml = '';
@@ -1025,19 +1117,36 @@ window.AppWorkspaces.kas = (() => {
     return `#kas${trxId ? '?id=' + encodeURIComponent(trxId) : ''}`;
   }
 
-  function verifyKasBendahara(trxId) {
+  function verifyKasBendahara(trxId, confirmed = false, expected = null) {
     if (!Auth.hasPermission('kas:verify_dual')) {
       App.showToast('Akses ditolak: Hanya Bendahara yang berwenang melakukan Verifikasi Kas Tahap 1.', 'error');
       return Promise.resolve(null);
     }
     const existing = getCachedTransactions().find(t => t.id === trxId);
+    if (!existing) {
+      App.showToast('Transaksi kas tidak ditemukan. Muat ulang daftar sebelum memverifikasi.', 'error');
+      return Promise.resolve(null);
+    }
+    const expectedState = expected || { status: existing.statusApproval, nominal: existing.nominal, wilayahId: existing.tenantId };
+    if (!confirmed) {
+      App.openConfirmDialog(
+        'Verifikasi transaksi kas',
+        `Transaksi ${existing.noVoucher || existing.id} sebesar Rp ${Number(existing.nominal || 0).toLocaleString('id-ID')} akan diverifikasi untuk ${existing.tipe === 'MASUK' ? 'pencatatan penerimaan' : 'diteruskan ke persetujuan Ketua'}.`,
+        () => verifyKasBendahara(trxId, true, expectedState),
+        { tenant: existing.tenantId, object: `${existing.noVoucher || existing.id} · ${existing.keterangan || existing.kategori}`, amount: existing.nominal, permission: 'kas:verify_dual', consequence: existing.tipe === 'MASUK' ? 'Penerimaan dicatat setelah pencocokan bukti.' : 'Voucher diteruskan ke tahap otorisasi Ketua.' }
+      );
+      return Promise.resolve(null);
+    }
     const isPublicMasuk = Boolean(existing && String(existing.tipe || '').toUpperCase() === 'MASUK' &&
       (String(existing.createdBy || '').toUpperCase() === 'PUBLIK' || String(existing.noVoucher || '').toUpperCase().startsWith('INV-')));
     return (async () => {
       const out = await performKasWorkflowCall(trxId, 'verifyKasBendahara', {
         keuangan_id: trxId,
         is_verified: true,
-        is_public_donation: isPublicMasuk
+        is_public_donation: isPublicMasuk,
+        expected_status: expectedState.status,
+        expected_nominal: expectedState.nominal,
+        expected_wilayah_id: expectedState.wilayahId
       }, { fallbackError: 'Gagal memverifikasi voucher kas.' });
       if (!out) return null;
 
@@ -1060,30 +1169,53 @@ window.AppWorkspaces.kas = (() => {
     })();
   }
 
-  async function submitRejectBendahara(trxId) {
+  async function submitRejectBendahara(trxId, expected = null) {
     if (!Auth.hasPermission('kas:verify_dual')) {
       App.showToast('Akses ditolak: Hanya Bendahara yang berwenang menolak verifikasi kas.', 'error');
       return null;
     }
+    const current = getCachedTransactions().find(t => t.id === trxId);
+    const expectedState = expected || (current ? { status: current.statusApproval, nominal: current.nominal, wilayahId: current.tenantId } : {});
     const out = await performKasWorkflowCall(trxId, 'verifyKasBendahara', {
       keuangan_id: trxId,
-      is_verified: false
+      is_verified: false,
+      expected_status: expectedState.status,
+      expected_nominal: expectedState.nominal,
+      expected_wilayah_id: expectedState.wilayahId
     }, { fallbackError: 'Gagal menolak pengajuan kas.' });
     if (!out) return null;
     App.showToast((out.res.data && out.res.data.message) || 'Pengajuan kas keluar ditolak Bendahara.', 'warning');
     return out.res;
   }
 
-  function approveKasKetua(trxId) {
+  function approveKasKetua(trxId, confirmed = false, expected = null) {
     if (!Auth.hasPermission('kas:approve_dual')) {
       App.showToast('Akses ditolak: Hanya Ketua yang berwenang melakukan Pengesahan Pencairan Kas Tahap 2.', 'error');
       return Promise.resolve(null);
     }
     const user = Auth.getCurrentUser();
+    const existing = getCachedTransactions().find(t => t.id === trxId);
+    if (!existing) {
+      App.showToast('Voucher kas tidak ditemukan. Muat ulang daftar sebelum mengambil keputusan.', 'error');
+      return Promise.resolve(null);
+    }
+    const expectedState = expected || { status: existing.statusApproval, nominal: existing.nominal, wilayahId: existing.tenantId };
+    if (!confirmed) {
+      App.openConfirmDialog(
+        'Sahkan pencairan kas Tahap 2',
+        `Voucher ${existing.noVoucher || existing.id} sebesar Rp ${Number(existing.nominal || 0).toLocaleString('id-ID')} akan disahkan untuk pencairan.`,
+        () => approveKasKetua(trxId, true, expectedState),
+        { tenant: existing.tenantId, object: `${existing.noVoucher || existing.id} · ${existing.keterangan || existing.kategori}`, amount: existing.nominal, permission: 'kas:approve_dual', consequence: 'Voucher disahkan, saldo kantong kas diperbarui, dan transaksi dapat dicairkan.' }
+      );
+      return Promise.resolve(null);
+    }
     return (async () => {
       const out = await performKasWorkflowCall(trxId, 'approveKasKetua', {
         keuangan_id: trxId,
-        is_approved: true
+        is_approved: true,
+        expected_status: expectedState.status,
+        expected_nominal: expectedState.nominal,
+        expected_wilayah_id: expectedState.wilayahId
       }, { fallbackError: 'Gagal mengesahkan pencairan kas.' });
       if (!out) return null;
 
@@ -1109,14 +1241,19 @@ window.AppWorkspaces.kas = (() => {
     })();
   }
 
-  async function submitRejectKetua(trxId) {
+  async function submitRejectKetua(trxId, expected = null) {
     if (!Auth.hasPermission('kas:approve_dual')) {
       App.showToast('Akses ditolak: Hanya Ketua yang berwenang menolak pencairan kas.', 'error');
       return null;
     }
+    const current = getCachedTransactions().find(t => t.id === trxId);
+    const expectedState = expected || (current ? { status: current.statusApproval, nominal: current.nominal, wilayahId: current.tenantId } : {});
     const out = await performKasWorkflowCall(trxId, 'approveKasKetua', {
       keuangan_id: trxId,
-      is_approved: false
+      is_approved: false,
+      expected_status: expectedState.status,
+      expected_nominal: expectedState.nominal,
+      expected_wilayah_id: expectedState.wilayahId
     }, { fallbackError: 'Gagal menolak pencairan kas.' });
     if (!out) return null;
     App.showToast((out.res.data && out.res.data.message) || 'Pencairan kas ditolak oleh Ketua.', 'warning');

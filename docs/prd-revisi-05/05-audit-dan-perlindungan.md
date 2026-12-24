@@ -1,0 +1,142 @@
+# Audit dan perlindungan
+
+## Audit integrasi dan batas bukti
+
+**Sumber** • Riwayat revisi lokal, catatan kontrol publik, simulasi terdahulu dan pemeriksaan sumber pada proyek. Daftar ini tidak menyatakan kondisi server produksi. Hasil lama tidak mengisi kolom kelulusan Revisi 05.
+
+### Perubahan lokal yang wajib diuji ulang
+
+| Jalur | Perbaikan yang dicatat | Bukti yang harus dikumpulkan |
+|---|---|---|
+| Agenda → presensi | Daftar peserta dibatasi peran dan wilayah. | Petugas yang sah melihat judul dan kontak yang benar. Publik tidak menerima daftar. |
+| KTA → antrean | Status diperiksa sebelum menerima berkas. | Saat ditutup, tidak ada berkas yatim atau pengajuan baru. |
+| Donasi dan transparansi | Sakelar dipisahkan dengan dukungan konfigurasi lama. | Uji empat kombinasi dan satu konfigurasi lama pada halaman serta API. |
+| Warta dan agenda | Jalur agenda dan konfigurasi tetap tersedia saat Warta mati. | Nonaktifkan satu kanal lalu buka ulang alamat langsung kedua kanal. |
+| Batas formulir | Batas bersama per jenis formulir melengkapi pembatasan kiriman. | Kiriman berlebih tertahan tanpa menutup seluruh layanan lain. |
+
+**Riwayat uji sebelumnya** • Catatan proyek memuat 23/23 pemeriksaan Superadmin, 24/24 integrasi dan 31 langkah bukti peramban. Pemeriksaan modul terdahulu mencakup 17/17 modul. Angka itu berasal dari lingkup lama. Versi, tanggal, lingkungan dan bukti perlu dicatat ulang pada kandidat yang akan ditinjau.
+
+> **Keputusan** • Empat temuan pada halaman berikut masih terbuka. Tahap 00 mengulang simulasi dengan data buatan sebelum serta sesudah perbaikan. Temuan yang tidak dapat diulang perlu penjelasan dan bukti independen.
+
+## Empat anomali yang harus ditutup
+
+| ID • dampak | Pemicu dan hasil terdahulu | Syarat untuk menutup |
+| --- | --- | --- |
+| AUD-01 • Tinggi | Konfirmasi donasi dikirim ulang setelah koneksi terputus. Dua baris menunggu verifikasi. Ini belum membuktikan saldo bertambah dua kali. | Satu referensi menghasilkan satu baris dan satu hasil. Hanya satu kredit setelah verifikasi. |
+| AUD-02 • Tinggi | Program dinonaktifkan setelah halaman donasi dibuka. ID program dikosongkan dan konfirmasi menjadi donasi umum tanpa keputusan donatur. | Tolak tanpa membuat baris. Tunjukkan perubahan dan minta pilihan ulang, termasuk bila versi rekening berubah. |
+| AUD-03 • Tinggi | Urutan 1 dan 1001 berada pada seri dan periode yang sama. Pemotongan tiga digit menghasilkan akhiran 001 yang sama. Risiko nomor dokumen bertabrakan. | Nomor 1, 999, 1000 dan 1001 unik dalam satu seri. Nomor lama utuh. Dua petugas serentak mendapat nomor berbeda. |
+| AUD-04 • Sedang | Agenda diterbitkan setelah 101 berita dalam satu wilayah. Hanya 100 rekaman campuran dibaca sebelum kategori disaring. Agenda bisa hilang atau memicu pengambilan data pusat. | Agenda ditemukan lewat daftar, halaman lanjutan dan URL. Mode Mandiri tidak menampilkan pengganti dari DPP. |
+
+### Lokasi pemeriksaan pada sumber lokal
+
+- **AUD-01** • Keuangan.gs 271–329.
+- **AUD-02** • Keuangan.gs 304–315.
+- **AUD-03** • Keuangan.gs 126, 380, 514 • Surat.gs 175 • Setup.gs 2294, 2333.
+- **AUD-04** • Setup.gs 836–845, 877–894.
+
+Nomor baris merujuk ke folder apps-script pada saat pemeriksaan. Periksa pula batas penomoran empat digit, proses impor, cetak, ekspor dan pencarian. Cakupan tambahan ini merupakan pemeriksaan pencegahan.
+
+**Penanggung jawab** • Tim teknis memperbaiki penyebab. Bendahara menilai AUD-01 dan AUD-02. Sekretaris bersama Bendahara memeriksa seri AUD-03. Humas memeriksa AUD-04. Penguji terpisah mencatat hasil dan bukti.
+
+## Standar keamanan dan perlindungan data
+
+### Aturan minimum untuk rancangan
+
+- Tolak akses yang tidak diizinkan secara eksplisit. Periksa tindakan, mandat, masa berlaku, pemilik objek dan wilayah pada setiap permintaan, termasuk unduhan serta ekspor.
+- Wajibkan autentikasi multifaktor untuk akun istimewa pada kedua cara masuk dan verifikasi ulang untuk penggantian rekening serta pemulihan akses. Cabut sesi saat hak atau tautan identitas berubah. Gunakan koneksi terenkripsi, penyimpanan rahasia di server dan pemisahan lingkungan.
+- Batasi asal permintaan. Lindungi tindakan berbasis cookie dari pemalsuan permintaan. Validasi masukan, bersihkan konten editor, amankan keluaran HTML dan cegah masukan terbaca sebagai formula saat ekspor.
+- Periksa format, ukuran dan isi lampiran di server. Tahan berkas meragukan. Tautan privat harus berumur pendek dan dapat dicabut. Catat akses dan larang penyimpanan bersama untuk respons pribadi.
+
+| Kelas | Akses minimum | Akhir masa simpan yang diusulkan |
+| --- | --- | --- |
+| Publik | Versi disetujui | Tarik salinan ketika izin berakhir. Arsipkan sumber sesuai mandat. |
+| Internal | Tim penugasan | Tinjau saat serah terima. Hapus salinan kerja yang tidak dibutuhkan. |
+| Identitas dan KTA | Verifikator | Batasi dokumen mentah sampai verifikasi dan masa keberatan selesai. |
+| Kas dan rekening | Petugas keuangan | Pertahankan bukti sesuai jadwal arsip keuangan yang ditetapkan. |
+| Kasus sensitif | Petugas kasus | Pisahkan identitas dari isi. Tinjau setelah penutupan kasus. |
+| Audit dan cadangan | Pengawas berizin | Batasi perubahan. Rotasi terjadwal setelah masa pemeriksaan. |
+
+Acuan pemeriksaan mencakup [otorisasi transaksi OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Transaction_Authorization_Cheat_Sheet.html) dan [pemisahan wilayah](https://cheatsheetseries.owasp.org/cheatsheets/Multi_Tenant_Security_Cheat_Sheet.html). Sebelum mengolah data nyata, tetapkan tujuan, dasar pemrosesan, jadwal retensi, penanggung jawab, kanal koreksi serta penghapusan, termasuk salinan cadangan. Tangguhkan pemusnahan bila bukti masih diperlukan.
+
+## Pemantauan, insiden dan pemulihan
+
+**Usulan untuk divalidasi** • RPO menyatakan batas kehilangan perubahan berdasarkan waktu. RTO menyatakan batas waktu memulihkan layanan sejak gangguan. Sasaran ini perlu dibuktikan melalui latihan.
+
+| Data | RPO | RTO | Bukti |
+|---|---|---|---|
+| Jurnal dan transaksi | 15 menit | 2 jam | Jurnal, bukti transfer, saldo dan antrean cocok kembali sebelum dibuka. |
+| Keputusan dan audit | Mendekati nol | 2 jam | Tidak ada persetujuan efektif tanpa jejak. Tahan keputusan bila pencatatan gagal. |
+| Konten dan data operasional lain | 24 jam | 4 jam | Versi, media, izin dan pemilik sesuai titik pemulihan yang disepakati. |
+
+### Tanggung jawab saat terjadi gangguan
+
+1. **Deteksi.** Pantau galat, waktu respons, kuota, umur antrean, status cadangan, publikasi tertunda, kegagalan login dan selisih per wilayah. Tampilkan pengukuran terakhir. Data tidak tersedia tidak boleh terbaca sehat atau nol.
+2. **Batasi.** Admin mengisolasi operasi terdampak, menghentikan penulisan dan mencabut akses berisiko. Lindungi bukti dan laporkan kepada penanggung jawab DPP serta DPW terdampak. Tentukan kebutuhan pemberitahuan sesuai prosedur yang ditetapkan.
+3. **Pulihkan.** Gunakan salinan terpisah yang terlindungi. Cocokkan perubahan setelah cadangan, tinjau akses dan uji satu wilayah tanpa mengubah wilayah lain. Bendahara menandatangani hasil kas dan pengawas meninjau jejak keputusan.
+4. **Buka bertahap.** Catat waktu pemulihan aktual, selisih, persetujuan membuka layanan, akar penyebab dan jadwal tindak lanjut. Bila target gagal, tahan rilis terkait dan tinjau pilihan penyimpanan.
+
+> **Hentikan rilis** bila kontrol wajib bab 08 belum lulus atau ada akses tanpa izin, hilangnya rekaman, salah tujuan dana, selisih kas, persetujuan tanpa jejak atau masalah kritis dan tinggi yang belum selesai.
+
+## Kendali aset dan akses darurat
+
+### Register aset digital yayasan
+
+Sekretariat DPP mencatat nama pemilik resmi, fungsi, penyedia, akun organisasi, dua pengelola berbeda, jalur pemulihan, tanggal perpanjangan, plafon biaya, lokasi bukti dan tanggal uji pemulihan. Gunakan akun individual dengan mandat. Simpan rahasia di penyimpanan khusus yang dipisahkan dari register.
+
+| Kelompok | Bukti kendali yang harus tersedia |
+|---|---|
+| Domain, DNS dan email | Akses pemilik organisasi, kontak pemulihan independen, catatan zona dan pemberitahuan jatuh tempo. |
+| Kode dan aplikasi | Repositori, versi, prosedur membangun ulang, dependensi, lisensi, akun rilis dan daftar integrasi. |
+| Data dan layanan | Wilayah penyimpanan, kewenangan ekspor, cadangan terpisah, rencana keluar dan kontak pemulihan penyedia. |
+
+### Superadmin tidak tersedia
+
+1. Ketua atau pejabat yang ditunjuk melaporkan kehilangan akses, pengunduran diri, wafat atau ketidakmampuan bertugas. Pengawas memeriksa bukti dan menghubungi jalur cadangan.
+2. Dua orang berwenang yang berbeda mengesahkan pemulihan sesuai aturan yayasan. Tetapkan penerima, tindakan yang boleh dilakukan, waktu habis dan nomor keputusan. Gunakan jalur pemulihan resmi.
+3. Cabut sesi lama, amankan kembali faktor login, ganti rahasia yang terdampak dan tinjau perubahan terakhir. Simpan jejak di tempat yang dapat diperiksa secara independen.
+4. Pulihkan penanggung jawab tetap, tutup akses sementara, periksa kembali hak dan buat berita acara. Latih dengan akun uji saat pergantian pengelola.
+
+> **K36–K37** • Tidak ada sandi bersama atau jalur masuk rahasia. Pemulihan teknis tidak memberikan hak pengesahan dana atau jabatan organisasi.
+
+## Prosedur sementara dan perlindungan data
+
+### Saat sistem tidak tersedia
+
+Ketua wilayah membuka catatan gangguan bernomor. Sekretaris mengedarkan formulir terbatas dengan ID wilayah, nomor urut, waktu, petugas dan referensi bukti. Gunakan data minimum. Simpan bukti dalam penguasaan petugas berwenang. Tunda pengesahan yang membutuhkan pemeriksaan daring, perubahan rekening dan aktivitas berisiko ganda.
+
+Saat pulih, seorang petugas memasukkan kejadian dengan nomor yang sama. Pemeriksa berbeda mencocokkan bukti, status sebelumnya dan mutasi bank. Karantina konflik atau kiriman tanpa kepastian. Tutup daftar setelah jumlah dan nilai cocok. Cadangkan data, berkas dan sarana pemulihan akses secara terpisah. Catat durasi serta perubahan hilang pada latihan.
+
+### Daftar pemrosesan per kelas
+
+| Kelas | Aturan minimum yang perlu disahkan |
+|---|---|
+| Anggota dan KTA | Batasi KTP dan identitas pada kebutuhan verifikasi. Sediakan kanal koreksi. Hilangkan salinan setelah tujuan dan batas retensi terpenuhi. |
+| Konsultasi, advokasi dan pendampingan mualaf | Batasi petugas per kasus. Lindungi status agama, isi perkara dan bukti. Gunakan ringkasan tersamarkan untuk pengawasan. |
+| Foto, video dan publikasi | Catat tujuan, kanal, versi izin, waktu, penanggung jawab dan izin wali untuk anak. Sediakan pencabutan dan penggantian media. |
+| Bukti keuangan dan audit | Tetapkan jadwal simpan, penahanan karena pemeriksaan dan pemusnahan terkendali. Catat alasan dan pengesahan. |
+
+Petugas privasi mendokumentasikan dasar pemrosesan, penerima, penyedia, lokasi, masa simpan dan penanganan permintaan per kelas. Jadwalkan penghapusan termasuk pada pemulihan cadangan. Ketika izin ditarik, perbarui sumber, pratinjau dan cache yang dikuasai. Catat permintaan ke pihak luar bila diperlukan.
+
+> **K38–K39** • Tetapkan jadwal, penanggung jawab pemberitahuan insiden dan prosedur hak pemilik data sebelum data nyata digunakan.
+
+## Pusat kendali Superadmin
+
+**Lokasi usulan** • Portal Pengurus → Sistem → Pusat Kendali. Bedakan pengembangan, uji dan produksi dengan tulisan yang jelas. Tampilkan waktu pembaruan, sumber pengukuran dan penanggung jawab. Beri label Simulasi pada angka contoh. Sembunyikan data pribadi dan isi transaksi.
+
+| Panel | Informasi dan tindakan |
+|---|---|
+| Layanan | Versi aplikasi, API dan skema, waktu respons, tingkat galat, integrasi GAS, antrean gagal, DNS dan masa berlaku sertifikat. Buka prosedur pemulihan. |
+| Wilayah | Situs dan portal aktif, status pembekuan, pengguna aktif agregat, kegagalan login serta perubahan hak istimewa yang perlu ditinjau. |
+| Kapasitas dan biaya | Penyimpanan, transfer, permintaan, operasi, kuota harian atau bulanan, biaya aktual, proyeksi dan plafon yang disetujui. |
+| Pemulihan | Cadangan terakhir, umur salinan, tanggal latihan, hasil rekonsiliasi dan selisih terhadap sasaran RPO dan RTO. |
+
+### Respons terhadap batas pemakaian
+
+- **70%** • Beri tahu pemilik layanan. Periksa tren dan tanggal pengaturan ulang kuota.
+- **85%** • Admin meninjau penyebab, menunda tugas berat yang tidak mendesak dan melaporkan perkiraan waktu habis.
+- **95%** • Lindungi operasi penting. Batasi pekerjaan tambahan, siapkan jalur manual dan laporkan kepada pengambil keputusan.
+- **Habis** • Hentikan operasi yang tidak aman, tampilkan status jujur dan gunakan prosedur sementara. Periksa konsistensi antrean ketika pulih.
+
+Kirim satu pemberitahuan per layanan, lingkungan, periode dan tingkat. Catat penerima, penanganan, eskalasi dan penutupan. Data basi atau hilang memerlukan pemeriksaan tersendiri. Ambang pemakaian berlaku pada kuota teknis. Plafon Rp0 melarang biaya tambahan sejak awal.
+
+> **K55** • Peringatan tidak boleh mengaktifkan paket berbayar. Gunakan simulasi sampai koneksi pemantauan yang relevan diizinkan.

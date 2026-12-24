@@ -1,6 +1,6 @@
 /**
  * SIAP APII v3.0.0 Enterprise - Database.gs
- * ACID Wrapper 28 Tabel Google Sheets dengan Atomic Mutex Lock & Index-Based Column Mapping
+ * Database wrapper untuk 40 tabel Google Sheets dengan atomic lock dan pemetaan kolom berbasis indeks
  * 
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Hak Cipta: Yayasan Apologet Islam Indonesia (APII)
@@ -11,7 +11,10 @@
 
 var COL_WILAYAH = { ID: 0, NAMA: 1, KODE: 2, SLUG: 3, ALAMAT: 4, IS_ACTIVE: 5 };
 var COL_USERS = { USER_ID: 0, WILAYAH_ID: 1, USERNAME: 2, FULLNAME: 3, EMAIL: 4, PHONE: 5, PASSWORD_HASH: 6, ROLE: 7, PERMISSIONS: 8, IS_ACTIVE: 9, CREATED_AT: 10, DIVISI: 11, MUST_CHANGE_PASSWORD: 12 };
-var COL_SESSIONS = { TOKEN: 0, USER_ID: 1, USERNAME: 2, ROLE: 3, WILAYAH_ID: 4, EXPIRES_AT: 5, DIVISI: 6, FULLNAME: 7, DEVICE: 8, IP_ADDRESS: 9, LOGIN_AT: 10 };
+var COL_SESSIONS = { TOKEN: 0, USER_ID: 1, USERNAME: 2, ROLE: 3, WILAYAH_ID: 4, EXPIRES_AT: 5, DIVISI: 6, FULLNAME: 7, DEVICE: 8, IP_ADDRESS: 9, LOGIN_AT: 10, MANDATE_ID: 11, MANDATE_VERSION: 12 };
+var COL_MANDATES = { ID: 0, USER_ID: 1, ROLE: 2, WILAYAH_ID: 3, DIVISI: 4, STATUS: 5, VALID_FROM: 6, VALID_UNTIL: 7, DECISION_ID: 8, PROPOSED_BY: 9, APPROVED_BY: 10, APPROVED_AT: 11, REVOKED_BY: 12, REVOKED_AT: 13, VERSION: 14, CREATED_AT: 15, UPDATED_AT: 16 };
+var COL_MANDATE_DECISIONS = { ID: 0, REFERENCE_NO: 1, MEETING_DATE: 2, SUMMARY: 3, EVIDENCE_FILE_ID: 4, EVIDENCE_SHA256: 5, PROPOSED_BY: 6, STATUS: 7, CREATED_AT: 8, UPDATED_AT: 9 };
+var COL_MANDATE_APPROVALS = { ID: 0, DECISION_ID: 1, MANDATE_ID: 2, APPROVER_USER_ID: 3, ACTION: 4, REASON: 5, CREATED_AT: 6 };
 var COL_SETTINGS = { KEY: 0, VALUE: 1, WILAYAH_ID: 2, UPDATED_BY: 3, UPDATED_AT: 4 };
 var COL_SETTINGS_AUDIT = { ID: 0, KEY: 1, OLD_VALUE: 2, NEW_VALUE: 3, CHANGED_BY: 4, TIMESTAMP: 5 };
 var COL_SEQUENCES = { TENANT_ID: 0, COUNTER_TYPE: 1, CURRENT_VAL: 2, LAST_UPDATED: 3 };
@@ -24,6 +27,7 @@ var COL_TEMPLATES = { ID: 0, WILAYAH_ID: 1, KODE_TEMPLATE: 2, JUDUL: 3, STRUKTUR
 
 var COL_KEUANGAN = { ID: 0, WILAYAH_ID: 1, NO_VOUCHER: 2, TIPE: 3, KANTONG_SYARIAH: 4, KATEGORI: 5, NOMINAL: 6, TANGGAL: 7, KETERANGAN: 8, BUKTI_URL: 9, STATUS_APPROVAL: 10, VERIFIED_BENDAHARA_BY: 11, APPROVED_KETUA_BY: 12, NO_KWITANSI: 13, CREATED_AT: 14, CREATED_BY: 15 };
 var COL_ACCOUNTS = { ID: 0, WILAYAH_ID: 1, NAMA_AKUN: 2, NO_REKENING: 3, ATAS_NAMA: 4, TIPE_AKUN: 5, IS_ACTIVE: 6 };
+var COL_WILAYAH_ALIASES = { SLUG: 0, WILAYAH_ID: 1, CREATED_AT: 2, CREATED_BY: 3, REASON: 4 };
 var COL_KAS_SIMULATOR = { ID: 0, WILAYAH_ID: 1, NAMA_SIMULASI: 2, SCENARIO_JSON: 3, CREATED_BY: 4, CREATED_AT: 5 };
 var COL_CAUSES = { ID: 0, WILAYAH_ID: 1, JUDUL_PROGRAM: 2, DIVISI_KODE: 3, TARGET_NOMINAL: 4, TERKUMPUL_NOMINAL: 5, DESKRIPSI: 6, BANNER_URL: 7, STATUS: 8, EXPIRES_AT: 9 };
 
@@ -33,15 +37,20 @@ var COL_KTA_NASIONAL = { NIA: 0, WILAYAH_ID: 1, PENDAFTAR_ID: 2, NAMA_LENGKAP: 3
 var COL_ATTENDANCE = { ID: 0, WILAYAH_ID: 1, EVENT_NAMA: 2, TANGGAL: 3, NIA: 4, NAMA_ANGGOTA: 5, SCAN_TIMESTAMP: 6, VERIFIED_BY: 7 };
 
 var COL_EDITORIAL_HISTORY = { ID: 0, WILAYAH_ID: 1, KATEGORI: 2, JUDUL: 3, KONTEN: 4, AUTHOR: 5, UPDATED_AT: 6, STATUS: 7, SLUG: 8 };
+var COL_EDITORIAL_REVISIONS = { REVISION_ID: 0, CONTENT_ID: 1, WILAYAH_ID: 2, REVISION_NO: 3, KATEGORI: 4, JUDUL: 5, KONTEN: 6, AUTHOR: 7, UPDATED_AT: 8, STATUS: 9, SLUG: 10, CHANGED_BY: 11, CHANGE_REASON: 12, PUBLISH_AT: 13, EXPIRE_AT: 14, TIMEZONE: 15 };
+var COL_EDITORIAL_SCHEDULE = { CONTENT_ID: 0, WILAYAH_ID: 1, PUBLISH_AT: 2, EXPIRE_AT: 3, TIMEZONE: 4, UPDATED_BY: 5, UPDATED_AT: 6, REVIEW_AT: 7, REVIEW_OWNER: 8, REVIEW_CYCLE: 9 };
+var COL_EDITORIAL_DISTRIBUTION = { DISTRIBUTION_ID: 0, CONTENT_ID: 1, SOURCE_WILAYAH_ID: 2, TARGET_WILAYAH_ID: 3, STATUS: 4, APPROVED_BY: 5, APPROVED_AT: 6, WITHDRAWN_BY: 7, WITHDRAWN_AT: 8, REASON: 9, UPDATED_AT: 10 };
 var COL_VISITORS = { ID: 0, WILAYAH_ID: 1, TIMESTAMP: 2, IP_HASH: 3, USER_AGENT: 4, PAGE_VIEWED: 5 };
 var COL_VAULT_FILES = { ID: 0, FILE_ID: 1, WILAYAH_ID: 2, FOLDER: 3, NAME: 4, MIME_TYPE: 5, SIZE_BYTES: 6, ACCESS: 7, URL: 8, UPLOADED_BY: 9, UPLOADED_AT: 10 };
-var COL_AGENDA_RSVPS = { ID: 0, AGENDA_ID: 1, WILAYAH_ID: 2, NAMA: 3, WHATSAPP: 4, EMAIL: 5, JUMLAH_PESERTA: 6, CONFIRMATION_CODE: 7, CREATED_AT: 8 };
+var COL_PUBLIC_HEALTH_TASKS = { ID: 0, WILAYAH_ID: 1, ISSUE_KEY: 2, ISSUE_TYPE: 3, TARGET_REF: 4, TITLE: 5, STATUS: 6, OWNER: 7, CREATED_AT: 8, UPDATED_AT: 9, CHECKED_AT: 10, RESOLUTION_NOTE: 11, UPDATED_BY: 12 };
+var COL_AGENDA_RSVPS = { ID: 0, AGENDA_ID: 1, WILAYAH_ID: 2, NAMA: 3, WHATSAPP: 4, EMAIL: 5, JUMLAH_PESERTA: 6, CONFIRMATION_CODE: 7, CREATED_AT: 8, STATUS: 9, STATUS_UPDATED_AT: 10, CONFIRMATION_DEADLINE: 11 };
+var COL_AGENDA_REGISTRATION = { AGENDA_ID: 0, WILAYAH_ID: 1, CAPACITY: 2, WAITLIST_CAPACITY: 3, REGISTRATION_CLOSES_AT: 4, UPDATED_BY: 5, UPDATED_AT: 6, PROMOTION_WINDOW_HOURS: 7, EVENT_START_AT: 8, EVENT_STATE: 9, EVENT_CHANGE_NOTE: 10, NOTICE_CYCLE: 11, NOTICE_COMPLETED_AT: 12, NOTICE_COMPLETED_BY: 13 };
 
 var COL_ADVOKASI = { ID: 0, WILAYAH_ID: 1, TIKET_NO: 2, NAMA_DAI: 3, KONTAK: 4, LOKASI: 5, KRONOLOGI: 6, URGENSI: 7, BUKTI_URL: 8, STATUS: 9, CATATAN_LBH: 10, UPDATED_AT: 11 };
 var COL_MUALLAF = { ID: 0, WILAYAH_ID: 1, REG_NO: 2, NAMA_ASLI: 3, NAMA_HIJRAH: 4, TGL_SYAHADAT: 5, PEMBIMBING: 6, SERTIFIKAT_URL: 7, STATUS_ZAKAT: 8, CREATED_AT: 9, STATUS: 10, HASH_SHA256: 11 };
 var COL_ASSETS = { ID: 0, WILAYAH_ID: 1, KODE_ASET: 2, NAMA_BARANG: 3, KATEGORI: 4, KONDISI: 5, LOKASI_SIMPAN: 6, QR_URL: 7, CREATED_AT: 8 };
 var COL_ASSET_LOANS = { ID: 0, WILAYAH_ID: 1, ASET_ID: 2, DIVISI_PEMINJAM: 3, PENANGGUNG_JAWAB: 4, TGL_PINJAM: 5, TGL_KEMBALI_RENCANA: 6, TGL_KEMBALI_AKTUAL: 7, STATUS: 8 };
-var COL_CONSULTATIONS = { ID: 0, TOKEN_HASH: 1, TIKET_NO: 2, TOPIK: 3, PERTANYAAN: 4, JAWABAN: 5, STATUS: 6, CREATED_AT: 7, ANSWERED_AT: 8 };
+var COL_CONSULTATIONS = { ID: 0, TOKEN_HASH: 1, TIKET_NO: 2, TOPIK: 3, PERTANYAAN: 4, JAWABAN: 5, STATUS: 6, CREATED_AT: 7, ANSWERED_AT: 8, WILAYAH_ID: 9 };
 var COL_KNOWLEDGE_BASE = { ID: 0, KATEGORI: 1, TOPIK: 2, DALIL_TEXT: 3, SUMBER_REFERENSI: 4, KATA_KUNCI: 5, CURATED_BY: 6, UPDATED_AT: 7 };
 var COL_MEETINGS = { ID: 0, WILAYAH_ID: 1, JUDUL_RAPAT: 2, TANGGAL: 3, NOTULEN_TEXT: 4, ACTION_ITEMS_JSON: 5, DOKUMENTASI_URL: 6, PARAF_PIMPINAN: 7, CREATED_BY: 8 };
 var COL_TABAYYUN = { ID: 0, WILAYAH_ID: 1, JUDUL: 2, KATEGORI_ISU: 3, KLARIFIKASI: 4, SUMBER_RUJUKAN: 5, STATUS: 6, AUTHOR: 7, CREATED_AT: 8, UPDATED_AT: 9 };
@@ -49,8 +58,13 @@ var COL_TABAYYUN = { ID: 0, WILAYAH_ID: 1, JUDUL: 2, KATEGORI_ISU: 3, KLARIFIKAS
 // Definisi Skema Tabel Google Sheets
 var TABLES_SCHEMA = {
   Sheet_Wilayah: ['id', 'nama', 'kode', 'slug', 'alamat', 'is_active'],
+  Sheet_WilayahDecisions: ['wilayah_id', 'version', 'event_json'],
+  Sheet_Wilayah_Aliases: ['slug', 'wilayah_id', 'created_at', 'created_by', 'reason'],
   Sheet_Users: ['user_id', 'wilayah_id', 'username', 'fullname', 'email', 'phone', 'password_hash', 'role', 'permissions', 'is_active', 'created_at', 'divisi', 'must_change_password'],
-  Sheet_Sessions: ['token', 'user_id', 'username', 'role', 'wilayah_id', 'expires_at', 'divisi', 'fullname', 'device', 'ip_address', 'login_at'],
+  Sheet_Sessions: ['token', 'user_id', 'username', 'role', 'wilayah_id', 'expires_at', 'divisi', 'fullname', 'device', 'ip_address', 'login_at', 'mandate_id', 'mandate_version'],
+  Sheet_Mandates: ['mandate_id', 'user_id', 'role', 'wilayah_id', 'divisi', 'status', 'valid_from', 'valid_until', 'decision_id', 'proposed_by', 'approved_by', 'approved_at', 'revoked_by', 'revoked_at', 'version', 'created_at', 'updated_at'],
+  Sheet_MandateDecisions: ['decision_id', 'reference_no', 'meeting_date', 'summary', 'evidence_file_id', 'evidence_sha256', 'proposed_by', 'status', 'created_at', 'updated_at'],
+  Sheet_MandateApprovals: ['approval_id', 'decision_id', 'mandate_id', 'approver_user_id', 'action', 'reason', 'created_at'],
   Sheet_Settings: ['key', 'value', 'wilayah_id', 'updated_by', 'updated_at'],
   Sheet_Settings_Audit: ['id', 'key', 'old_value', 'new_value', 'changed_by', 'timestamp'],
   Sheet_Sequences: ['tenant_id', 'counter_type', 'current_val', 'last_updated'],
@@ -60,6 +74,7 @@ var TABLES_SCHEMA = {
   Sheet_Disposisi: ['id', 'wilayah_id', 'surat_masuk_id', 'draf_rekomendasi_sekretaris', 'instruksi_ketua', 'tujuan_divisi_pejabat', 'tingkat_urgensi', 'batas_waktu', 'catatan_tambahan', 'paraf_ketua', 'status', 'laporan_tindak_lanjut', 'updated_at', 'laporan_per_divisi'],
   Sheet_Templates: ['id', 'wilayah_id', 'kode_template', 'judul', 'struktur_json', 'is_default'],
   Sheet_Keuangan: ['id', 'wilayah_id', 'no_voucher', 'tipe', 'kantong_syariah', 'kategori', 'nominal', 'tanggal', 'keterangan', 'bukti_url', 'status_approval', 'verified_bendahara_by', 'approved_ketua_by', 'no_kwitansi', 'created_at', 'created_by'],
+  Sheet_PaymentDecisions: ['wilayah_id', 'destination_id', 'version', 'event_json'],
   Sheet_Accounts: ['id', 'wilayah_id', 'nama_akun', 'no_rekening', 'atas_nama', 'tipe_akun', 'is_active'],
   Sheet_Kas_Simulator: ['id', 'wilayah_id', 'nama_simulasi', 'scenario_json', 'created_by', 'created_at'],
   Sheet_Causes: ['id', 'wilayah_id', 'judul_program', 'divisi_kode', 'target_nominal', 'terkumpul_nominal', 'deskripsi', 'banner_url', 'status', 'expires_at'],
@@ -68,14 +83,19 @@ var TABLES_SCHEMA = {
   Sheet_KTA_Nasional: ['nia', 'wilayah_id', 'pendaftar_id', 'nama_lengkap', 'tingkat_lisensi', 'tgl_terbit', 'tgl_kedaluwarsa', 'kode_etik_versi', 'kta_drive_url', 'qr_verify_url', 'is_active'],
   Sheet_Attendance: ['id', 'wilayah_id', 'event_nama', 'tanggal', 'nia', 'nama_anggota', 'scan_timestamp', 'verified_by'],
   Sheet_EditorialHistory: ['id', 'wilayah_id', 'kategori', 'judul', 'konten', 'author', 'updated_at', 'status', 'slug'],
+  Sheet_EditorialRevisions: ['revision_id', 'content_id', 'wilayah_id', 'revision_no', 'kategori', 'judul', 'konten', 'author', 'updated_at', 'status', 'slug', 'changed_by', 'change_reason', 'publish_at', 'expire_at', 'timezone'],
+  Sheet_EditorialSchedule: ['content_id', 'wilayah_id', 'publish_at', 'expire_at', 'timezone', 'updated_by', 'updated_at', 'review_at', 'review_owner', 'review_cycle'],
+  Sheet_EditorialDistribution: ['distribution_id', 'content_id', 'source_wilayah_id', 'target_wilayah_id', 'status', 'approved_by', 'approved_at', 'withdrawn_by', 'withdrawn_at', 'reason', 'updated_at'],
   Sheet_Visitors: ['id', 'wilayah_id', 'timestamp', 'ip_hash', 'user_agent', 'page_viewed'],
   Sheet_Vault_Files: ['id', 'file_id', 'wilayah_id', 'folder', 'name', 'mime_type', 'size_bytes', 'access', 'url', 'uploaded_by', 'uploaded_at'],
-  Sheet_Agenda_Rsvps: ['id', 'agenda_id', 'wilayah_id', 'nama', 'whatsapp', 'email', 'jumlah_peserta', 'confirmation_code', 'created_at'],
+  Sheet_PublicHealthTasks: ['id', 'wilayah_id', 'issue_key', 'issue_type', 'target_ref', 'title', 'status', 'owner', 'created_at', 'updated_at', 'checked_at', 'resolution_note', 'updated_by'],
+  Sheet_Agenda_Rsvps: ['id', 'agenda_id', 'wilayah_id', 'nama', 'whatsapp', 'email', 'jumlah_peserta', 'confirmation_code', 'created_at', 'status', 'status_updated_at', 'confirmation_deadline'],
+  Sheet_Agenda_Registration: ['agenda_id', 'wilayah_id', 'capacity', 'waitlist_capacity', 'registration_closes_at', 'updated_by', 'updated_at', 'promotion_window_hours', 'event_start_at', 'event_state', 'event_change_note', 'notice_cycle', 'notice_completed_at', 'notice_completed_by'],
   Sheet_Advokasi: ['id', 'wilayah_id', 'tiket_no', 'nama_dai', 'kontak', 'lokasi', 'kronologi', 'urgensi', 'bukti_url', 'status', 'catatan_lbh', 'updated_at'],
   Sheet_Muallaf: ['id', 'wilayah_id', 'reg_no', 'nama_asli', 'nama_hijrah', 'tgl_syahadat', 'pembimbing', 'sertifikat_url', 'status_zakat', 'created_at', 'status', 'hash_sha256'],
   Sheet_Assets: ['id', 'wilayah_id', 'kode_aset', 'nama_barang', 'kategori', 'kondisi', 'lokasi_simpan', 'qr_url', 'created_at'],
   Sheet_Asset_Loans: ['id', 'wilayah_id', 'aset_id', 'divisi_peminjam', 'penanggung_jawab', 'tgl_pinjam', 'tgl_kembali_rencana', 'tgl_kembali_aktual', 'status'],
-  Sheet_Consultations: ['id', 'token_hash', 'tiket_no', 'topik', 'pertanyaan', 'jawaban', 'status', 'created_at', 'answered_at'],
+  Sheet_Consultations: ['id', 'token_hash', 'tiket_no', 'topik', 'pertanyaan', 'jawaban', 'status', 'created_at', 'answered_at', 'wilayah_id'],
   Sheet_Knowledge_Base: ['id', 'kategori', 'topik', 'dalil_text', 'sumber_referensi', 'kata_kunci', 'curated_by', 'updated_at'],
   Sheet_Meetings: ['id', 'wilayah_id', 'judul_rapat', 'tanggal', 'notulen_text', 'action_items_json', 'dokumentasi_url', 'paraf_pimpinan', 'created_by'],
   Sheet_Tabayyun: ['id', 'wilayah_id', 'judul', 'kategori_isu', 'klarifikasi', 'sumber_rujukan', 'status', 'author', 'created_at', 'updated_at']
@@ -187,6 +207,16 @@ function withScriptLock_(fn, timeoutMs) {
  */
 function sha256Hex_(input) {
   var rawBytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(input === undefined || input === null ? '' : input), Utilities.Charset.UTF_8);
+  var hexStr = '';
+  for (var i = 0; i < rawBytes.length; i++) {
+    var byteVal = (rawBytes[i] < 0 ? rawBytes[i] + 256 : rawBytes[i]).toString(16);
+    hexStr += (byteVal.length === 1 ? '0' : '') + byteVal;
+  }
+  return hexStr;
+}
+
+function sha256HexBytes_(inputBytes) {
+  var rawBytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, inputBytes || []);
   var hexStr = '';
   for (var i = 0; i < rawBytes.length; i++) {
     var byteVal = (rawBytes[i] < 0 ? rawBytes[i] + 256 : rawBytes[i]).toString(16);
@@ -452,7 +482,7 @@ function getNextSequence(tenantId, counterType) {
 }
 
 /**
- * Pencatatan Log Audit Permanen WORM (Write-Once-Read-Many)
+ * Pencatatan audit aplikasi. Google Sheets tidak memberi jaminan WORM.
  */
 function logAudit(userId, wilayahId, action, entity, recordId, detailsObj, ipAddress) {
   try {
@@ -507,12 +537,14 @@ function apiOk_(data) {
   return { ok: true, data: data === undefined ? {} : data };
 }
 
-function apiErr_(code, error) {
-  return {
+function apiErr_(code, error, data) {
+  var response = {
     ok: false,
     code: code || 'VALIDATION',
     error: error || 'Terjadi kesalahan pada permintaan.'
   };
+  if (data !== undefined) response.data = data;
+  return response;
 }
 
 function isTrueFlag_(val) {

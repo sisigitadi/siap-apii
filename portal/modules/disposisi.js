@@ -298,16 +298,33 @@ const DisposisiModule = (() => {
 
   function getSuratMasukList() {
     if (isDemoMode() && typeof State !== 'undefined' && typeof State.getDb === 'function') {
+      const user = (typeof Auth !== 'undefined' && typeof Auth.getCurrentUser === 'function') ? Auth.getCurrentUser() : null;
+      if (!user || !['superadmin', 'ketua', 'sekretaris', 'ketua_divisi'].includes(user.role)) return [];
       const db = State.getDb();
       const rawList = Array.isArray(db.suratMasuk) ? db.suratMasuk : [];
-      return rawList.map((sm) => {
-        const normalizedLaporan = parseLaporanPerDivisi(sm.laporanPerDivisi);
-        return Object.assign({}, sm, {
-          targetDivisi: Array.isArray(sm.targetDivisi) ? sm.targetDivisi.slice() : parseTargetDivisi(sm.targetDivisi),
-          laporanPerDivisi: normalizedLaporan,
-          pdfFileId: sm.pdfFileId || extractDriveFileId(sm.pdfFileUrl)
-        });
-      });
+      const isNational = isNationalExec(user);
+      const requestedTenant = isNational && cache.tenant ? cache.tenant : user.tenantId;
+      const divisi = String(user.divisi || '').toLowerCase();
+      if (user.role === 'ketua_divisi' && !divisi) return [];
+      return rawList
+        .filter(sm => requestedTenant === 'ALL' || !sm.tenantId || sm.tenantId === requestedTenant)
+        .map((sm) => {
+          const targetDivisi = Array.isArray(sm.targetDivisi) ? sm.targetDivisi.slice() : parseTargetDivisi(sm.targetDivisi);
+          const laporanPerDivisi = parseLaporanPerDivisi(sm.laporanPerDivisi);
+          const dto = Object.assign({}, sm, {
+            targetDivisi,
+            laporanPerDivisi,
+            pdfFileId: sm.pdfFileId || extractDriveFileId(sm.pdfFileUrl)
+          });
+          if (user.role === 'ketua_divisi') {
+            if (!targetDivisi.some(value => String(value || '').toLowerCase() === divisi)) return null;
+            const ownReport = laporanPerDivisi[divisi] || null;
+            dto.laporanPerDivisi = ownReport ? { [divisi]: ownReport } : {};
+            dto.laporanTindakLanjut = ownReport ? String(ownReport.text || ownReport.laporan || '') : '';
+          }
+          return dto;
+        })
+        .filter(Boolean);
     }
     return cache.suratMasuk.slice();
   }
@@ -408,6 +425,28 @@ const DisposisiModule = (() => {
     };
   }
 
+  function filterDisposisiForUser(sm, user) {
+    const dto = toSnakeDisposisi(sm);
+    if (!user || user.role !== 'ketua_divisi') return dto;
+    const divisi = String(user.divisi || '').toLowerCase();
+    const targets = (dto.target_divisi || []).map(value => String(value || '').toLowerCase());
+    if (!divisi || !targets.includes(divisi)) return null;
+    const ownReport = dto.laporan_per_divisi && dto.laporan_per_divisi[divisi] ? dto.laporan_per_divisi[divisi] : null;
+    dto.laporan_per_divisi = ownReport ? { [divisi]: ownReport } : {};
+    dto.laporan_tindak_lanjut = ownReport ? String(ownReport.laporan || ownReport.text || '') : '';
+    return dto;
+  }
+
+  function assertDemoDisposisiReadRole(user) {
+    if (!['superadmin', 'ketua', 'sekretaris', 'ketua_divisi'].includes(String(user && user.role || ''))) {
+      return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Peran Anda tidak berwenang membaca surat masuk atau disposisi.' };
+    }
+    if (user.role === 'ketua_divisi' && !String(user.divisi || '').trim()) {
+      return { ok: false, code: 'DIVISION_FORBIDDEN', error: 'Akun Ketua Divisi belum terikat ke divisi kerja.' };
+    }
+    return { ok: true };
+  }
+
   function decodeBase64ByteSize(b64) {
     const clean = String(b64 || '').replace(/^data:[^;]+;base64,/i, '').replace(/\s+/g, '');
     if (!clean) return 0;
@@ -421,28 +460,39 @@ const DisposisiModule = (() => {
     DemoBackend.register('getSuratMasukList', (payload = {}, session, ctx) => {
       const user = session && session.user;
       if (!user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak aktif.' };
+      const roleGuard = assertDemoDisposisiReadRole(user);
+      if (!roleGuard.ok) return roleGuard;
       const targetWilayah = resolveAuthorizedWilayah(session, payload.wilayah_id);
       const db = ctx.getDb();
       const list = (db.suratMasuk || [])
         .filter(sm => targetWilayah === 'ALL' || !sm.tenantId || sm.tenantId === targetWilayah)
-        .map(toSnakeSuratMasuk);
+        .map((sm) => {
+          const dto = toSnakeSuratMasuk(sm);
+          dto.disposisi = filterDisposisiForUser(sm, user);
+          return dto;
+        })
+        .filter((dto) => user.role !== 'ketua_divisi' || dto.disposisi !== null);
       return { ok: true, data: { list } };
     });
 
     DemoBackend.register('getDisposisiList', (payload = {}, session, ctx) => {
       const user = session && session.user;
       if (!user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak aktif.' };
+      const roleGuard = assertDemoDisposisiReadRole(user);
+      if (!roleGuard.ok) return roleGuard;
       const targetWilayah = resolveAuthorizedWilayah(session, payload.wilayah_id);
       const db = ctx.getDb();
       const list = (db.suratMasuk || [])
         .filter(sm => targetWilayah === 'ALL' || !sm.tenantId || sm.tenantId === targetWilayah)
         .map((sm) => {
-          const dto = toSnakeDisposisi(sm);
+          const dto = filterDisposisiForUser(sm, user);
+          if (!dto) return null;
           dto.no_agenda = sm.noAgenda || '';
           dto.asal_surat = sm.asalSurat || '';
           dto.perihal = sm.perihal || '';
           return dto;
-        });
+        })
+        .filter(Boolean);
       return { ok: true, data: { list } };
     });
 
@@ -524,7 +574,7 @@ const DisposisiModule = (() => {
       }
 
       const newSm = {
-        id: payload.id || ('SMK-' + Math.random().toString(36).substring(2, 7).toUpperCase()),
+        id: 'SMK-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
         tenantId: wilayahId,
         noAgenda: newAgenda,
         asalSurat: asal,
@@ -585,7 +635,7 @@ const DisposisiModule = (() => {
       const sm = (db.suratMasuk || []).find(s => s.id === smId);
       if (!sm) return { ok: false, code: 'NOT_FOUND', error: 'Agenda surat masuk tidak ditemukan.' };
       if (!isNationalExec(user) && sm.tenantId && sm.tenantId !== user.tenantId) {
-        return { ok: false, code: 'FORBIDDEN_TENANT', error: 'Akses Tenant Ditolak: Disposisi berada di luar wilayah Anda.' };
+        return { ok: false, code: 'NOT_FOUND', error: 'Agenda surat masuk tidak ditemukan.' };
       }
 
       const targetDivs = parseTargetDivisi(payload.target_divisi || payload.targetDivisi, payload.tujuan_divisi_pejabat);
@@ -636,7 +686,7 @@ const DisposisiModule = (() => {
       const sm = (db.suratMasuk || []).find(s => s.id === smId);
       if (!sm) return { ok: false, code: 'NOT_FOUND', error: 'Data disposisi atau surat masuk tidak ditemukan.' };
       if (!isNationalExec(user) && sm.tenantId && sm.tenantId !== user.tenantId) {
-        return { ok: false, code: 'FORBIDDEN_TENANT', error: 'Akses Ditolak: Disposisi ini berada di luar yurisdiksi wilayah kepengurusan Anda.' };
+        return { ok: false, code: 'NOT_FOUND', error: 'Data disposisi atau surat masuk tidak ditemukan.' };
       }
 
       const targetDivs = Array.isArray(sm.targetDivisi) && sm.targetDivisi.length > 0
@@ -708,11 +758,11 @@ const DisposisiModule = (() => {
         if (isReadOnly(user)) {
           return { ok: false, code: 'READ_ONLY_ROLE', error: 'Peran read-only tidak diizinkan mengunggah berkas.' };
         }
-        if (user.role !== 'superadmin') {
-          return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Hanya Superadmin yang berwenang mengunggah langsung ke Drive Vault.' };
-        }
-
         const category = String(payload.category || '02_SURAT_MASUK');
+        const isHumasBrandingEditor = user.role === 'ketua_divisi' && String(user.divisi || '').toLowerCase() === 'humas';
+        if (user.role !== 'superadmin' && (!isHumasBrandingEditor || category !== '06_ASSET_CMS')) {
+          return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Ketua Divisi Humas hanya dapat mengunggah aset branding pada folder aset CMS wilayahnya.' };
+        }
         const fileName = String(payload.file_name || payload.fileName || 'dokumen-lampiran');
         const mimeTypeRaw = String(payload.mime_type || payload.mimeType || '').toLowerCase();
         const mimeType = mimeTypeRaw === 'image/jpg' ? 'image/jpeg' : mimeTypeRaw;
@@ -726,6 +776,9 @@ const DisposisiModule = (() => {
         }
 
         const byteSize = decodeBase64ByteSize(base64Data);
+        if (isHumasBrandingEditor && (!mimeType.startsWith('image/') || byteSize >= MAX_IMAGE_BYTES)) {
+          return { ok: false, code: 'VALIDATION', error: 'Aset branding Humas hanya boleh berupa gambar maksimal 500 KB.' };
+        }
         const isKtp = Boolean(payload.is_ktp) || (category === '05_BERKAS_KTA' && fileName.toLowerCase().includes('ktp'));
         if (mimeType === 'application/pdf') {
           if (isKtp) return { ok: false, code: 'VALIDATION', error: 'Berkas KTP wajib berupa gambar, bukan PDF.' };

@@ -9,12 +9,22 @@ window.AppWorkspaces.sistem = (() => {
   let currentAuditFilter = 'ALL';
   let currentActiveSistemTab = 'iam';
   let auditSearchQuery = '';
-  let currentIamView = 'users'; // 'users' | 'matrix' | 'sod'
+  let currentIamView = 'users'; // 'users' | 'mandates' | 'matrix' | 'sod'
+  let mandateRowsCache = [];
+  let mandateLoadError = '';
   let selectedDriveFolder = 'ALL';
   let editingWilayahCode = null;
   let editingCmsId = null;
   let eventsBound = false;
   let busy = false;
+  let loadedBrandingScope = '';
+  let loadingBrandingScope = '';
+  let cmsMediaItems = [];
+  let cmsMediaLoadedScope = '';
+  let cmsMediaLoadingScope = '';
+  let publicHealthAudit = null;
+  let publicHealthAuditScope = '';
+  let publicHealthAuditBusy = false;
   const busyUserIds = new Set();
   const busySessionIds = new Set();
   const busyWilayahCodes = new Set();
@@ -82,7 +92,7 @@ window.AppWorkspaces.sistem = (() => {
     if (typeof App !== 'undefined' && App.util && typeof App.util.wrapResponsiveTable === 'function') {
       return App.util.wrapResponsiveTable(tableHtml, hint);
     }
-    return `<div class="responsive-table-scroll overflow-x-auto">${tableHtml}</div>`;
+    return `<div class="responsive-table-scroll overflow-x-auto" tabindex="0" role="region" aria-label="Tabel yang dapat digulir ke samping">${tableHtml}</div>`;
   }
 
   function requireSuperadmin(actionLabel) {
@@ -221,14 +231,9 @@ window.AppWorkspaces.sistem = (() => {
         openEditWilayahModal(wEdit.getAttribute('data-wilayah-edit'));
         return;
       }
-      const wToggle = target.closest('[data-wilayah-toggle]');
-      if (wToggle) {
-        toggleWilayahActive(wToggle.getAttribute('data-wilayah-toggle'));
-        return;
-      }
-      const wDel = target.closest('[data-wilayah-delete]');
-      if (wDel) {
-        confirmDeleteWilayah(wDel.getAttribute('data-wilayah-delete'));
+      const decision = target.closest('[data-decision]');
+      if (decision) {
+        processWilayahDecision(decision);
         return;
       }
 
@@ -290,11 +295,54 @@ window.AppWorkspaces.sistem = (() => {
       if (savePubBtn) {
         savePublicPortalControls();
       }
+      const restoreBrandBtn = target.closest('[data-restore-public-branding]');
+      if (restoreBrandBtn) restorePublicBranding(Number(restoreBrandBtn.getAttribute('data-restore-public-branding')));
+      const sectionMoveBtn = target.closest('[data-public-section-move]');
+      if (sectionMoveBtn) movePublicSection(Number(sectionMoveBtn.getAttribute('data-public-section-index')), Number(sectionMoveBtn.getAttribute('data-public-section-move')));
+      if (target.closest('#btn-submit-branding-draft')) submitPublicBrandingDraft();
+      if (target.closest('#btn-save-public-section-order')) savePublicSectionOrder();
+      if (target.closest('#btn-preview-public-modules')) previewPublicModules();
+      if (target.closest('#btn-load-cms-media')) loadCmsMediaLibrary(currentSettingsScope);
+      if (target.closest('#btn-audit-public-references')) runPublicReferenceAudit(currentSettingsScope);
+      const createHealthTaskBtn = target.closest('[data-create-public-health-task]');
+      if (createHealthTaskBtn) createPublicHealthTask(createHealthTaskBtn.getAttribute('data-create-public-health-task'));
+      const progressHealthTaskBtn = target.closest('[data-progress-public-health-task]');
+      if (progressHealthTaskBtn) updatePublicHealthTask(progressHealthTaskBtn.getAttribute('data-progress-public-health-task'));
+      if (target.closest('#btn-use-cms-media')) useCmsMediaInModule();
+      if (target.closest('#btn-replace-cms-media-references')) replaceCmsMediaReferences();
+      if (target.closest('#btn-revoke-cms-media-public')) revokeCmsMediaPublicAccess();
+      if (target.closest('#btn-approve-public-branding')) approvePublicBrandingDraft();
+      if (target.closest('#btn-reject-public-branding')) rejectPublicBrandingDraft();
+      if (target.closest('#btn-approve-public-modules')) approvePublicModuleDraft();
+      if (target.closest('#btn-reject-public-modules')) rejectPublicModuleDraft();
+      const restoreModulesBtn = target.closest('[data-restore-public-modules]');
+      if (restoreModulesBtn) restorePublicModuleLayout(Number(restoreModulesBtn.getAttribute('data-restore-public-modules')));
     });
 
     ws.addEventListener('change', (e) => {
       const target = e.target;
       if (!target) return;
+      if (target.matches && target.matches('#public-cms-media-select')) {
+        const file = cmsMediaItems.find(item => String(item.file_id) === String(target.value || ''));
+        const status = document.querySelector('[data-public-media-status]');
+        if (status) {
+          if (!file) status.textContent = `${cmsMediaItems.length} gambar aman untuk situs wilayah ini.`;
+          else {
+            const usages = Array.isArray(file.usages) ? file.usages : [];
+            const refs = usages.map(use => `${use.type}: ${use.module_id || use.title || use.content_id || ''}`).filter(Boolean);
+            status.textContent = refs.length ? `Dipakai ${Number(file.usage_count) || refs.length} kali di wilayah ini · ${refs.join('; ')}` : 'Belum ditemukan pemakaian terkontrol di modul atau berita/agenda wilayah ini.';
+          }
+        }
+        return;
+      }
+      if (target.matches && target.matches('#pub-brand-logo-file, #pub-brand-logo-dark-file')) {
+        uploadPublicBrandLogo(target);
+        return;
+      }
+      if (target.matches && target.matches('#pub-brand-primary, #pub-brand-secondary, #pub-brand-accent, #pub-brand-surface')) {
+        updatePublicBrandContrast();
+      }
+      if (target.matches && target.matches('#pub-brand-font-family')) updatePublicBrandContrast();
       if (target.matches && target.matches('[data-pub-toggle]')) {
         const key = target.getAttribute('data-pub-toggle');
         const stateEl = document.querySelector(`[data-pub-toggle-state="${key}"]`);
@@ -302,9 +350,14 @@ window.AppWorkspaces.sistem = (() => {
           stateEl.textContent = target.checked ? 'Tampil' : 'Tersembunyi';
           stateEl.className = target.checked
             ? 'text-[10px] font-mono font-bold px-2 py-0.5 rounded-[3px] bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E] shrink-0'
-            : 'text-[10px] font-mono font-bold px-2 py-0.5 rounded-[3px] bg-[#F2ECDC] text-[#4A4238] border border-[#DCD5C2] shrink-0';
+            : 'text-[10px] font-mono font-bold px-2 py-0.5 rounded-[3px] bg-[#F3F5F3] text-[#4B5563] border border-[#D9E2DC] shrink-0';
         }
       }
+    });
+
+    ws.addEventListener('input', (e) => {
+      const target = e.target;
+      if (target && target.matches && target.matches('#pub-brand-logo-url, #pub-brand-logo-dark-url, #pub-brand-primary, #pub-brand-secondary, #pub-brand-accent, #pub-brand-surface, #pub-brand-font-family')) updatePublicBrandContrast();
     });
 
     ws.addEventListener('submit', (e) => {
@@ -319,51 +372,86 @@ window.AppWorkspaces.sistem = (() => {
   }
 
   function renderSistemWorkspace() {
-    if (!requireSuperadmin('Ruang Kerja Sistem')) return;
+    const currentUser = Auth.getCurrentUser();
+    const isHumasEditor = currentUser && currentUser.role === 'ketua_divisi' && String(currentUser.divisi || '').toLowerCase() === 'humas';
+    const isDppMandateManager = currentUser && currentUser.tenantId === 'DPP_PUSAT' && ['ketua', 'sekretaris'].includes(currentUser.role);
+    if (!currentUser || (currentUser.role !== 'superadmin' && !isHumasEditor && !isDppMandateManager)) {
+      App.showToast('Ruang kerja ini tidak tersedia untuk mandat aktif Anda.', 'error');
+      return;
+    }
     ensureBound();
-    renderSistemRepoBanner();
-    renderIamSubTab();
-    renderSessionsSubTab();
-    renderDeadlockBreakerSubTab();
-    renderSettingsSubTab();
-    renderWilayahSubTab();
-    renderCmsSubTab();
-    renderDriveSubTab();
-    renderAuditSubTab();
+    if (!isHumasEditor) renderSistemRepoBanner();
+    const settingsTab = document.getElementById('tab-btn-settings');
+    const iamTab = document.getElementById('tab-btn-iam');
+    document.querySelectorAll('[id^="tab-btn-"]').forEach((button) => {
+      if ((isHumasEditor && button !== settingsTab) || (isDppMandateManager && button !== iamTab && button.id !== "tab-btn-wilayah")) button.classList.add('hidden');
+      else button.classList.remove('hidden');
+    });
+    document.querySelectorAll('[id^="subtab-"][id$="-content"]').forEach((pane) => {
+      if ((isHumasEditor && pane.id !== 'subtab-settings-content') || (isDppMandateManager && pane.id !== 'subtab-iam-content')) pane.classList.add('hidden');
+    });
+    if (isHumasEditor) currentActiveSistemTab = 'settings';
+    if (isDppMandateManager) {
+      currentActiveSistemTab = 'iam';
+      currentIamView = 'mandates';
+    }
+    if (!isHumasEditor && !isDppMandateManager) {
+      renderIamSubTab();
+      renderSessionsSubTab();
+      renderDeadlockBreakerSubTab();
+      renderWilayahSubTab();
+      renderCmsSubTab();
+      renderDriveSubTab();
+      renderAuditSubTab();
+    }
+    if (!isDppMandateManager) renderSettingsSubTab();
+    switchSistemSubTab(isHumasEditor ? 'settings' : currentActiveSistemTab);
   }
 
   function switchSistemSubTab(tab) {
-    if (!requireSuperadmin('Sub-tab Sistem')) return;
+    const currentUser = Auth.getCurrentUser();
+    const isHumasEditor = currentUser && currentUser.role === 'ketua_divisi' && String(currentUser.divisi || '').toLowerCase() === 'humas';
+    const isDppMandateManager = currentUser && currentUser.tenantId === 'DPP_PUSAT' && ['ketua', 'sekretaris'].includes(currentUser.role);
+    const isSuperadmin = currentUser && currentUser.role === 'superadmin';
+    if (!currentUser || (currentUser.role !== 'superadmin' && !(isHumasEditor && tab === 'settings') && !(isDppMandateManager && ['iam', 'wilayah'].includes(tab)))) return;
+    if (isDppMandateManager && tab === 'iam') currentIamView = 'mandates';
     currentActiveSistemTab = tab;
     const tabs = ['iam', 'sessions', 'deadlock', 'settings', 'wilayah', 'minicms', 'drive', 'audit'];
     tabs.forEach(t => {
       const btn = document.getElementById(`tab-btn-${t}`);
       const pane = document.getElementById(`subtab-${t}-content`);
       if (t === tab) {
-        btn?.classList.remove('bg-slate-200', 'bg-surface-container', 'bg-surface-container-high', 'bg-[#FAF6EC]', 'text-slate-900', 'text-on-surface', 'text-[#1B1712]', 'border-[#DCD5C2]', 'font-semibold');
-        btn?.classList.add('bg-[#1B1712]', 'text-[#FAF6EC]', 'border-[#1B1712]', 'font-bold');
+        btn?.classList.remove('bg-slate-200', 'bg-surface-container', 'bg-surface-container-high', 'bg-[#FFFFFF]', 'text-slate-900', 'text-on-surface', 'text-[#1F2937]', 'border-[#D9E2DC]', 'font-semibold');
+        btn?.classList.add('bg-[#1F2937]', 'text-[#FFFFFF]', 'border-[#1F2937]', 'font-bold');
         pane?.classList.remove('hidden');
       } else {
-        btn?.classList.remove('bg-[#064E3B]', 'bg-primary', 'bg-[#1B1712]', 'text-white', 'text-[#FAF6EC]', 'border-[#1B1712]', 'font-bold');
-        btn?.classList.add('bg-[#FAF6EC]', 'text-[#1B1712]', 'border-[#DCD5C2]', 'font-semibold');
+        btn?.classList.remove('bg-[#064E3B]', 'bg-primary', 'bg-[#1F2937]', 'text-white', 'text-[#FFFFFF]', 'border-[#1F2937]', 'font-bold');
+        btn?.classList.add('bg-[#FFFFFF]', 'text-[#1F2937]', 'border-[#D9E2DC]', 'font-semibold');
         pane?.classList.add('hidden');
       }
     });
 
-    if (tab === 'iam') renderIamSubTab();
+    if (tab === 'iam') {
+      renderIamSubTab();
+      if (isSuperadmin || isDppMandateManager) loadMandates();
+    }
     if (tab === 'sessions') renderSessionsSubTab();
     if (tab === 'deadlock') renderDeadlockBreakerSubTab();
     if (tab === 'settings') renderSettingsSubTab();
-    if (tab === 'wilayah') renderWilayahSubTab();
+    if (tab === 'wilayah') loadWilayahRegistry();
     if (tab === 'minicms') renderCmsSubTab();
     if (tab === 'drive') renderDriveSubTab();
     if (tab === 'audit') renderAuditSubTab();
   }
 
   function switchIamView(view) {
-    if (!requireSuperadmin('Tampilan IAM')) return;
+    const user = Auth.getCurrentUser();
+    const isSuperadmin = user && user.role === 'superadmin';
+    const isDppMandateManager = user && user.tenantId === 'DPP_PUSAT' && ['ketua', 'sekretaris'].includes(user.role);
+    if (!isSuperadmin && !(isDppMandateManager && view === 'mandates')) return;
     currentIamView = view;
     renderIamSubTab();
+    if (view === 'mandates') loadMandates();
   }
 
   function renderRoleBadge(role, divisi, tenantId) {
@@ -400,6 +488,11 @@ window.AppWorkspaces.sistem = (() => {
 
     const currentUser = Auth.getCurrentUser();
     const isSuperadmin = currentUser && currentUser.role === 'superadmin';
+    const isDppMandateManager = currentUser && currentUser.tenantId === 'DPP_PUSAT' && ['ketua', 'sekretaris'].includes(currentUser.role);
+    if (!isSuperadmin && isDppMandateManager) {
+      cIam.innerHTML = renderMandatesPanelHtml();
+      return;
+    }
     const accounts = Auth.getAllAccounts();
     const totalCount = accounts.length;
     const pengurusList = accounts.filter(u => u.isPengurus !== false && u.role !== 'kader_biasa');
@@ -413,6 +506,9 @@ window.AppWorkspaces.sistem = (() => {
         }">
           Daftar ${totalCount} Akun (Pengurus)
         </button>
+        <button type="button" onclick="App.switchIamView('mandates')" class="min-h-[44px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+          currentIamView === 'mandates' ? 'bg-primary text-white shadow' : 'bg-surface-container hover:bg-surface-container-high text-on-surface'
+        }">Mandat &amp; Keputusan</button>
         <button type="button" onclick="App.switchIamView('matrix')" class="min-h-[44px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
           currentIamView === 'matrix' ? 'bg-primary text-white shadow' : 'bg-surface-container hover:bg-surface-container-high text-on-surface'
         }">
@@ -426,7 +522,9 @@ window.AppWorkspaces.sistem = (() => {
       </div>
     `;
 
-    if (currentIamView === 'users') {
+    if (currentIamView === 'mandates') {
+      html += renderMandatesPanelHtml();
+    } else if (currentIamView === 'users') {
       html += `
         <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-2">
           <div class="p-3.5 rounded-xl bg-surface-container border border-surface-container-high flex items-center justify-between">
@@ -626,6 +724,163 @@ window.AppWorkspaces.sistem = (() => {
     cIam.innerHTML = html;
   }
 
+  function renderMandatesPanelHtml() {
+    const user = Auth.getCurrentUser();
+    const isSuperadmin = user && user.role === 'superadmin';
+    const isApprover = user && user.tenantId === 'DPP_PUSAT' && ['ketua', 'sekretaris'].includes(user.role);
+    const isDemo = typeof CONFIG !== 'undefined' && CONFIG.RUNTIME_MODE === 'demo';
+    const notice = isDemo
+      ? 'Mode demo memakai akun contoh dan tidak menyimpan atau mengesahkan mandat organisasi. Gunakan server lokal dengan bukti keputusan DPP privat untuk mengajukan mandat.'
+      : 'Superadmin mengajukan. Ketua atau Sekretaris DPP yang berbeda dari pengaju dan penerima mengesahkan bukti keputusan privat.';
+    const rows = mandateRowsCache.map((mandate) => {
+      const status = String(mandate.status || '').toUpperCase();
+      const currentId = String(user && (user.id || user.userId) || '');
+      const canDecide = isApprover && status === 'PENDING_APPROVAL' && mandate.proposed_by !== currentId && mandate.user_id !== currentId;
+      const canRevoke = (isSuperadmin || isApprover) && status === 'ACTIVE' && mandate.user_id !== currentId;
+      const actionButtons = [
+        canDecide ? `<button type="button" onclick="App.decideMandate('${esc(mandate.mandate_id)}','${esc(mandate.decision_id)}','APPROVE')" class="min-h-[40px] px-3 rounded-lg bg-emerald-700 text-white text-xs font-bold">Sahkan</button><button type="button" onclick="App.decideMandate('${esc(mandate.mandate_id)}','${esc(mandate.decision_id)}','REJECT')" class="min-h-[40px] px-3 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold">Tolak</button>` : '',
+        canRevoke ? `<button type="button" onclick="App.revokeMandate('${esc(mandate.mandate_id)}')" class="min-h-[40px] px-3 rounded-lg bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold">Cabut mandat</button>` : ''
+      ].filter(Boolean).join(' ');
+      const badge = status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-900 border-emerald-300' : status === 'PENDING_APPROVAL' ? 'bg-amber-100 text-amber-950 border-amber-300' : 'bg-surface-container text-on-surface-variant border-surface-container-high';
+      return `<tr class="border-t border-surface-container"><td class="px-3 py-3"><strong class="block">${esc(mandate.fullname || mandate.user_id)}</strong><span class="text-[11px] text-on-surface-variant">${esc(mandate.username || '')}</span></td><td class="px-3 py-3">${esc(String(mandate.role || '').replace(/_/g, ' '))}${mandate.divisi ? `<span class="block text-[11px] text-on-surface-variant">${esc(mandate.divisi)}</span>` : ''}</td><td class="px-3 py-3">${esc(mandate.wilayah_id || '')}</td><td class="px-3 py-3"><span class="px-2 py-1 border rounded-full text-[10px] font-bold ${badge}">${esc(status)}</span><span class="block text-[10px] text-on-surface-variant mt-1">${esc(mandate.valid_from || '')}${mandate.valid_until ? ' - ' + esc(mandate.valid_until) : ' - tanpa tanggal akhir'}</span></td><td class="px-3 py-3 text-right">${actionButtons || '<span class="text-[11px] text-on-surface-variant">-</span>'}</td></tr>`;
+    }).join('');
+    const emptyState = mandateLoadError
+      ? `<p class="p-4 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-900">${esc(mandateLoadError)}</p>`
+      : '<p class="p-5 rounded-xl border border-surface-container bg-surface-container-low text-sm text-on-surface-variant">Belum ada mandat tersimpan.</p>';
+    return `<section class="space-y-3"><div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3"><div><h3 class="font-display font-bold text-base text-primary">Mandat Jabatan</h3><p class="mt-1 text-xs text-on-surface-variant">Satu orang dapat memiliki beberapa mandat. Setiap sesi memakai satu mandat; hak tidak digabungkan.</p></div>${isSuperadmin ? `<button type="button" onclick="App.openMandateProposalModal()" ${isDemo ? 'disabled' : ''} class="min-h-[44px] px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold disabled:opacity-50">Usulkan mandat</button>` : ''}<button type="button" onclick="App.loadMandates()" class="min-h-[44px] px-4 py-2 rounded-xl border border-surface-container text-xs font-bold">Muat ulang</button></div><div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs leading-relaxed text-amber-950">${esc(notice)}<br><span class="font-semibold">Pengesahan segera mencabut sesi lama penerima.</span></div>${mandateRowsCache.length ? `<div class="overflow-x-auto rounded-xl border border-surface-container bg-surface-container-lowest"><table class="min-w-[720px] w-full text-left text-xs"><thead class="bg-surface-container text-on-surface-variant"><tr><th class="px-3 py-3">Penerima</th><th class="px-3 py-3">Jabatan</th><th class="px-3 py-3">Wilayah</th><th class="px-3 py-3">Status dan masa berlaku</th><th class="px-3 py-3 text-right">Tindakan</th></tr></thead><tbody>${rows}</tbody></table></div>` : emptyState}</section>`;
+  }
+
+  async function loadMandates() {
+    const current = Auth.getCurrentUser();
+    if (!current) return;
+    mandateLoadError = '';
+    const res = await Repo.call('getMandates', {});
+    if (!res || !res.ok) {
+      mandateRowsCache = [];
+      mandateLoadError = res && res.error ? res.error : 'Daftar mandat belum dapat dimuat.';
+    } else {
+      mandateRowsCache = Array.isArray(res.data && res.data.list) ? res.data.list : [];
+    }
+    renderIamSubTab();
+  }
+
+  function closeMandateProposalModal() {
+    document.getElementById('modal-mandate-proposal')?.remove();
+  }
+
+  function openMandateProposalModal() {
+    if (!requireSuperadmin('Usulkan Mandat')) return;
+    if (typeof CONFIG !== 'undefined' && CONFIG.RUNTIME_MODE === 'demo') {
+      App.showToast('Usulan mandat dinonaktifkan di mode demo.', 'error');
+      return;
+    }
+    closeMandateProposalModal();
+    const users = Auth.getAllAccounts().filter(account => account.isActive !== false);
+    const wilayah = App.util.getWilayahOptionsSafe();
+    const userOptions = users.map(account => `<option value="${esc(account.id)}">${esc(account.fullName || account.username)} · ${esc(account.username)}</option>`).join('');
+    const wilayahOptions = wilayah.map(item => `<option value="${esc(item.code)}">${esc(item.name)} (${esc(item.code)})</option>`).join('');
+    const modal = document.createElement('div');
+    modal.id = 'modal-mandate-proposal';
+    modal.className = 'fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-3';
+    modal.innerHTML = `<form id="form-mandate-proposal" class="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl bg-surface p-5 shadow-2xl space-y-3"><div class="flex items-start justify-between gap-3"><div><h2 class="font-display text-lg font-bold text-primary">Usulkan Mandat Jabatan</h2><p class="mt-1 text-xs text-on-surface-variant">Mandat belum aktif sampai disahkan pimpinan DPP.</p><p class="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-950">Penerima harus sudah memiliki akun aktif. Pembuatan identitas baru masih ditahan sampai tersedia alur verifikasi identitas dan penyerahan kredensial yang aman.</p></div><button type="button" id="btn-close-mandate-proposal" class="min-h-[44px] min-w-[44px] rounded-lg border border-surface-container" aria-label="Tutup"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div><label class="block text-xs font-bold">Penerima<select id="mandate-user" required class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container px-3">${userOptions}</select></label><div class="grid grid-cols-1 sm:grid-cols-2 gap-3"><label class="block text-xs font-bold">Jabatan<select id="mandate-role" required class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container px-3"><option value="ketua">Ketua</option><option value="sekretaris">Sekretaris</option><option value="bendahara">Bendahara</option><option value="pembina">Pembina</option><option value="pengawas">Pengawas</option><option value="ketua_divisi">Ketua Divisi</option><option value="anggota_divisi">Anggota Divisi</option><option value="superadmin">Superadmin</option></select></label><label class="block text-xs font-bold">Wilayah<select id="mandate-tenant" required class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container px-3">${wilayahOptions}</select></label><label class="block text-xs font-bold">Divisi<select id="mandate-division" class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container px-3"><option value="">Tidak ada</option>${['humas','litbang','sosmed','dakwah','bisnis','hukum','umum'].map(code => `<option value="${code}">${code}</option>`).join('')}</select></label><label class="block text-xs font-bold">Mulai berlaku<input id="mandate-valid-from" type="date" required class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container px-3"></label><label class="block text-xs font-bold">Berakhir (opsional)<input id="mandate-valid-until" type="date" class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container px-3"></label><label class="block text-xs font-bold">Nomor keputusan<input id="mandate-reference" required maxlength="120" class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container px-3"></label><label class="block text-xs font-bold">Tanggal rapat<input id="mandate-meeting-date" type="date" required class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container px-3"></label></div><label class="block text-xs font-bold">Ringkasan keputusan<textarea id="mandate-summary" required maxlength="1000" rows="3" class="mt-1 w-full rounded-lg border border-surface-container px-3 py-2"></textarea></label><label class="block text-xs font-bold">ID berkas bukti di Vault DPP<input id="mandate-evidence-id" required class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container px-3" placeholder="Unggah lebih dahulu ke 10_RISALAH_RAPAT"></label><p class="text-[11px] leading-relaxed text-on-surface-variant">Bukti harus berkas privat DPP yang dapat dibaca. Pengesah tidak boleh menjadi pengaju atau penerima.</p><div class="flex justify-end gap-2 border-t border-surface-container pt-3"><button type="button" id="btn-cancel-mandate-proposal" class="min-h-[44px] px-4 rounded-lg border border-surface-container text-xs font-bold">Batal</button><button type="submit" class="min-h-[44px] px-4 rounded-lg bg-primary text-white text-xs font-bold">Kirim untuk Pengesahan</button></div></form>`;
+    document.body.appendChild(modal);
+    modal.querySelector('#btn-close-mandate-proposal')?.addEventListener('click', closeMandateProposalModal);
+    modal.querySelector('#btn-cancel-mandate-proposal')?.addEventListener('click', closeMandateProposalModal);
+    modal.querySelector('#form-mandate-proposal')?.addEventListener('submit', submitMandateProposal);
+  }
+
+  async function submitMandateProposal(event) {
+    event.preventDefault();
+    const payload = {
+      user_id: document.getElementById('mandate-user')?.value || '',
+      role: document.getElementById('mandate-role')?.value || '',
+      wilayah_id: document.getElementById('mandate-tenant')?.value || '',
+      divisi: document.getElementById('mandate-division')?.value || '',
+      valid_from: document.getElementById('mandate-valid-from')?.value || '',
+      valid_until: document.getElementById('mandate-valid-until')?.value || '',
+      reference_no: document.getElementById('mandate-reference')?.value.trim() || '',
+      meeting_date: document.getElementById('mandate-meeting-date')?.value || '',
+      summary: document.getElementById('mandate-summary')?.value.trim() || '',
+      evidence_file_id: document.getElementById('mandate-evidence-id')?.value.trim() || ''
+    };
+    const res = await Repo.call('proposeMandate', payload);
+    if (!res || !res.ok) {
+      App.showToast(res && res.error ? res.error : 'Usulan mandat gagal disimpan.', 'error');
+      return;
+    }
+    closeMandateProposalModal();
+    App.showToast('Usulan mandat tersimpan dan menunggu pengesahan.');
+    await loadMandates();
+  }
+
+  function requestMandateActionInput(title, description, requireReason) {
+    return new Promise((resolve) => {
+      const previous = document.getElementById('modal-mandate-action');
+      if (previous) previous.remove();
+      const modal = document.createElement('div');
+      modal.id = 'modal-mandate-action';
+      modal.className = 'fixed inset-0 z-[120] flex items-center justify-center bg-black/50 p-4';
+      const reasonField = requireReason
+        ? `<label for="mandate-action-reason" class="block text-xs font-bold">Alasan keputusan</label><textarea id="mandate-action-reason" minlength="8" maxlength="500" rows="4" required class="mt-1 min-h-[112px] w-full rounded-xl border border-surface-container-high bg-white px-3 py-2 text-sm" placeholder="Tuliskan alasan, minimal 8 karakter"></textarea><p id="mandate-action-error" class="mt-1 min-h-4 text-xs text-rose-700" aria-live="polite"></p>`
+        : '';
+      modal.innerHTML = `<form id="form-mandate-action" role="dialog" aria-modal="true" aria-labelledby="mandate-action-title" class="w-full max-w-md space-y-4 rounded-2xl border border-surface-container-high bg-surface-container-lowest p-5 shadow-2xl"><div><h3 id="mandate-action-title" class="font-display text-lg font-bold text-primary">${esc(title)}</h3><p class="mt-2 text-sm leading-relaxed text-on-surface-variant">${esc(description)}</p></div>${reasonField}<div class="flex justify-end gap-2 border-t border-surface-container pt-3"><button type="button" id="btn-cancel-mandate-action" class="min-h-[44px] px-4 rounded-lg border border-surface-container text-xs font-bold">Batal</button><button type="submit" class="min-h-[44px] px-4 rounded-lg bg-primary text-white text-xs font-bold">Lanjutkan</button></div></form>`;
+      document.body.appendChild(modal);
+      const form = modal.querySelector('#form-mandate-action');
+      const finish = (value) => {
+        document.removeEventListener('keydown', onKeydown);
+        modal.remove();
+        resolve(value);
+      };
+      const onKeydown = (event) => {
+        if (event.key === 'Escape') finish(null);
+      };
+      document.addEventListener('keydown', onKeydown);
+      modal.querySelector('#btn-cancel-mandate-action')?.addEventListener('click', () => finish(null));
+      form?.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const reason = modal.querySelector('#mandate-action-reason')?.value.trim() || '';
+        if (requireReason && (reason.length < 8 || reason.length > 500)) {
+          const error = modal.querySelector('#mandate-action-error');
+          if (error) error.textContent = 'Alasan harus berisi 8 sampai 500 karakter.';
+          modal.querySelector('#mandate-action-reason')?.focus();
+          return;
+        }
+        finish(reason);
+      });
+      (modal.querySelector('#mandate-action-reason') || modal.querySelector('button[type="submit"]'))?.focus();
+    });
+  }
+
+  async function decideMandate(mandateId, decisionId, action) {
+    const current = Auth.getCurrentUser();
+    if (!current || current.tenantId !== 'DPP_PUSAT' || !['ketua', 'sekretaris'].includes(current.role)) return;
+    const normalizedAction = String(action || '').toUpperCase();
+    if (!['APPROVE', 'REJECT'].includes(normalizedAction)) return;
+    const reason = await requestMandateActionInput(
+      normalizedAction === 'APPROVE' ? 'Sahkan mandat' : 'Tolak usulan mandat',
+      normalizedAction === 'APPROVE'
+        ? 'Pastikan keputusan organisasi dan bukti privat sudah ditinjau. Persetujuan akan mengaktifkan mandat serta meminta penerima masuk ulang.'
+        : 'Tuliskan alasan penolakan. Usulan yang ditolak tidak memberikan hak akses.',
+      normalizedAction === 'REJECT'
+    );
+    if (reason === null) return;
+    const res = await Repo.call('decideMandate', { mandate_id: mandateId, decision_id: decisionId, action: normalizedAction, reason: reason.trim() });
+    App.showToast(res && res.ok ? (res.data.message || 'Keputusan mandat tersimpan.') : (res && res.error ? res.error : 'Keputusan mandat gagal.'), res && res.ok ? 'success' : 'error');
+    await loadMandates();
+  }
+
+  async function revokeMandate(mandateId) {
+    const reason = await requestMandateActionInput(
+      'Cabut mandat',
+      'Pencabutan segera menonaktifkan mandat dan meminta semua sesi penerima masuk ulang. Tuliskan alasan untuk jejak keputusan.',
+      true
+    );
+    if (reason === null) return;
+    const res = await Repo.call('revokeMandate', { mandate_id: mandateId, reason: reason.trim() });
+    App.showToast(res && res.ok ? (res.data.message || 'Mandat dicabut.') : (res && res.error ? res.error : 'Pencabutan mandat gagal.'), res && res.ok ? 'success' : 'error');
+    await loadMandates();
+  }
+
   function normalizeSessionsList(rawList, activeToken) {
     const list = Array.isArray(rawList) ? rawList.map(s => Object.assign({}, s)) : [];
     const nowMs = Date.now();
@@ -718,20 +973,20 @@ window.AppWorkspaces.sistem = (() => {
                 const isRowBusy = busySessionIds.has(sessionKey);
                 const tokenDisplay = s.tokenMasked || (s.token ? String(s.token).substring(0, 12) + '...' : (s.sessionId ? 'ID:' + String(s.sessionId).substring(0, 12) : '-'));
                 return `
-                  <tr class="hover:bg-[#F2ECDC] transition-colors ${isMe ? 'bg-[#EAF3E0]/70' : isExpired ? 'bg-[#F2ECDC]/60 opacity-85' : ''}">
+                  <tr class="hover:bg-[#F3F5F3] transition-colors ${isMe ? 'bg-[#EAF3E0]/70' : isExpired ? 'bg-[#F3F5F3]/60 opacity-85' : ''}">
                     <td class="px-4 py-3">
                       <span class="font-bold text-[#9A3412] block">${esc(s.username)} ${isMe ? '<span class="text-[10px] text-[#143D17] font-mono font-bold px-1.5 py-0.5 bg-[#EAF3E0] border border-[#1E6B2E] rounded-[3px] ml-1">(Sesi Ini)</span>' : ''}</span>
-                      <span class="text-[10px] text-[#4A4238] font-mono">Sesi: ${esc(tokenDisplay)}</span>
+                      <span class="text-[10px] text-[#4B5563] font-mono">Sesi: ${esc(tokenDisplay)}</span>
                     </td>
                     <td class="px-4 py-3">
                       <div class="flex items-center gap-1.5">
-                        <span class="material-symbols-outlined text-[16px] text-[#4A4238]">${deviceText.toLowerCase().includes('mobile') || deviceText.toLowerCase().includes('safari') ? 'smartphone' : 'laptop'}</span>
-                        <span class="font-medium text-[#1B1712]">${esc(deviceText)}</span>
+                        <span class="material-symbols-outlined text-[16px] text-[#4B5563]">${deviceText.toLowerCase().includes('mobile') || deviceText.toLowerCase().includes('safari') ? 'smartphone' : 'laptop'}</span>
+                        <span class="font-medium text-[#1F2937]">${esc(deviceText)}</span>
                       </div>
                     </td>
-                    <td class="px-4 py-3 font-mono text-[#4A4238] tabular-nums">${esc(s.ipAddress || s.ip || '-')}</td>
-                    <td class="px-4 py-3 text-[#4A4238] tabular-nums">${esc(App.util.formatTanggalDisplay(s.loginAt || s.loginTime))}</td>
-                    <td class="px-4 py-3 text-[#4A4238] tabular-nums">${esc(App.util.formatTanggalDisplay(s.expiresAt || s.expiryTime))}</td>
+                    <td class="px-4 py-3 font-mono text-[#4B5563] tabular-nums">${esc(s.ipAddress || s.ip || '-')}</td>
+                    <td class="px-4 py-3 text-[#4B5563] tabular-nums">${esc(App.util.formatTanggalDisplay(s.loginAt || s.loginTime))}</td>
+                    <td class="px-4 py-3 text-[#4B5563] tabular-nums">${esc(App.util.formatTanggalDisplay(s.expiresAt || s.expiryTime))}</td>
                     <td class="px-4 py-3 text-center">
                       ${isExpired
                         ? '<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#FCEAEA] text-[#9A2121] border border-[#B3261E]">KEDALUWARSA</span>'
@@ -1185,14 +1440,14 @@ window.AppWorkspaces.sistem = (() => {
       btn.setAttribute('aria-checked', isSelected ? 'true' : 'false');
       if (isSelected) {
         if (code === 'BUKA') {
-          btn.className = 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#1E6B2E] bg-[#143D17] text-[#FAF6EC] shadow-btn transition-colors';
+          btn.className = 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#1E6B2E] bg-[#143D17] text-[#FFFFFF] shadow-btn transition-colors';
         } else if (code === 'PENDING') {
-          btn.className = 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#A67C52] bg-[#7A4B12] text-[#FAF6EC] shadow-btn transition-colors';
+          btn.className = 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#D9E2DC] bg-[#7A4B12] text-[#FFFFFF] shadow-btn transition-colors';
         } else {
-          btn.className = 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#B3261E] bg-[#9A2121] text-[#FAF6EC] shadow-btn transition-colors';
+          btn.className = 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#B3261E] bg-[#9A2121] text-[#FFFFFF] shadow-btn transition-colors';
         }
       } else {
-        btn.className = 'min-h-[44px] px-4 py-2 text-xs font-semibold border border-[#1B1712] bg-[#FAF6EC] hover:bg-[#F2ECDC] text-[#1B1712] transition-colors';
+        btn.className = 'min-h-[44px] px-4 py-2 text-xs font-semibold border border-[#1F2937] bg-[#FFFFFF] hover:bg-[#F3F5F3] text-[#1F2937] transition-colors';
       }
     });
 
@@ -1211,19 +1466,71 @@ window.AppWorkspaces.sistem = (() => {
       return el ? Boolean(el.checked) : fallback;
     };
     const readText = (id) => document.getElementById(id)?.value.trim() || '';
+    const readPublicModuleLayout = () => {
+      const rows = Array.from(document.querySelectorAll('[data-public-module-row]'));
+      if (!rows.length) {
+        try { return JSON.parse(document.getElementById('pub-module-layout')?.value || '[]'); } catch (_e) { return []; }
+      }
+      return rows.map((row, index) => {
+        const id = row.getAttribute('data-public-module-row') || '';
+        const definition = (Array.isArray(window.PublicModuleCatalog) ? window.PublicModuleCatalog : []).find(item => item.id === id);
+        const field = name => row.querySelector(`[data-public-module-field="${name}"][data-module-id="${id}"]`);
+        const visible = field('visible');
+        const itemRows = String(field('items')?.value || '').split(/\r?\n/).map(line => line.split('|').map(value => value.trim())).filter(parts => parts.some(Boolean)).map(parts => ({
+          title: parts[0] || '', body: parts[1] || '', media_url: parts[2] || '', image_alt: parts[3] || ''
+        })).filter(item => item.title);
+        return {
+          id,
+          order: Number(field('order')?.value || index),
+          visible: Boolean(visible && visible.checked),
+          source: field('source')?.value || 'tenant',
+          layout: field('layout')?.value || 'standard',
+          after: field('after')?.value || 'beranda',
+          title: field('title')?.value || '',
+          body: field('body')?.value || '',
+          image_url: field('image_url')?.value || '',
+          image_alt: field('image_alt')?.value || '',
+          items: definition && definition.repeatable ? itemRows : []
+        };
+      });
+    };
+    const readColor = (id, fallback) => {
+      const value = document.getElementById(id)?.value.trim() || fallback;
+      return /^#[0-9a-fA-F]{6}$/.test(value) ? value.toUpperCase() : fallback;
+    };
 
     return {
+      site_status: document.getElementById('pub-ctrl-site-status')?.value || 'ACTIVE',
+      site_status_message: readText('pub-ctrl-site-status-message').slice(0, 240),
       show_profil: readToggle('pub-toggle-profil', true),
       show_peta: readToggle('pub-toggle-peta', true),
       show_warta: readToggle('pub-toggle-warta', true),
       show_agenda: readToggle('pub-toggle-agenda', true),
-      show_infaq: readToggle('pub-toggle-infaq', true),
+      show_donasi: readToggle('pub-toggle-donasi', true),
+      show_transparansi: readToggle('pub-toggle-transparansi', true),
+      show_infaq: readToggle('pub-toggle-donasi', true) || readToggle('pub-toggle-transparansi', true),
+      show_daftar: readToggle('pub-toggle-daftar', true),
       show_konsultasi: readToggle('pub-toggle-konsultasi', true),
       show_advokasi: readToggle('pub-toggle-advokasi', true),
       show_verifikasi: readToggle('pub-toggle-verifikasi', false),
       show_kontak: readToggle('pub-toggle-kontak', true),
       kta_status: ktaStatus,
       kta_message: readText('pub-ctrl-kta-message'),
+      branding: {
+        logo_url: readText('pub-brand-logo-url'),
+        logo_dark_url: readText('pub-brand-logo-dark-url'),
+        favicon_url: readText('pub-brand-favicon-url'),
+        primary_color: readColor('pub-brand-primary', '#155C39'),
+        secondary_color: readColor('pub-brand-secondary', '#0F4A2E'),
+        accent_color: readColor('pub-brand-accent', '#C7A34A'),
+        surface_color: readColor('pub-brand-surface', '#FAFAF7'),
+        font_family: document.getElementById('pub-brand-font-family')?.value || 'Jost'
+      },
+      section_order: (() => {
+        const value = document.getElementById('pub-section-order')?.value;
+        try { return JSON.parse(value || '[]'); } catch (_e) { return []; }
+      })(),
+      module_layout: readPublicModuleLayout(),
       section_copy: {
         ticker: readText('pub-copy-ticker'),
         hero_title: readText('pub-copy-hero-title'),
@@ -1242,8 +1549,402 @@ window.AppWorkspaces.sistem = (() => {
     };
   }
 
+  async function uploadPublicBrandLogo(input) {
+    const uploader = Auth.getCurrentUser();
+    const isHumas = uploader && uploader.role === 'ketua_divisi' && String(uploader.divisi || '').toLowerCase() === 'humas';
+    if (!uploader || (uploader.role !== 'superadmin' && !isHumas)) {
+      App.showToast('Hanya Superadmin atau Ketua Divisi Humas yang dapat mengunggah logo.', 'error');
+      return;
+    }
+    const file = input && input.files && input.files[0];
+    if (!file) return;
+    const type = String(file.type || '').toLowerCase();
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(type)) {
+      App.showToast('Logo harus berformat PNG, JPEG, atau WebP.', 'error');
+      input.value = '';
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      App.showToast('Ukuran awal logo maksimal 4 MB.', 'error');
+      input.value = '';
+      return;
+    }
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (event) => resolve(String(event.target && event.target.result || ''));
+        reader.onerror = () => reject(new Error('Berkas logo tidak dapat dibaca.'));
+        reader.readAsDataURL(file);
+      });
+      const image = await new Promise((resolve, reject) => {
+        const loaded = new Image();
+        loaded.onload = () => resolve(loaded);
+        loaded.onerror = () => reject(new Error('Berkas tidak berisi gambar yang dapat dibaca.'));
+        loaded.src = dataUrl;
+      });
+      let width = image.naturalWidth || image.width;
+      let height = image.naturalHeight || image.height;
+      const longest = Math.max(width, height);
+      if (!width || !height || longest > 4096) throw new Error('Dimensi logo tidak valid atau terlalu besar.');
+      const scale = Math.min(1, 700 / longest);
+      width = Math.max(1, Math.round(width * scale));
+      height = Math.max(1, Math.round(height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Browser tidak dapat memproses logo.');
+      context.drawImage(image, 0, 0, width, height);
+      let optimized = canvas.toDataURL('image/webp', 0.86);
+      if (!optimized.startsWith('data:image/webp;')) optimized = canvas.toDataURL('image/png');
+      const base64 = optimized.split(',')[1] || '';
+      const size = Math.ceil(base64.length * 3 / 4);
+      if (!base64 || size > 500 * 1024) throw new Error('Logo setelah optimasi masih melebihi 500 KB. Gunakan logo yang lebih sederhana.');
+
+      const label = input.closest('label');
+      if (label) label.dataset.uploading = 'true';
+      const result = await Repo.call('uploadDriveFile', {
+        wilayah_id: currentSettingsScope || 'DPP_PUSAT',
+        category: '06_ASSET_CMS',
+        file_name: `logo-publik-${String(currentSettingsScope || 'DPP_PUSAT').toLowerCase()}.${optimized.startsWith('data:image/webp;') ? 'webp' : 'png'}`,
+        mime_type: optimized.startsWith('data:image/webp;') ? 'image/webp' : 'image/png',
+        base64_data: base64,
+        is_private: false
+      });
+      if (!result || !result.ok) throw new Error((result && result.error) || 'Logo gagal diunggah.');
+      const uploaded = result.data && result.data.file;
+      const fileId = uploaded && (uploaded.file_id || uploaded.id);
+      if (!fileId) throw new Error('Server tidak mengembalikan identitas berkas logo.');
+      const targetUrlId = input && input.id === 'pub-brand-logo-dark-file' ? 'pub-brand-logo-dark-url' : 'pub-brand-logo-url';
+      const logoInput = document.getElementById(targetUrlId);
+      if (logoInput) logoInput.value = `https://drive.google.com/uc?export=view&id=${encodeURIComponent(fileId)}`;
+      const preview = document.getElementById('pub-brand-preview');
+      if (preview && targetUrlId === 'pub-brand-logo-dark-url') preview.src = logoInput ? logoInput.value : './logo_apii.png';
+      App.showToast(targetUrlId === 'pub-brand-logo-dark-url' ? 'Logo latar gelap terunggah. Simpan perubahan untuk menerapkannya.' : 'Logo terunggah sebagai berkas publik wilayah. Simpan perubahan untuk menerapkannya.');
+    } catch (error) {
+      App.showToast(error && error.message ? error.message : 'Logo gagal diunggah.', 'error');
+    } finally {
+      if (input) input.value = '';
+      const label = input && input.closest('label');
+      if (label) delete label.dataset.uploading;
+    }
+  }
+
+  function contrastRatio(foreground, background) {
+    const channel = (hex, offset) => {
+      const value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+      return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+    };
+    const luminance = (hex) => 0.2126 * channel(hex, 1) + 0.7152 * channel(hex, 3) + 0.0722 * channel(hex, 5);
+    const first = luminance(foreground);
+    const second = luminance(background);
+    return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+  }
+
+  function updatePublicBrandContrast() {
+    const target = document.getElementById('pub-brand-contrast-status');
+    if (!target) return;
+    const primary = document.getElementById('pub-brand-primary')?.value || '#155C39';
+    const secondary = document.getElementById('pub-brand-secondary')?.value || '#0F4A2E';
+    const accent = document.getElementById('pub-brand-accent')?.value || '#C7A34A';
+    const surface = document.getElementById('pub-brand-surface')?.value || '#FAFAF7';
+    const textRatio = contrastRatio(primary, surface);
+    const buttonRatio = contrastRatio('#FFFFFF', primary);
+    const secondaryButtonRatio = contrastRatio('#FFFFFF', secondary);
+    const accentRatio = contrastRatio(accent, surface);
+    const passed = textRatio >= 4.5 && buttonRatio >= 4.5 && secondaryButtonRatio >= 4.5;
+    target.className = `p-3 rounded-xl border text-[11px] ${passed ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-950'}`;
+    target.textContent = `${passed ? 'Kontras teks dan tombol memenuhi target.' : 'Kontras teks atau tombol perlu diperbaiki.'} Teks utama/bidang ${textRatio.toFixed(2)}:1; teks putih/utama ${buttonRatio.toFixed(2)}:1; teks putih/sekunder ${secondaryButtonRatio.toFixed(2)}:1 (semua target 4.5); aksen dekoratif/bidang ${accentRatio.toFixed(2)}:1.`;
+    const preview = document.getElementById('pub-brand-preview-shell');
+    if (preview) {
+      preview.style.backgroundColor = primary;
+      preview.style.borderColor = secondary;
+      const accentChip = preview.querySelector('span');
+      if (accentChip) accentChip.style.backgroundColor = accent;
+      const darkLogoUrl = document.getElementById('pub-brand-logo-dark-url')?.value || document.getElementById('pub-brand-logo-url')?.value || './logo_apii.png';
+      const darkLogo = preview.querySelector('img');
+      if (darkLogo) darkLogo.src = darkLogoUrl;
+    }
+    const portalPreview = document.getElementById('pub-brand-portal-preview');
+    if (portalPreview) {
+      portalPreview.style.backgroundColor = surface;
+      portalPreview.style.borderColor = accent;
+      portalPreview.style.color = primary;
+      const button = portalPreview.querySelector('span');
+      if (button) button.style.backgroundColor = primary;
+      const portalLogo = portalPreview.querySelector('img');
+      const lightLogoUrl = document.getElementById('pub-brand-logo-url')?.value || './logo_apii.png';
+      if (portalLogo) portalLogo.src = lightLogoUrl;
+    }
+    const font = document.getElementById('pub-brand-font-family')?.value || 'Jost';
+    [preview, portalPreview].forEach((node) => { if (node) node.style.fontFamily = font === 'Source Serif 4' ? "'Source Serif 4', Georgia, serif" : "'Jost', system-ui, sans-serif"; });
+  }
+
+  function movePublicSection(index, delta) {
+    const input = document.getElementById('pub-section-order');
+    if (!input) return;
+    let order;
+    try { order = JSON.parse(input.value || '[]'); } catch (_e) { order = []; }
+    const nextIndex = index + delta;
+    if (!Array.isArray(order) || index < 0 || nextIndex < 0 || index >= order.length || nextIndex >= order.length) return;
+    [order[index], order[nextIndex]] = [order[nextIndex], order[index]];
+    input.value = JSON.stringify(order);
+    const list = document.getElementById('public-section-order-list');
+    if (!list) return;
+    order.forEach((key, position) => {
+      const row = list.querySelector(`[data-public-section-row="${key}"]`);
+      if (row) {
+        row.style.order = String(position);
+        const badge = row.querySelector('[data-public-section-position]');
+        if (badge) badge.textContent = String(position + 1);
+        const up = row.querySelector('[data-public-section-move="-1"]');
+        const down = row.querySelector('[data-public-section-move="1"]');
+        if (up) { up.setAttribute('data-public-section-index', String(position)); up.disabled = position === 0; }
+        if (down) { down.setAttribute('data-public-section-index', String(position)); down.disabled = position === order.length - 1; }
+      }
+    });
+  }
+
+  function restorePublicBranding(auditIndex) {
+    if (!requireSuperadmin('Pulihkan Tema Website Publik')) return;
+    const audits = State.getSettingsAudit();
+    const entry = audits[auditIndex];
+    const scope = currentSettingsScope || 'DPP_PUSAT';
+    if (!entry || entry.key !== 'PUBLIC_BRANDING' || String(entry.wilayahId || 'DPP_PUSAT') !== scope) {
+      App.showToast('Versi identitas tidak ditemukan untuk wilayah ini.', 'error');
+      return;
+    }
+    let previous;
+    try { previous = JSON.parse(entry.oldValue || '{}'); } catch (_e) { previous = null; }
+    if (!previous || typeof previous !== 'object' || Array.isArray(previous)) {
+      App.showToast('Versi sebelumnya tidak dapat dipulihkan karena formatnya tidak valid.', 'error');
+      return;
+    }
+    App.openConfirmDialog('Pulihkan Identitas Website', `Pulihkan logo dan warna ${scope} ke versi sebelum perubahan ${entry.timestamp}?`, async () => {
+      const result = await Repo.call('saveSettings', {
+        wilayah_id: scope,
+        settings: { PUBLIC_BRANDING: JSON.stringify(previous), PUBLIC_BRANDING_DRAFT: '' }
+      });
+      if (!result || !result.ok) {
+        App.showToast((result && result.error) || 'Identitas gagal dipulihkan.', 'error');
+        return;
+      }
+      if (result.data && result.data.settings) SistemModule.applySettingsToCache(result.data.settings);
+      const auditRes = await Repo.call('getSettingsAudit', {});
+      if (auditRes && auditRes.ok && auditRes.data && Array.isArray(auditRes.data.list)) SistemModule.applySettingsAuditList(auditRes.data.list);
+      App.showToast(`Identitas website ${scope} dipulihkan.`);
+      renderSettingsSubTab();
+    });
+  }
+
+  function restorePublicModuleLayout(auditIndex) {
+    if (!requireSuperadmin('Pulihkan Modul Website Publik')) return;
+    const audits = State.getSettingsAudit();
+    const entry = audits[auditIndex];
+    const scope = currentSettingsScope || 'DPP_PUSAT';
+    if (!entry || entry.key !== 'PUBLIC_MODULE_LAYOUT' || String(entry.wilayahId || 'DPP_PUSAT') !== scope) {
+      App.showToast('Versi modul tidak ditemukan untuk wilayah ini.', 'error');
+      return;
+    }
+    let previous;
+    try { previous = JSON.parse(entry.oldValue || ''); } catch (_e) { previous = null; }
+    if (previous && !Array.isArray(previous) && Array.isArray(previous.modules)) previous = previous.modules;
+    if (!Array.isArray(previous) || previous.length !== 34) {
+      App.showToast('Versi modul sebelumnya tidak dapat dipulihkan karena formatnya tidak valid.', 'error');
+      return;
+    }
+    App.openConfirmDialog('Pulihkan Versi Modul', `Pulihkan konfigurasi modul ${scope} ke versi sebelum perubahan ${entry.timestamp}?`, async () => {
+      const result = await Repo.call('saveSettings', { wilayah_id: scope, settings: { PUBLIC_MODULE_LAYOUT: JSON.stringify(previous), PUBLIC_MODULE_LAYOUT_DRAFT: '' } });
+      if (!result || !result.ok) {
+        App.showToast((result && result.error) || 'Versi modul gagal dipulihkan.', 'error');
+        return;
+      }
+      await reloadSettingsAndAudit();
+      App.showToast(`Versi modul website ${scope} dipulihkan.`);
+      renderSettingsSubTab();
+    });
+  }
+
+  async function approvePublicModuleDraft() {
+    if (!requireSuperadmin('Setujui Modul Website Publik')) return;
+    const scope = currentSettingsScope || 'DPP_PUSAT';
+    const controls = State.getPublicControls(scope) || {};
+    const draft = Array.isArray(controls.module_layout_draft) ? controls.module_layout_draft : [];
+    if (draft.length !== 34) {
+      App.showToast('Draf modul tidak lengkap dan tidak dapat disahkan.', 'error');
+      return;
+    }
+    App.openConfirmDialog('Terbitkan Modul Publik', `Terbitkan draf modul untuk ${scope}? Situs publik akan mulai memakai versi ini.`, async () => {
+      const result = await Repo.call('saveSettings', { wilayah_id: scope, settings: { PUBLIC_MODULE_LAYOUT: JSON.stringify(draft), PUBLIC_MODULE_LAYOUT_DRAFT: '' } });
+      if (!result || !result.ok) {
+        App.showToast((result && result.error) || 'Draf modul gagal diterbitkan.', 'error');
+        return;
+      }
+      await reloadSettingsAndAudit();
+      App.showToast(`Modul publik ${scope} diterbitkan.`);
+      renderSettingsSubTab();
+    });
+  }
+
+  async function rejectPublicModuleDraft() {
+    if (!requireSuperadmin('Tolak Draf Modul Website Publik')) return;
+    const scope = currentSettingsScope || 'DPP_PUSAT';
+    App.openConfirmDialog('Hapus Draf Modul', `Hapus draf modul ${scope} yang menunggu tinjauan? Konten aktif tetap dipakai.`, async () => {
+      const result = await Repo.call('saveSettings', { wilayah_id: scope, settings: { PUBLIC_MODULE_LAYOUT_DRAFT: '' } });
+      if (!result || !result.ok) {
+        App.showToast((result && result.error) || 'Draf modul gagal dihapus.', 'error');
+        return;
+      }
+      await reloadSettingsAndAudit();
+      App.showToast(`Draf modul ${scope} dihapus. Versi aktif tidak berubah.`);
+      renderSettingsSubTab();
+    });
+  }
+
+  function getBrandingContrastResult(branding) {
+    const value = branding || {};
+    const primary = value.primary_color || value.primaryColor || '#155C39';
+    const accent = value.accent_color || value.accentColor || '#C7A34A';
+    const surface = value.surface_color || value.surfaceColor || '#FAFAF7';
+      const textRatio = contrastRatio(primary, surface);
+    const buttonRatio = contrastRatio('#FFFFFF', primary);
+    const secondaryButtonRatio = contrastRatio('#FFFFFF', value.secondary_color || value.secondaryColor || '#0F4A2E');
+    const accentRatio = contrastRatio(accent, surface);
+    return { passed: textRatio >= 4.5 && buttonRatio >= 4.5 && secondaryButtonRatio >= 4.5, textRatio, buttonRatio, secondaryButtonRatio, accentRatio };
+  }
+
+  async function reloadSettingsAndAudit() {
+    const user = Auth.getCurrentUser();
+    if (user && user.role === 'superadmin') {
+      const [settingsRes, auditRes] = await Promise.all([
+        Repo.call('getSettings', {}),
+        Repo.call('getSettingsAudit', {})
+      ]);
+      if (settingsRes && settingsRes.ok && settingsRes.data && settingsRes.data.settings) SistemModule.applySettingsToCache(settingsRes.data.settings);
+      if (auditRes && auditRes.ok && auditRes.data && Array.isArray(auditRes.data.list)) SistemModule.applySettingsAuditList(auditRes.data.list);
+      return;
+    }
+    const scope = user && user.tenantId || 'DPP_PUSAT';
+    const snapshot = await Repo.call('getPublicBrandingSettings', { wilayah_id: scope });
+    if (snapshot && snapshot.ok && snapshot.data && snapshot.data.settings) SistemModule.applySettingsToCache(snapshot.data.settings);
+  }
+
+  async function loadPublicBrandingSettings(scope) {
+    const user = Auth.getCurrentUser();
+    if (!user || (user.role !== 'superadmin' && !(user.role === 'ketua_divisi' && String(user.divisi || '').toLowerCase() === 'humas'))) return;
+    const target = String(scope || 'DPP_PUSAT');
+    if (loadedBrandingScope === target || loadingBrandingScope === target) return;
+    loadingBrandingScope = target;
+    try {
+      const action = user.role === 'superadmin' ? 'getSettings' : 'getPublicBrandingSettings';
+      const result = await Repo.call(action, user.role === 'superadmin' ? {} : { wilayah_id: target });
+      if (!result || !result.ok || !result.data) return;
+      SistemModule.applySettingsToCache(result.data.settings || result.data);
+      loadedBrandingScope = target;
+      renderSettingsSubTab();
+    } finally {
+      loadingBrandingScope = '';
+    }
+  }
+
+  async function submitPublicBrandingDraft() {
+    const user = Auth.getCurrentUser();
+    if (!user || user.role !== 'ketua_divisi' || String(user.divisi || '').toLowerCase() !== 'humas') {
+      App.showToast('Hanya Ketua Divisi Humas wilayah yang dapat mengirim draf identitas.', 'error');
+      return;
+    }
+    const branding = collectPublicControlsForm().branding;
+    const contrast = getBrandingContrastResult(branding);
+    if (!contrast.passed) {
+      App.showToast('Kontras belum memenuhi target. Perbaiki warna sebelum mengirim draf.', 'error');
+      return;
+    }
+    const result = await Repo.call('saveSettings', {
+      wilayah_id: user.tenantId || 'DPP_PUSAT',
+      settings: { PUBLIC_BRANDING_DRAFT: JSON.stringify(branding) }
+    });
+    if (!result || !result.ok) {
+      App.showToast((result && result.error) || 'Draf identitas gagal dikirim.', 'error');
+      return;
+    }
+    await reloadSettingsAndAudit();
+    App.showToast('Draf identitas dikirim untuk ditinjau Superadmin. Tema publik belum berubah.');
+    renderSettingsSubTab();
+  }
+
+  async function savePublicSectionOrder() {
+    const user = Auth.getCurrentUser();
+    if (!user || !(user.role === 'superadmin' || (user.role === 'ketua_divisi' && String(user.divisi || '').toLowerCase() === 'humas'))) {
+      App.showToast('Anda tidak memiliki izin mengubah urutan beranda.', 'error');
+      return;
+    }
+    const input = document.getElementById('pub-section-order');
+    let order = [];
+    try { order = JSON.parse(input && input.value || '[]'); } catch (_e) { order = []; }
+    const scope = user.role === 'superadmin' ? (currentSettingsScope || 'DPP_PUSAT') : (user.tenantId || 'DPP_PUSAT');
+    const result = await Repo.call('saveSettings', { wilayah_id: scope, settings: { PUBLIC_SECTION_ORDER: JSON.stringify(order) } });
+    if (!result || !result.ok) {
+      App.showToast((result && result.error) || 'Urutan beranda gagal disimpan.', 'error');
+      return;
+    }
+    if (user.role === 'superadmin' && result.data && result.data.settings) SistemModule.applySettingsToCache(result.data.settings);
+    else await reloadSettingsAndAudit();
+    App.showToast(`Urutan bagian situs ${scope} berhasil disimpan.`);
+    renderSettingsSubTab();
+  }
+
+  function approvePublicBrandingDraft() {
+    if (!requireSuperadmin('Setujui Identitas Website Publik')) return;
+    const scope = currentSettingsScope || 'DPP_PUSAT';
+    const controls = State.getPublicControls(scope) || {};
+    const branding = controls.branding_draft || {};
+    if (!branding || !branding.logo_url && !branding.logo_dark_url && !branding.favicon_url && !branding.primary_color && !branding.secondary_color && !branding.accent_color && !branding.surface_color) {
+      App.showToast('Draf identitas tidak ditemukan.', 'error');
+      return;
+    }
+    const contrast = getBrandingContrastResult(branding);
+    if (!contrast.passed) {
+      App.showToast('Kontras draf tidak memenuhi target dan tidak dapat disahkan.', 'error');
+      return;
+    }
+    App.openConfirmDialog('Setujui Identitas Website', `Terapkan logo dan warna draf untuk ${scope} pada situs publik dan Portal Pengurus?`, async () => {
+      const result = await Repo.call('saveSettings', {
+        wilayah_id: scope,
+        settings: { PUBLIC_BRANDING: JSON.stringify(branding), PUBLIC_BRANDING_DRAFT: '' }
+      });
+      if (!result || !result.ok) {
+        App.showToast((result && result.error) || 'Identitas gagal disahkan.', 'error');
+        return;
+      }
+      await reloadSettingsAndAudit();
+      App.showToast(`Identitas ${scope} disahkan dan diterapkan.`);
+      renderSettingsSubTab();
+    });
+  }
+
+  function rejectPublicBrandingDraft() {
+    if (!requireSuperadmin('Tolak Draf Identitas Website')) return;
+    const scope = currentSettingsScope || 'DPP_PUSAT';
+    App.openConfirmDialog('Hapus Draf Identitas', `Hapus draf identitas ${scope} yang sedang menunggu tinjauan?`, async () => {
+      const result = await Repo.call('saveSettings', { wilayah_id: scope, settings: { PUBLIC_BRANDING_DRAFT: '' } });
+      if (!result || !result.ok) {
+        App.showToast((result && result.error) || 'Draf gagal dihapus.', 'error');
+        return;
+      }
+      await reloadSettingsAndAudit();
+      App.showToast('Draf identitas dihapus. Tema publik yang aktif tidak berubah.');
+      renderSettingsSubTab();
+    });
+  }
+
   async function savePublicPortalControls() {
-    if (!requireSuperadmin('Simpan Kontrol Publik')) return;
+    const currentUser = Auth.getCurrentUser();
+    const isSuperadmin = currentUser?.role === 'superadmin';
+    const isHumasEditor = currentUser?.role === 'ketua_divisi' && String(currentUser.divisi || '').toLowerCase() === 'humas';
+    if (!isSuperadmin && !isHumasEditor) {
+      App.showToast('Hanya Superadmin atau Ketua Divisi Humas yang dapat mengubah fitur publik wilayah.', 'error');
+      return;
+    }
     if (busy) return;
     busy = true;
     const btn = document.getElementById('btn-save-public-controls');
@@ -1252,24 +1953,48 @@ window.AppWorkspaces.sistem = (() => {
       btn.textContent = 'Menyimpan...';
     }
     try {
+      const activeScope = isSuperadmin ? (currentSettingsScope || 'DPP_PUSAT') : (currentUser.tenantId || 'DPP_PUSAT');
       const publicControls = collectPublicControlsForm();
-      const serverPayload = (typeof SistemModule !== 'undefined' && typeof SistemModule.toServerSettings === 'function')
-        ? SistemModule.toServerSettings({ publicControls })
+      const serverPayload = !isSuperadmin ? {
+        PUBLIC_MODULE_LAYOUT_DRAFT: JSON.stringify(publicControls.module_layout || []),
+        PUBLIC_SHOW_VERIFIKASI: publicControls.show_verifikasi ? 'TRUE' : 'FALSE',
+        PUBLIC_SHOW_PROFIL: publicControls.show_profil ? 'TRUE' : 'FALSE',
+        PUBLIC_SHOW_WARTA: publicControls.show_warta ? 'TRUE' : 'FALSE',
+        PUBLIC_SHOW_AGENDA: publicControls.show_agenda ? 'TRUE' : 'FALSE',
+        PUBLIC_SHOW_DONASI: publicControls.show_donasi ? 'TRUE' : 'FALSE',
+        PUBLIC_SHOW_TRANSPARANSI: publicControls.show_transparansi ? 'TRUE' : 'FALSE',
+        PUBLIC_SHOW_INFAQ: publicControls.show_infaq ? 'TRUE' : 'FALSE',
+        PUBLIC_SHOW_DAFTAR: publicControls.show_daftar ? 'TRUE' : 'FALSE',
+        PUBLIC_SHOW_PETA: publicControls.show_peta ? 'TRUE' : 'FALSE',
+        PUBLIC_SHOW_KONSULTASI: publicControls.show_konsultasi ? 'TRUE' : 'FALSE',
+        PUBLIC_SHOW_ADVOKASI: publicControls.show_advokasi ? 'TRUE' : 'FALSE',
+        PUBLIC_SHOW_KONTAK: publicControls.show_kontak ? 'TRUE' : 'FALSE'
+      } : (typeof SistemModule !== 'undefined' && typeof SistemModule.toServerSettings === 'function')
+        ? SistemModule.toServerSettings({ publicControls, PUBLIC_BRANDING: publicControls.branding })
         : {
+            PUBLIC_MODULE_LAYOUT: JSON.stringify(publicControls.module_layout || []),
             PUBLIC_SHOW_VERIFIKASI: publicControls.show_verifikasi ? 'TRUE' : 'FALSE',
             PUBLIC_SHOW_PROFIL: publicControls.show_profil ? 'TRUE' : 'FALSE',
             PUBLIC_SHOW_WARTA: publicControls.show_warta ? 'TRUE' : 'FALSE',
             PUBLIC_SHOW_AGENDA: publicControls.show_agenda ? 'TRUE' : 'FALSE',
             PUBLIC_SHOW_INFAQ: publicControls.show_infaq ? 'TRUE' : 'FALSE',
+            PUBLIC_SHOW_DONASI: publicControls.show_donasi ? 'TRUE' : 'FALSE',
+            PUBLIC_SHOW_TRANSPARANSI: publicControls.show_transparansi ? 'TRUE' : 'FALSE',
+            PUBLIC_SHOW_DAFTAR: publicControls.show_daftar ? 'TRUE' : 'FALSE',
             PUBLIC_SHOW_PETA: publicControls.show_peta ? 'TRUE' : 'FALSE',
             PUBLIC_SHOW_KONSULTASI: publicControls.show_konsultasi ? 'TRUE' : 'FALSE',
             PUBLIC_SHOW_ADVOKASI: publicControls.show_advokasi ? 'TRUE' : 'FALSE',
             PUBLIC_SHOW_KONTAK: publicControls.show_kontak ? 'TRUE' : 'FALSE',
             PUBLIC_KTA_STATUS: publicControls.kta_status,
             PUBLIC_KTA_MESSAGE: publicControls.kta_message,
-            PUBLIC_SECTION_COPY: JSON.stringify(publicControls.section_copy)
+            PUBLIC_SECTION_COPY: JSON.stringify(publicControls.section_copy),
+            PUBLIC_BRANDING: JSON.stringify(publicControls.branding)
           };
-      const res = await Repo.call('saveSettings', { wilayah_id: 'DPP_PUSAT', settings: serverPayload });
+      if (isSuperadmin) {
+        serverPayload.PUBLIC_SITE_STATUS = publicControls.site_status || 'ACTIVE';
+        serverPayload.PUBLIC_SITE_STATUS_MESSAGE = publicControls.site_status_message || '';
+      }
+      const res = await Repo.call('saveSettings', { wilayah_id: activeScope, settings: serverPayload });
       if (!res || !res.ok) {
         App.showToast((res && res.error) || 'Gagal menyimpan pengaturan halaman publik.', 'error');
         return;
@@ -1281,7 +2006,7 @@ window.AppWorkspaces.sistem = (() => {
       if (auditRes && auditRes.ok && auditRes.data && Array.isArray(auditRes.data.list) && typeof SistemModule !== 'undefined' && typeof SistemModule.applySettingsAuditList === 'function') {
         SistemModule.applySettingsAuditList(auditRes.data.list);
       }
-      App.showToast('Pengaturan tampilan halaman publik berhasil disimpan.');
+      App.showToast(isHumasEditor ? `Kontrol situs publik ${activeScope} disimpan; draf modul menunggu persetujuan Superadmin.` : `Kontrol fitur situs publik ${activeScope} berhasil disimpan.`);
       renderSettingsSubTab();
     } finally {
       busy = false;
@@ -1292,24 +2017,361 @@ window.AppWorkspaces.sistem = (() => {
     }
   }
 
-  function renderPublicControlsCard(isSuperadmin) {
+  function renderPublicModuleEditor(pc, canManage, isSuperadmin) {
+    const catalog = Array.isArray(window.PublicModuleCatalog) ? window.PublicModuleCatalog : [];
+    if (!catalog.length) return '';
+    const draft = Array.isArray(pc.module_layout_draft) ? pc.module_layout_draft : [];
+    const saved = !isSuperadmin && draft.length === 34 ? draft : (Array.isArray(pc.module_layout) ? pc.module_layout : window.PublicModuleLayoutDefaults());
+    const byId = new Map(saved.map(item => [String(item.id), item]));
+    const ordered = saved.map(item => catalog.find(def => def.id === item.id)).filter(Boolean);
+    catalog.forEach(def => { if (!ordered.some(item => item.id === def.id)) ordered.push(def); });
+    const labels = {
+      tenant: 'Konten wilayah', follow_dpp: 'Ikuti DPP', combined: 'Gabungan DPP + wilayah', locked: 'Dikunci DPP',
+      standard: 'Standar', feature: 'Sorotan', cards: 'Kartu', list: 'Daftar',
+      beranda: 'Beranda', warta: 'Warta', infaq: 'Donasi & transparansi', daftar: 'Pendaftaran KTA',
+      layanan: 'Layanan', verifikasi: 'Verifikasi', kontak: 'Kontak', profil: 'Profil', peta: 'Peta wilayah', agenda: 'Agenda'
+    };
+    const selectOptions = (values, selected) => values.map(value => `<option value="${esc(value)}" ${String(selected) === value ? 'selected' : ''}>${esc(labels[value] || value)}</option>`).join('');
+    const mediaOptions = cmsMediaItems.filter(file => String(file.wilayah_id || '') === String(currentSettingsScope || 'DPP_PUSAT'))
+      .map(file => `<option value="${esc(file.file_id)}">${esc(file.name)} · ${esc(file.mime_type)}</option>`).join('');
+    const makeRow = (def, index) => {
+      const item = byId.get(def.id) || { id: def.id, order: index, visible: false, source: 'tenant', layout: 'standard', after: def.defaultAfter, title: '', body: '', image_url: '', image_alt: '' };
+      const itemText = (Array.isArray(item.items) ? item.items : []).slice(0, 8).map(entry => [entry.title || '', entry.body || '', entry.media_url || entry.image_url || '', entry.image_alt || entry.alt || ''].join(' | ')).join('\n');
+      const title = esc(def.label);
+      return `<details data-public-module-row="${esc(def.id)}" class="rounded-xl border border-surface-container-high bg-surface-container-lowest">
+        <summary class="flex min-h-[48px] cursor-pointer list-none items-center gap-2 px-3 py-2 text-xs font-bold text-on-surface">
+          <span class="flex-1">${String(def.index).padStart(2, '0')}. ${title}</span>
+          <span data-public-module-state class="rounded-full px-2 py-1 text-[10px] ${item.visible ? 'bg-[#EAF3E0] text-[#143D17]' : 'bg-surface-container text-on-surface-variant'}">${item.visible ? 'Tampil' : 'Disimpan'}</span>
+          <span aria-hidden="true" class="material-symbols-outlined text-base">expand_more</span>
+        </summary>
+        <div class="grid gap-3 border-t border-surface-container p-3 sm:grid-cols-2">
+          <label class="flex min-h-[44px] items-center gap-2 text-xs font-semibold"><input type="checkbox" data-public-module-field="visible" data-module-id="${esc(def.id)}" ${item.visible ? 'checked' : ''} ${canManage ? '' : 'disabled'} />Tampilkan modul</label>
+          <label class="text-xs font-semibold">Sumber<select data-public-module-field="source" data-module-id="${esc(def.id)}" ${canManage ? '' : 'disabled'} class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container-high bg-surface-container-lowest px-2">${selectOptions(['tenant', 'follow_dpp', 'combined', ...(isSuperadmin ? ['locked'] : [])], item.source || 'tenant')}</select></label>
+          <label class="text-xs font-semibold">Tata letak<select data-public-module-field="layout" data-module-id="${esc(def.id)}" ${canManage ? '' : 'disabled'} class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container-high bg-surface-container-lowest px-2">${selectOptions(['standard', 'feature', 'cards', 'list'], item.layout || 'standard')}</select></label>
+          <label class="text-xs font-semibold">Posisi setelah<select data-public-module-field="after" data-module-id="${esc(def.id)}" ${canManage ? '' : 'disabled'} class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container-high bg-surface-container-lowest px-2">${selectOptions(['beranda', 'profil', 'peta', 'warta', 'agenda', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak'], item.after || def.defaultAfter)}</select></label>
+          <label class="text-xs font-semibold">Urutan modul (0–33)<input type="number" min="0" max="33" step="1" data-public-module-field="order" data-module-id="${esc(def.id)}" value="${Number.isInteger(Number(item.order)) ? Number(item.order) : index}" ${canManage ? '' : 'disabled'} class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container-high bg-surface-container-lowest px-3" /></label>
+          <label class="text-xs font-semibold sm:col-span-2">Judul<input data-public-module-field="title" data-module-id="${esc(def.id)}" maxlength="140" value="${esc(item.title || '')}" ${canManage ? '' : 'disabled'} placeholder="Kosongkan untuk memakai judul modul" class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container-high bg-surface-container-lowest px-3" /></label>
+          <label class="text-xs font-semibold sm:col-span-2">Isi<textarea data-public-module-field="body" data-module-id="${esc(def.id)}" maxlength="1200" rows="3" ${canManage ? '' : 'disabled'} class="mt-1 w-full rounded-lg border border-surface-container-high bg-surface-container-lowest p-3" placeholder="Teks singkat untuk situs publik">${esc(item.body || '')}</textarea></label>
+          ${def.repeatable ? `<label class="text-xs font-semibold sm:col-span-2">Daftar rekaman (maks. 8)<textarea data-public-module-field="items" data-module-id="${esc(def.id)}" maxlength="24000" rows="4" ${canManage ? '' : 'disabled'} class="mt-1 w-full rounded-lg border border-surface-container-high bg-surface-container-lowest p-3 font-mono text-[11px]" placeholder="Judul | ringkasan | URL foto/video | teks alternatif">${esc(itemText)}</textarea><span class="mt-1 block text-[10px] text-on-surface-variant">Satu rekaman per baris: judul | ringkasan | URL media | teks alternatif. Untuk video, URL media menjadi tombol tontonan.</span></label>` : ''}
+          <label class="text-xs font-semibold">Foto (URL HTTPS atau path lokal)<input data-public-module-field="image_url" data-module-id="${esc(def.id)}" maxlength="1000" value="${esc(item.image_url || '')}" ${canManage ? '' : 'disabled'} class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container-high bg-surface-container-lowest px-3" /></label>
+          <label class="text-xs font-semibold">Teks alternatif<input data-public-module-field="image_alt" data-module-id="${esc(def.id)}" maxlength="200" value="${esc(item.image_alt || '')}" ${canManage ? '' : 'disabled'} class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container-high bg-surface-container-lowest px-3" /></label>
+        </div>
+      </details>`;
+    };
+    const groups = [...new Set(catalog.map(item => item.group))];
+    return `<section class="rounded-xl border border-surface-container bg-surface-container-low p-3 sm:p-4" aria-labelledby="public-module-editor-title">
+          <div><h4 id="public-module-editor-title" class="text-xs font-bold text-primary">Editor Beranda · 34 modul</h4><p class="mt-1 text-[11px] text-on-surface-variant">Atur konten teks/foto, sumber, tata letak dan posisi per modul. Gunakan ulang gambar publik dari pustaka media wilayah. Sumber layanan transaksi tetap tunduk pada aturan modul layanan.</p></div>
+      <div class="mt-3 grid gap-2 rounded-lg border border-surface-container-high bg-surface-container-lowest p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <label class="text-xs font-semibold">Pustaka media wilayah · gambar publik
+          <select id="public-cms-media-select" class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container-high bg-white px-2" ${canManage ? '' : 'disabled'}><option value="">${cmsMediaLoadedScope === currentSettingsScope ? (mediaOptions ? 'Pilih gambar…' : 'Belum ada gambar publik') : 'Pustaka belum dimuat'}</option>${mediaOptions}</select>
+          <span data-public-media-status class="mt-1 block text-[10px] text-on-surface-variant">${cmsMediaLoadedScope === currentSettingsScope ? `${cmsMediaItems.length} gambar aman untuk situs wilayah ini.` : 'Daftar memeriksa folder 06_ASSET_CMS dan hanya mengambil gambar dengan akses publik.'}</span>
+        </label>
+        <div class="flex flex-wrap gap-2">
+          <button id="btn-load-cms-media" type="button" class="min-h-[44px] rounded-lg border border-primary px-3 text-xs font-bold text-primary" ${canManage ? '' : 'disabled'}>${cmsMediaLoadingScope === currentSettingsScope ? 'Memuat…' : 'Muat media'}</button>
+          <button id="btn-use-cms-media" type="button" class="min-h-[44px] rounded-lg bg-primary px-3 text-xs font-bold text-white" ${canManage ? '' : 'disabled'}>Pakai di modul</button>
+        </div>
+        <div class="grid gap-2 rounded-lg border border-surface-container-high bg-surface-container-low p-3 sm:col-span-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
+          <label class="text-xs font-semibold">Ganti semua pemakaian aset terpilih dengan
+            <select id="public-cms-media-replacement" class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container-high bg-white px-2" ${canManage ? '' : 'disabled'}><option value="">Pilih gambar pengganti…</option>${mediaOptions}</select>
+          </label>
+          <button id="btn-replace-cms-media-references" type="button" class="min-h-[44px] rounded-lg border border-primary px-3 text-xs font-bold text-primary" ${canManage ? '' : 'disabled'}>Ganti semua pemakaian</button>
+          ${isSuperadmin ? '<button id="btn-revoke-cms-media-public" type="button" class="min-h-[44px] rounded-lg border border-rose-700 px-3 text-xs font-bold text-rose-800">Cabut akses publik</button>' : ''}
+          <p class="text-[10px] text-on-surface-variant sm:col-span-3">Penggantian mencakup branding, modul aktif/draf, dan konten editorial pada wilayah ini. Pencabutan akses membuat tautan publik lama berhenti berfungsi dan ditolak bila masih ada pemakaian aktif/draf di wilayah mana pun.</p>
+        </div>
+        <div class="grid gap-2 sm:col-span-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <label class="text-xs font-semibold">Modul tujuan<select id="public-cms-media-target" class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container-high bg-white px-2" ${canManage ? '' : 'disabled'}>${catalog.map(def => `<option value="${esc(def.id)}">${esc(def.label)}</option>`).join('')}</select></label>
+          <label class="text-xs font-semibold">Penempatan<select id="public-cms-media-mode" class="mt-1 min-h-[44px] w-full rounded-lg border border-surface-container-high bg-white px-2" ${canManage ? '' : 'disabled'}><option value="cover">Foto modul</option><option value="item">Tambah ke daftar foto/agenda</option></select></label>
+        </div>
+      </div>
+      <input type="hidden" id="pub-module-layout" value="${esc(JSON.stringify(ordered.map((def, index) => byId.get(def.id) || { id: def.id, order: index, visible: false, source: 'tenant', layout: 'standard', after: def.defaultAfter, title: '', body: '', image_url: '', image_alt: '' })))}" />
+      <div class="mt-3 flex flex-wrap items-center gap-2"><button id="btn-preview-public-modules" type="button" class="min-h-[44px] rounded-lg border border-primary px-4 py-2 text-xs font-bold text-primary">Pratinjau draf di portal</button><span class="text-[11px] text-on-surface-variant">Pratinjau hanya muncul di portal ini dan tidak menerbitkan konten.</span></div>
+      <div id="public-module-preview" class="mt-3 grid gap-3" aria-live="polite" aria-label="Pratinjau modul situs publik"></div>
+      <section class="mt-4 rounded-xl border border-surface-container-high bg-surface-container-lowest p-3 sm:p-4" aria-label="Audit tautan dan media publik">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div><h4 class="text-sm font-bold text-primary">Audit tautan &amp; media</h4><p class="mt-1 text-[11px] text-on-surface-variant">Memeriksa rute internal, referensi file Drive, dan akses publik. Tautan eksternal ditandai untuk pemeriksaan manual; server tidak mengunjungi URL dari konten.</p></div>
+          <button id="btn-audit-public-references" type="button" class="min-h-[44px] shrink-0 rounded-lg bg-primary px-3 text-xs font-bold text-white" ${canManage ? '' : 'disabled'}>${publicHealthAuditBusy ? 'Memeriksa…' : 'Jalankan audit'}</button>
+        </div>
+        <div id="public-reference-health-results" class="mt-3" aria-live="polite">${publicHealthAuditScope === String(currentSettingsScope) ? renderPublicReferenceHealth() : '<p class="text-xs text-on-surface-variant">Belum ada pemeriksaan untuk wilayah ini.</p>'}</div>
+      </section>
+      <div class="mt-3 grid gap-3">${groups.map(group => `<details class="rounded-xl border border-surface-container bg-surface-container-lowest"><summary class="min-h-[44px] cursor-pointer px-3 py-3 text-xs font-bold text-primary">${esc(group)} · ${catalog.filter(item => item.group === group).length}</summary><div class="grid gap-2 px-2 pb-2">${ordered.map((def, index) => ({ def, index })).filter(entry => entry.def.group === group).map(entry => makeRow(entry.def, entry.index)).join('')}</div></details>`).join('')}</div>
+    </section>`;
+  }
+
+  async function loadCmsMediaLibrary(scope) {
+    const targetScope = String(scope || currentSettingsScope || 'DPP_PUSAT');
+    if (cmsMediaLoadingScope) return;
+    cmsMediaLoadingScope = targetScope;
+    const button = document.getElementById('btn-load-cms-media');
+    const status = document.querySelector('[data-public-media-status]');
+    if (button) { button.disabled = true; button.textContent = 'Memuat…'; }
+    if (status) status.textContent = 'Memeriksa aset publik di wilayah ini…';
+    try {
+      const response = await Repo.call('getCmsMediaLibrary', { wilayah_id: targetScope });
+      if (!response || !response.ok) throw new Error((response && response.error) || 'Pustaka media tidak dapat dimuat.');
+      cmsMediaItems = Array.isArray(response.data?.files) ? response.data.files.filter(file => file && file.wilayah_id === targetScope && /^image\/(?:jpeg|png|webp)$/.test(String(file.mime_type || '')) && /^https:\/\/drive\.google\.com\/uc\?export=view&id=[A-Za-z0-9_-]+$/.test(String(file.url || ''))) : [];
+      cmsMediaLoadedScope = targetScope;
+      if (targetScope === currentSettingsScope) {
+        const select = document.getElementById('public-cms-media-select');
+        if (select) select.innerHTML = `<option value="">${cmsMediaItems.length ? 'Pilih gambar…' : 'Belum ada gambar publik'}</option>${cmsMediaItems.map(file => `<option value="${esc(file.file_id)}">${esc(file.name)} · ${esc(file.mime_type)}</option>`).join('')}`;
+        const replacement = document.getElementById('public-cms-media-replacement');
+        if (replacement) replacement.innerHTML = `<option value="">Pilih gambar pengganti…</option>${cmsMediaItems.map(file => `<option value="${esc(file.file_id)}">${esc(file.name)} · ${esc(file.mime_type)}</option>`).join('')}`;
+        if (status) status.textContent = `${cmsMediaItems.length} gambar aman untuk situs wilayah ini.`;
+      }
+    } catch (err) {
+      cmsMediaItems = [];
+      cmsMediaLoadedScope = '';
+      if (status) status.textContent = err && err.message ? err.message : 'Pustaka media gagal dimuat.';
+      App.showToast(err && err.message ? err.message : 'Pustaka media gagal dimuat.', 'error');
+    } finally {
+      cmsMediaLoadingScope = '';
+      if (button) { button.disabled = false; button.textContent = 'Muat media'; }
+    }
+  }
+
+  function renderPublicReferenceHealth() {
+    if (!publicHealthAudit) return '<p class="text-xs text-on-surface-variant">Belum ada pemeriksaan untuk wilayah ini.</p>';
+    const issues = Array.isArray(publicHealthAudit.issues) ? publicHealthAudit.issues : [];
+    const manualChecks = Array.isArray(publicHealthAudit.manual_checks) ? publicHealthAudit.manual_checks : [];
+    const tasks = Array.isArray(publicHealthAudit.tasks) ? publicHealthAudit.tasks : [];
+    const taskByKey = new Map(tasks.map(task => [String(task.issue_key || ''), task]));
+    return `<div class="grid gap-3">
+      <div class="rounded-lg border ${issues.length ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-emerald-200 bg-emerald-50 text-emerald-950'} p-3 text-xs"><strong>${issues.length ? `${issues.length} temuan perlu ditangani` : 'Tidak ada temuan internal'}</strong><span class="ml-1">· ${manualChecks.length} tautan eksternal perlu pemeriksaan manual</span><span class="block mt-1 text-[10px]">Pemeriksaan terakhir: ${esc(publicHealthAudit.checked_at || '-')}</span></div>
+      ${issues.length ? `<div class="grid gap-2">${issues.map(issue => {
+        const task = taskByKey.get(String(issue.issue_key || ''));
+        return `<article class="rounded-lg border border-surface-container-high p-3 text-xs"><div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"><div class="min-w-0"><strong class="text-on-surface">${esc(issue.title)}</strong><span class="ml-2 rounded bg-surface-container px-2 py-0.5 text-[10px] font-bold">${esc(issue.issue_type)}</span><p class="mt-1 break-all font-mono text-[10px] text-on-surface-variant">${esc(issue.target_ref)}</p><p class="mt-1 text-on-surface-variant">${esc(issue.location)} · ${esc(issue.fix_hint)}</p></div>${task ? `<span class="shrink-0 rounded-full bg-surface-container px-2 py-1 text-[10px] font-bold">${esc(task.status)} · ${esc(task.owner)}</span>` : `<button type="button" data-create-public-health-task="${esc(issue.issue_key)}" class="min-h-[40px] shrink-0 rounded-lg border border-primary px-3 text-[11px] font-bold text-primary">Tugaskan ke saya</button>`}</div></article>`;
+      }).join('')}</div>` : ''}
+      ${manualChecks.length ? `<details class="rounded-lg border border-surface-container p-3"><summary class="min-h-[40px] cursor-pointer text-xs font-bold text-primary">Tautan eksternal · pemeriksaan manual (${manualChecks.length})</summary><ul class="mt-2 grid gap-2">${manualChecks.map(item => `<li class="rounded border border-surface-container p-2 text-[10px]"><strong>${esc(item.title)}</strong><span class="block break-all font-mono">${esc(item.url)}</span><span>${esc(item.location)} · ${esc(item.reason)}</span></li>`).join('')}</ul></details>` : ''}
+      ${tasks.length ? `<div><h5 class="mb-2 text-xs font-bold text-primary">Tugas tindak lanjut</h5><div class="grid gap-2">${tasks.map(task => `<article class="flex flex-col gap-2 rounded-lg border border-surface-container p-3 text-xs sm:flex-row sm:items-center sm:justify-between"><div><strong>${esc(task.title)}</strong><span class="ml-2">${esc(task.status)} · ${esc(task.owner)}</span><span class="block break-all font-mono text-[10px] text-on-surface-variant">${esc(task.target_ref)}</span></div>${task.status === 'OPEN' ? `<button type="button" data-progress-public-health-task="${esc(task.id)}" class="min-h-[40px] rounded-lg border border-primary px-3 text-[11px] font-bold text-primary">Mulai perbaikan</button>` : ''}</article>`).join('')}</div></div>` : ''}
+    </div>`;
+  }
+
+  async function runPublicReferenceAudit(scope) {
+    const targetScope = String(scope || currentSettingsScope || 'DPP_PUSAT');
+    if (publicHealthAuditBusy) return;
+    publicHealthAuditBusy = true;
+    const host = document.getElementById('public-reference-health-results');
+    const button = document.getElementById('btn-audit-public-references');
+    if (button) { button.disabled = true; button.textContent = 'Memeriksa…'; }
+    if (host) host.innerHTML = '<p class="text-xs text-on-surface-variant">Memeriksa rute tenant dan status aset Drive…</p>';
+    try {
+      const result = await Repo.call('auditPublicReferences', { wilayah_id: targetScope });
+      if (!result || !result.ok) throw new Error(result?.error || 'Audit tautan dan media gagal.');
+      publicHealthAudit = result.data;
+      publicHealthAuditScope = targetScope;
+      if (host && targetScope === String(currentSettingsScope)) host.innerHTML = renderPublicReferenceHealth();
+    } catch (error) {
+      if (host) host.innerHTML = `<p role="alert" class="rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900">${esc(error?.message || 'Audit tautan dan media gagal.')}</p>`;
+      App.showToast(error?.message || 'Audit tautan dan media gagal.', 'error');
+    } finally {
+      publicHealthAuditBusy = false;
+      if (button) { button.disabled = false; button.textContent = 'Jalankan audit'; }
+    }
+  }
+
+  async function createPublicHealthTask(issueKey) {
+    const issue = (publicHealthAudit?.issues || []).find(item => String(item.issue_key) === String(issueKey));
+    const currentUser = Auth.getCurrentUser();
+    if (!issue || !currentUser?.username) return App.showToast('Temuan audit atau sesi pengurus tidak tersedia.', 'error');
+    const result = await Repo.call('savePublicHealthTask', { wilayah_id: currentSettingsScope, issue_key: issue.issue_key, issue_type: issue.issue_type, target_ref: issue.target_ref, title: issue.title, owner: currentUser.username });
+    if (!result || !result.ok) return App.showToast(result?.error || 'Tugas gagal dibuat.', 'error');
+    App.showToast(result.data?.message || 'Tugas ditetapkan ke akun Anda.');
+    await runPublicReferenceAudit(currentSettingsScope);
+  }
+
+  async function updatePublicHealthTask(taskId) {
+    const currentUser = Auth.getCurrentUser();
+    const result = await Repo.call('updatePublicHealthTask', { task_id: taskId, status: 'IN_PROGRESS', owner: currentUser?.username || '' });
+    if (!result || !result.ok) return App.showToast(result?.error || 'Tugas gagal diperbarui.', 'error');
+    App.showToast(result.data?.message || 'Tugas dimulai.');
+    await runPublicReferenceAudit(currentSettingsScope);
+  }
+
+  async function replaceCmsMediaReferences() {
+    const sourceId = String(document.getElementById('public-cms-media-select')?.value || '');
+    const targetId = String(document.getElementById('public-cms-media-replacement')?.value || '');
+    if (!sourceId || !targetId || sourceId === targetId) return App.showToast('Pilih aset sumber dan gambar pengganti yang berbeda.', 'warning');
+    const button = document.getElementById('btn-replace-cms-media-references');
+    if (button) { button.disabled = true; button.textContent = 'Mengganti…'; }
+    try {
+      const response = await Repo.call('replaceCmsMediaReferences', { wilayah_id: currentSettingsScope, source_file_id: sourceId, target_file_id: targetId });
+      if (!response || !response.ok) throw new Error(response?.error || 'Penggantian aset gagal.');
+      await loadCmsMediaLibrary(currentSettingsScope);
+      const source = cmsMediaItems.find(file => file.file_id === sourceId);
+      const status = document.querySelector('[data-public-media-status]');
+      if (status) status.textContent = `${response.data.changed_settings} pengaturan modul dan ${response.data.changed_editorial} konten editorial diperbarui. Periksa pratinjau lalu simpan/publikasikan draf bila diperlukan.`;
+      App.showToast(response.data?.message || 'Pemakaian aset diganti.');
+    } catch (error) {
+      App.showToast(error?.message || 'Penggantian aset gagal.', 'error');
+    } finally {
+      if (button) { button.disabled = false; button.textContent = 'Ganti semua pemakaian'; }
+    }
+  }
+
+  async function revokeCmsMediaPublicAccess() {
+    const fileId = String(document.getElementById('public-cms-media-select')?.value || '');
+    if (!fileId) return App.showToast('Pilih aset yang akan dicabut akses publiknya.', 'warning');
+    const file = cmsMediaItems.find(item => item.file_id === fileId);
+    if (Number(file?.usage_count) > 0) return App.showToast('Ganti semua pemakaian terkontrol aset ini terlebih dahulu.', 'warning');
+    const button = document.getElementById('btn-revoke-cms-media-public');
+    if (button) { button.disabled = true; button.textContent = 'Memeriksa…'; }
+    try {
+      const response = await Repo.call('revokeCmsMediaPublicAccess', { wilayah_id: currentSettingsScope, file_id: fileId });
+      if (!response || !response.ok) {
+        const count = Number(response?.data?.usage_count) || 0;
+        throw new Error(count ? `Aset masih dipakai ${count} kali di data terkendali. Ganti pemakaian tersebut dahulu.` : (response?.error || 'Pencabutan akses gagal.'));
+      }
+      await loadCmsMediaLibrary(currentSettingsScope);
+      App.showToast(response.data?.message || 'Akses publik aset dicabut.');
+    } catch (error) {
+      App.showToast(error?.message || 'Pencabutan akses gagal.', 'error');
+    } finally {
+      if (button) { button.disabled = false; button.textContent = 'Cabut akses publik'; }
+    }
+  }
+
+  function useCmsMediaInModule() {
+    const select = document.getElementById('public-cms-media-select');
+    const target = document.getElementById('public-cms-media-target');
+    const mode = document.getElementById('public-cms-media-mode');
+    const file = cmsMediaItems.find(item => String(item.file_id) === String(select?.value || '') && String(item.wilayah_id) === String(currentSettingsScope || 'DPP_PUSAT'));
+    const moduleId = String(target?.value || '');
+    const moduleRow = document.querySelector(`[data-public-module-row="${CSS.escape(moduleId)}"]`);
+    if (!file || !moduleRow) { App.showToast('Muat lalu pilih gambar dan modul tujuan.', 'error'); return; }
+    const title = String(file.name || 'Foto kegiatan').replace(/\.[^.]+$/, '').replace(/[|\r\n]/g, ' ').trim().slice(0, 120) || 'Foto kegiatan';
+    if (mode?.value === 'item') {
+      const input = moduleRow.querySelector(`[data-public-module-field="items"][data-module-id="${CSS.escape(moduleId)}"]`);
+      if (!input) { App.showToast('Modul tujuan tidak menerima daftar rekaman.', 'error'); return; }
+      const rows = String(input.value || '').split(/\r?\n/).filter(Boolean);
+      if (rows.length >= 8) { App.showToast('Daftar modul sudah mencapai batas 8 rekaman.', 'error'); return; }
+      rows.push(`${title} | | ${file.url} | ${title}`);
+      input.value = rows.join('\n');
+    } else {
+      const input = moduleRow.querySelector(`[data-public-module-field="image_url"][data-module-id="${CSS.escape(moduleId)}"]`);
+      const alt = moduleRow.querySelector(`[data-public-module-field="image_alt"][data-module-id="${CSS.escape(moduleId)}"]`);
+      if (!input) { App.showToast('Foto modul tidak tersedia pada modul tujuan.', 'error'); return; }
+      input.value = file.url;
+      if (alt && !alt.value.trim()) alt.value = title;
+    }
+    App.showToast(`Media dipasang pada modul ${moduleId}. Simpan kontrol publik untuk menyimpan draf.`);
+  }
+
+  function previewPublicModules() {
+    const host = document.getElementById('public-module-preview');
+    if (!host) return;
+    const catalog = Array.isArray(window.PublicModuleCatalog) ? window.PublicModuleCatalog : [];
+    const definitions = new Map(catalog.map(item => [item.id, item]));
+    const modules = collectPublicControlsForm().module_layout
+      .filter(item => item && item.visible && definitions.has(item.id))
+      .sort((a, b) => Number(a.order) - Number(b.order));
+    host.replaceChildren();
+    if (!modules.length) {
+      const empty = document.createElement('p');
+      empty.className = 'rounded-xl border border-dashed border-surface-container-high bg-surface-container-lowest p-4 text-xs text-on-surface-variant';
+      empty.textContent = 'Belum ada modul yang diaktifkan untuk pratinjau.';
+      host.appendChild(empty);
+      return;
+    }
+    modules.forEach(item => {
+      const definition = definitions.get(item.id);
+      const card = document.createElement('article');
+      const layoutClass = item.layout === 'feature' ? 'border-l-4 border-primary' : item.layout === 'list' ? 'flex flex-col' : '';
+      card.className = `rounded-xl border border-surface-container-high bg-surface-container-lowest p-4 ${layoutClass}`;
+      card.dataset.previewModule = item.id;
+      const heading = document.createElement('h3');
+      heading.className = 'font-bold text-primary';
+      heading.textContent = String(item.title || definition.label || 'Informasi APII');
+      const body = document.createElement('p');
+      body.className = 'mt-2 whitespace-pre-wrap text-sm text-on-surface-variant';
+      body.textContent = String(item.body || 'Belum ada isi untuk modul ini.');
+      card.append(heading, body);
+      const imageUrl = String(item.image_url || '').trim();
+      const isLocalSafe = /^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@%/-]+$/.test(imageUrl) && !/(^|\/)\.\.(?:\/|$)/.test(imageUrl) && !imageUrl.startsWith('//');
+      let isHttpsSafe = false;
+      try {
+        const parsed = new URL(imageUrl);
+        isHttpsSafe = parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+      } catch (_error) {}
+      if (imageUrl && (isLocalSafe || isHttpsSafe)) {
+        const image = document.createElement('img');
+        image.src = imageUrl;
+        image.alt = String(item.image_alt || item.title || definition.label || 'Foto modul');
+        image.loading = 'lazy';
+        image.className = 'mt-3 max-h-64 w-full rounded-lg object-cover';
+        card.prepend(image);
+      }
+      (Array.isArray(item.items) ? item.items : []).forEach(entry => {
+        const entryCard = document.createElement('div');
+        entryCard.className = 'mt-3 rounded-lg border border-surface-container-high p-3';
+        const entryHeading = document.createElement('h4');
+        entryHeading.className = 'font-semibold text-on-surface';
+        entryHeading.textContent = String(entry.title || 'Rekaman');
+        entryCard.appendChild(entryHeading);
+        if (entry.body) {
+          const entryBody = document.createElement('p');
+          entryBody.className = 'mt-1 whitespace-pre-wrap text-sm text-on-surface-variant';
+          entryBody.textContent = String(entry.body);
+          entryCard.appendChild(entryBody);
+        }
+        const mediaUrl = String(entry.media_url || '').trim();
+        let mediaSafe = /^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@%/-]+$/.test(mediaUrl) && !/(^|\/)\.\.(?:\/|$)/.test(mediaUrl) && !mediaUrl.startsWith('//');
+        try { const parsed = new URL(mediaUrl); mediaSafe = mediaSafe || (parsed.protocol === 'https:' && !parsed.username && !parsed.password); } catch (_error) {}
+        if (mediaUrl && mediaSafe && item.id === 'galeri_video') {
+          const link = document.createElement('a');
+          link.href = mediaUrl;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.className = 'mt-2 inline-flex min-h-[44px] items-center font-semibold text-primary underline';
+          link.textContent = 'Tonton video';
+          entryCard.appendChild(link);
+        } else if (mediaUrl && mediaSafe) {
+          const previewImage = document.createElement('img');
+          previewImage.src = mediaUrl;
+          previewImage.alt = String(entry.image_alt || entry.title || 'Foto rekaman');
+          previewImage.loading = 'lazy';
+          previewImage.className = 'mt-2 max-h-48 w-full rounded-lg object-cover';
+          entryCard.appendChild(previewImage);
+        }
+        card.appendChild(entryCard);
+      });
+      host.appendChild(card);
+    });
+  }
+
+  function renderPublicControlsCard(isSuperadmin, scope) {
+    const currentUser = Auth.getCurrentUser();
+    const canSubmitBrandDraft = Boolean(currentUser && currentUser.role === 'ketua_divisi' && String(currentUser.divisi || '').toLowerCase() === 'humas');
+    const canManagePublicFeatures = Boolean(isSuperadmin || canSubmitBrandDraft);
+    const audits = State.getSettingsAudit();
+    const moduleHistory = audits.map((audit, index) => ({ audit, index })).filter(item => item.audit.key === 'PUBLIC_MODULE_LAYOUT' && String(item.audit.wilayahId || 'DPP_PUSAT') === String(scope || 'DPP_PUSAT')).slice(0, 5);
     const pc = (typeof State !== 'undefined' && typeof State.getPublicControls === 'function')
-      ? State.getPublicControls()
+      ? State.getPublicControls(scope)
       : {
           show_verifikasi: false,
           show_profil: true,
           show_warta: true,
           show_agenda: true,
           show_infaq: true,
+          show_donasi: true,
+          show_transparansi: true,
+          show_daftar: true,
           show_peta: true,
           show_konsultasi: true,
           show_advokasi: true,
           show_kontak: true,
           kta_status: 'BUKA',
           kta_message: '',
-          section_copy: {}
+          site_status: 'ACTIVE',
+          site_status_message: '',
+          section_copy: {},
+          branding: { logo_url: '', logo_dark_url: '', favicon_url: '', primary_color: '#155C39', secondary_color: '#0F4A2E', accent_color: '#C7A34A', surface_color: '#FAFAF7', font_family: 'Jost' }
         };
     const sc = pc.section_copy || {};
+    const brandingDraft = pc.branding_draft || {};
+    const hasBrandingDraft = Boolean(brandingDraft.logo_url || brandingDraft.logo_dark_url || brandingDraft.favicon_url || brandingDraft.primary_color || brandingDraft.secondary_color || brandingDraft.accent_color || brandingDraft.surface_color);
+    const branding = canSubmitBrandDraft && hasBrandingDraft ? brandingDraft : (pc.branding || {});
+    const brandingHistory = audits.map((audit, index) => ({ audit, index }))
+      .filter(item => item.audit.key === 'PUBLIC_BRANDING' && String(item.audit.wilayahId || 'DPP_PUSAT') === String(scope || 'DPP_PUSAT'))
+      .slice(0, 5);
     const ktaOptions = [
       { code: 'BUKA', label: 'Buka (Aktif)' },
       { code: 'PENDING', label: 'Pending (Ditunda)' },
@@ -1320,11 +2382,13 @@ window.AppWorkspaces.sistem = (() => {
       { id: 'pub-toggle-peta', key: 'show_peta', label: 'Peta Dakwah & Sebaran DPW' },
       { id: 'pub-toggle-warta', key: 'show_warta', label: 'Warta & Maklumat' },
       { id: 'pub-toggle-agenda', key: 'show_agenda', label: 'Agenda & RSVP' },
-      { id: 'pub-toggle-infaq', key: 'show_infaq', label: 'Infaq, Wakaf & Transparansi Kas' },
+      { id: 'pub-toggle-donasi', key: 'show_donasi', label: 'Donasi Program, Infaq & Wakaf', description: 'Mengatur program donasi dan alur penyaluran dana.' },
+      { id: 'pub-toggle-transparansi', key: 'show_transparansi', label: 'Transparansi Kas & Kwitansi', description: 'Mengatur ringkasan saldo kas dan bukti transaksi.' },
+      { id: 'pub-toggle-daftar', key: 'show_daftar', label: 'Bagian Pendaftaran KTA', description: 'Jika dimatikan, formulir disembunyikan dan pengajuan baru ditolak meski statusnya Buka.' },
       { id: 'pub-toggle-konsultasi', key: 'show_konsultasi', label: 'Konsultasi Akidah & Syariah' },
       { id: 'pub-toggle-advokasi', key: 'show_advokasi', label: 'Layanan Advokasi LBH' },
       { id: 'pub-toggle-verifikasi', key: 'show_verifikasi', label: 'Cek Surat & KTA (Verifikasi)' },
-      { id: 'pub-toggle-kontak', key: 'show_kontak', label: 'Kontak & Kebijakan Privasi' }
+      { id: 'pub-toggle-kontak', key: 'show_kontak', label: 'Kontak Resmi' }
     ];
     const headingInputs = [
       { id: 'pub-copy-profil-heading', key: 'profil_heading', label: 'Judul Bagian Profil' },
@@ -1347,18 +2411,34 @@ window.AppWorkspaces.sistem = (() => {
               <span class="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">public</span>
               <h3 class="font-display font-bold text-sm text-primary">Kontrol Tampilan &amp; Fitur Website Publik</h3>
             </div>
-            <p class="text-xs text-on-surface-variant mt-0.5">Atur pendaftaran KTA, bagian yang tampil, dan teks halaman publik.</p>
+            <p class="text-xs text-on-surface-variant mt-0.5">Atur situs publik ${esc(scope || 'DPP_PUSAT')}. Pengaturan DPW mengikuti DPP sampai diganti.</p>
           </div>
-          ${isSuperadmin ? `
+          ${canManagePublicFeatures ? `
             <button type="button" id="btn-save-public-controls" class="min-h-[44px] px-4 py-2 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow flex items-center justify-center gap-1.5 shrink-0 transition-all">
               <span class="material-symbols-outlined text-[16px]" aria-hidden="true">save</span>
-              <span>Simpan Kontrol Publik</span>
+              <span>${isSuperadmin ? 'Simpan Kontrol Publik' : 'Simpan Fitur Wilayah'}</span>
             </button>
+          ` : canSubmitBrandDraft ? `
+            <div class="flex flex-wrap gap-2"><button type="button" id="btn-save-public-section-order" class="min-h-[44px] px-3 py-2 rounded-xl border border-primary text-primary font-bold text-xs inline-flex items-center gap-1.5"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">swap_vert</span><span>Simpan urutan bagian</span></button><button type="button" id="btn-submit-branding-draft" class="min-h-[44px] px-4 py-2 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow flex items-center justify-center gap-1.5 shrink-0 transition-all"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">send</span><span>Kirim Draf Identitas</span></button></div>
           ` : ''}
         </div>
 
         <!-- (a) Status Daftar KTA -->
         <div class="p-3.5 rounded-xl bg-surface-container-low border border-surface-container flex flex-col gap-3">
+          ${isSuperadmin ? `
+            <div class="border-b border-surface-container pb-3 mb-1">
+              <label for="pub-ctrl-site-status" class="block text-xs font-bold text-primary">Status situs wilayah</label>
+              <p class="text-[11px] text-on-surface-variant mt-0.5">Kontrol situs penuh untuk status persiapan, pemeliharaan, atau pembekuan. Seluruh konten, formulir, dan instruksi pembayaran publik disembunyikan serta endpoint pengiriman ditolak.</p>
+              <select id="pub-ctrl-site-status" class="mt-2 w-full min-h-[44px] px-3 rounded-xl bg-surface-container-lowest border border-surface-container-high text-xs">
+                <option value="ACTIVE" ${(pc.site_status || 'ACTIVE') === 'ACTIVE' ? 'selected' : ''}>Aktif</option>
+                <option value="PREPARATION" ${pc.site_status === 'PREPARATION' ? 'selected' : ''}>Persiapan</option>
+                <option value="MAINTENANCE" ${pc.site_status === 'MAINTENANCE' ? 'selected' : ''}>Pemeliharaan</option>
+                <option value="FROZEN" ${pc.site_status === 'FROZEN' ? 'selected' : ''}>Dibekukan</option>
+              </select>
+              <label for="pub-ctrl-site-status-message" class="block text-[11px] font-bold text-on-surface mt-2 mb-1">Pesan untuk pengunjung</label>
+              <input type="text" id="pub-ctrl-site-status-message" maxlength="240" value="${esc(pc.site_status_message || '')}" placeholder="Contoh: Situs sedang diperbarui. Silakan kembali nanti." class="w-full min-h-[44px] px-3 py-2 rounded-xl bg-surface-container-lowest border border-surface-container-high text-xs" />
+            </div>
+          ` : ''}
           <div>
             <span class="block text-xs font-bold text-primary">1. Status Pendaftaran KTA Publik</span>
             <span class="text-[11px] text-on-surface-variant">Pilih apakah formulir daftar KTA terbuka, ditunda sementara, atau ditutup.</span>
@@ -1367,13 +2447,13 @@ window.AppWorkspaces.sistem = (() => {
           <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Status Pendaftaran KTA Publik">
             ${ktaOptions.map(opt => {
               const isSelected = (pc.kta_status || 'BUKA') === opt.code;
-              let cls = 'min-h-[44px] px-4 py-2 text-xs font-semibold border border-[#1B1712] bg-[#FAF6EC] hover:bg-[#F2ECDC] text-[#1B1712] transition-colors';
+              let cls = 'min-h-[44px] px-4 py-2 text-xs font-semibold border border-[#1F2937] bg-[#FFFFFF] hover:bg-[#F3F5F3] text-[#1F2937] transition-colors';
               if (isSelected) {
                 cls = opt.code === 'BUKA'
-                  ? 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#1E6B2E] bg-[#143D17] text-[#FAF6EC] shadow-btn transition-colors'
+                  ? 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#1E6B2E] bg-[#143D17] text-[#FFFFFF] shadow-btn transition-colors'
                   : (opt.code === 'PENDING'
-                    ? 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#A67C52] bg-[#7A4B12] text-[#FAF6EC] shadow-btn transition-colors'
-                    : 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#B3261E] bg-[#9A2121] text-[#FAF6EC] shadow-btn transition-colors');
+                    ? 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#D9E2DC] bg-[#7A4B12] text-[#FFFFFF] shadow-btn transition-colors'
+                    : 'min-h-[44px] px-4 py-2 text-xs font-bold border-2 border-[#B3261E] bg-[#9A2121] text-[#FFFFFF] shadow-btn transition-colors');
               }
               return `
                 <button type="button" role="radio" aria-checked="${isSelected ? 'true' : 'false'}" data-pub-kta-status="${opt.code}" ${isSuperadmin ? '' : 'disabled'} class="${cls}">
@@ -1386,6 +2466,69 @@ window.AppWorkspaces.sistem = (() => {
             <label for="pub-ctrl-kta-message" class="block text-[11px] font-bold text-on-surface mb-1">Pesan Pemberitahuan (Untuk Status Pending / Tutup)</label>
             <input type="text" id="pub-ctrl-kta-message" value="${esc(pc.kta_message || '')}" ${isSuperadmin ? '' : 'disabled'} placeholder="Contoh: Pendaftaran KTA sedang ditunda sementara hingga rapat kerja selesai." class="w-full min-h-[44px] px-3 py-2 rounded-xl bg-surface-container-lowest border border-surface-container-high text-xs" />
           </div>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-surface-container-low border border-surface-container flex flex-col gap-3">
+          <div>
+            <span class="block text-xs font-bold text-primary">Identitas visual situs wilayah</span>
+            <span class="text-[11px] text-on-surface-variant">Logo dan palet situs publik. Kosongkan logo DPW untuk mengikuti logo DPP. Gunakan URL HTTPS atau path lokal aman.</span>
+          </div>
+          ${hasBrandingDraft ? `
+            <div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+              <strong>Draf identitas menunggu tinjauan.</strong> Tema aktif tetap digunakan sampai Superadmin menyetujuinya.
+              ${isSuperadmin ? `<div class="mt-2 flex flex-wrap gap-2"><button type="button" id="btn-approve-public-branding" class="min-h-[40px] px-3 rounded-lg bg-emerald-800 text-white font-bold">Setujui dan terapkan</button><button type="button" id="btn-reject-public-branding" class="min-h-[40px] px-3 rounded-lg border border-amber-700 font-bold">Hapus draf</button></div>` : ''}
+            </div>
+          ` : ''}
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="sm:col-span-2">
+              <label for="pub-brand-logo-url" class="block text-[11px] font-bold text-on-surface mb-1">URL logo publik</label>
+              <input type="text" inputmode="url" id="pub-brand-logo-url" value="${esc(branding.logo_url || '')}" ${isSuperadmin || canSubmitBrandDraft ? '' : 'disabled'} placeholder="https://... atau ./media/logo-dpw.png" maxlength="1000" class="w-full min-h-[44px] px-3 py-2 rounded-xl bg-surface-container-lowest border border-surface-container-high text-xs" />
+              <label for="pub-brand-favicon-url" class="block text-[11px] font-bold text-on-surface mb-1 mt-3">URL favicon wilayah</label>
+              <input type="text" inputmode="url" id="pub-brand-favicon-url" value="${esc(branding.favicon_url || '')}" ${isSuperadmin || canSubmitBrandDraft ? '' : 'disabled'} placeholder="HTTPS atau path lokal; kosong untuk memakai logo" maxlength="1000" class="w-full min-h-[44px] px-3 py-2 rounded-xl bg-surface-container-lowest border border-surface-container-high text-xs" />
+              <label for="pub-brand-logo-dark-url" class="block text-[11px] font-bold text-on-surface mb-1 mt-3">URL logo untuk latar gelap</label>
+              <input type="text" inputmode="url" id="pub-brand-logo-dark-url" value="${esc(branding.logo_dark_url || '')}" ${isSuperadmin || canSubmitBrandDraft ? '' : 'disabled'} placeholder="HTTPS atau path lokal; digunakan pada bidang gelap" maxlength="1000" class="w-full min-h-[44px] px-3 py-2 rounded-xl bg-surface-container-lowest border border-surface-container-high text-xs" />
+              <label for="pub-brand-logo-dark-file" class="mt-2 min-h-[44px] px-3 py-2 rounded-xl bg-secondary text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${isSuperadmin || canSubmitBrandDraft ? '' : 'opacity-50 pointer-events-none'}"><span class="material-symbols-outlined text-[16px]" aria-hidden="true">upload</span><span>Unggah logo latar gelap</span><input type="file" id="pub-brand-logo-dark-file" accept="image/png,image/jpeg,image/webp" ${isSuperadmin || canSubmitBrandDraft ? '' : 'disabled'} class="sr-only" /></label>
+              <div class="mt-2 flex flex-wrap items-center gap-2">
+                <label for="pub-brand-logo-file" class="min-h-[44px] px-3 py-2 rounded-xl bg-primary text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${isSuperadmin || canSubmitBrandDraft ? '' : 'opacity-50 pointer-events-none'}">
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">upload</span><span>Pilih dan unggah logo</span>
+                  <input type="file" id="pub-brand-logo-file" accept="image/png,image/jpeg,image/webp" ${isSuperadmin || canSubmitBrandDraft ? '' : 'disabled'} class="sr-only" />
+                </label>
+                <span class="text-[10px] text-on-surface-variant">PNG, JPEG, WebP; dioptimasi hingga maksimal 500 KB dan disimpan sebagai aset publik wilayah.</span>
+              </div>
+              <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div class="rounded-xl border border-surface-container bg-surface-container-lowest p-3"><span class="block text-[10px] font-bold text-on-surface-variant mb-2">Pratinjau situs publik</span><div id="pub-brand-preview-shell" class="min-h-[64px] rounded-lg px-3 py-2 flex items-center gap-2" style="background:${esc(branding.primary_color || '#155C39')};color:#ffffff"><img id="pub-brand-preview" src="${esc(branding.logo_url || './logo_apii.png')}" alt="Pratinjau logo tenant" class="h-10 w-12 rounded bg-white object-contain p-1" /><strong class="text-xs">${esc(scope || 'Tenant')}</strong><span class="ml-auto rounded-full px-2 py-1 text-[10px] font-bold" style="background:${esc(branding.accent_color || '#C7A34A')};color:#1F2937">Beranda</span></div></div>
+                <div class="rounded-xl border border-surface-container bg-surface-container-lowest p-3"><span class="block text-[10px] font-bold text-on-surface-variant mb-2">Pratinjau Portal Pengurus</span><div id="pub-brand-portal-preview" class="min-h-[64px] rounded-lg border px-3 py-2 flex items-center gap-2" style="background:${esc(branding.surface_color || '#FAFAF7')};border-color:${esc(branding.accent_color || '#C7A34A')};color:${esc(branding.primary_color || '#155C39')}"><img src="${esc(branding.logo_url || './logo_apii.png')}" alt="Pratinjau logo portal" class="h-10 w-12 rounded bg-white object-contain p-1" /><strong class="text-xs">Portal ${esc(scope || 'Tenant')}</strong><span class="ml-auto rounded px-2 py-1 text-[10px] font-bold" style="background:${esc(branding.primary_color || '#155C39')};color:#fff">Menu</span></div></div>
+              </div>
+            </div>
+            ${[
+              { id: 'pub-brand-primary', key: 'primary_color', label: 'Warna utama', fallback: '#155C39' },
+              { id: 'pub-brand-secondary', key: 'secondary_color', label: 'Warna sekunder', fallback: '#0F4A2E' },
+              { id: 'pub-brand-accent', key: 'accent_color', label: 'Warna aksen', fallback: '#C7A34A' },
+              { id: 'pub-brand-surface', key: 'surface_color', label: 'Warna bidang', fallback: '#FAFAF7' }
+            ].map(item => `
+              <label for="${item.id}" class="flex items-center gap-3 p-2.5 rounded-xl border border-surface-container bg-surface-container-lowest cursor-pointer">
+                <input type="color" id="${item.id}" value="${esc(branding[item.key] || item.fallback)}" ${isSuperadmin || canSubmitBrandDraft ? '' : 'disabled'} class="h-11 w-12 p-1 rounded-lg border border-surface-container-high bg-white" />
+                <span class="min-w-0"><span class="block text-[11px] font-bold text-on-surface">${esc(item.label)}</span><span class="text-[10px] text-on-surface-variant">${esc(branding[item.key] || item.fallback)}</span></span>
+              </label>
+            `).join('')}
+            <label for="pub-brand-font-family" class="block p-2.5 rounded-xl border border-surface-container bg-surface-container-lowest text-[11px] font-bold text-on-surface">Tipografi situs dan portal
+              <select id="pub-brand-font-family" ${isSuperadmin || canSubmitBrandDraft ? '' : 'disabled'} class="mt-1 w-full min-h-[44px] px-3 rounded-lg border border-surface-container-high bg-white text-xs"><option value="Jost" ${(branding.font_family || 'Jost') === 'Jost' ? 'selected' : ''}>Jost · Sans</option><option value="Source Serif 4" ${branding.font_family === 'Source Serif 4' ? 'selected' : ''}>Source Serif 4 · Serif</option></select>
+            </label>
+          </div>
+          <div id="pub-brand-contrast-status" role="status" aria-live="polite" class="p-3 rounded-xl border border-surface-container text-[11px]"></div>
+          ${brandingHistory.length ? `
+            <div class="rounded-xl border border-surface-container bg-surface-container-lowest p-3">
+              <span class="block text-[11px] font-bold text-on-surface mb-2">Versi identitas sebelumnya</span>
+              <div class="flex flex-col gap-1.5">
+                ${brandingHistory.map(item => `
+                  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-t border-surface-container pt-2 text-[10px]">
+                    <span class="text-on-surface-variant">${esc(item.audit.changedBy)} · ${esc(App.util.formatTanggalDisplay(item.audit.timestamp))}</span>
+                    ${isSuperadmin ? `<button type="button" data-restore-public-branding="${item.index}" class="min-h-[40px] px-3 rounded-lg border border-surface-container-high text-primary font-bold">Pulihkan versi sebelumnya</button>` : ''}
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
         </div>
 
         <!-- (b) Toggle Bagian Halaman Publik -->
@@ -1401,17 +2544,37 @@ window.AppWorkspaces.sistem = (() => {
                 <label for="${item.id}" class="min-h-[48px] px-3 py-2 rounded-xl border border-surface-container-high bg-surface-container-low hover:bg-surface-container cursor-pointer flex items-center justify-between gap-2 transition-colors">
                   <div class="min-w-0 flex-1">
                     <span class="block text-xs font-semibold text-on-surface leading-snug">${esc(item.label)}</span>
-                    <span data-pub-toggle-state="${item.key}" class="${checked ? 'text-[10px] font-mono font-bold px-2 py-0.5 rounded-[3px] bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E] inline-block mt-1' : 'text-[10px] font-mono font-bold px-2 py-0.5 rounded-[3px] bg-[#F2ECDC] text-[#4A4238] border border-[#DCD5C2] inline-block mt-1'}">${checked ? 'Tampil' : 'Tersembunyi'}</span>
+                    ${item.description ? '<span class="block text-[10px] text-on-surface-variant leading-snug mt-0.5">' + esc(item.description) + '</span>' : ''}
+                    <span data-pub-toggle-state="${item.key}" class="${checked ? 'text-[10px] font-mono font-bold px-2 py-0.5 rounded-[3px] bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E] inline-block mt-1' : 'text-[10px] font-mono font-bold px-2 py-0.5 rounded-[3px] bg-[#F3F5F3] text-[#4B5563] border border-[#D9E2DC] inline-block mt-1'}">${checked ? 'Tampil' : 'Tersembunyi'}</span>
                   </div>
                   <span class="relative inline-flex items-center shrink-0">
-                    <input type="checkbox" id="${item.id}" data-pub-toggle="${item.key}" ${checked ? 'checked' : ''} ${isSuperadmin ? '' : 'disabled'} class="sr-only peer" />
-                    <span class="w-11 h-6 rounded-full border-2 border-[#1B1712] bg-[#DCD5C2] peer-checked:bg-[#1B1712] transition-colors relative after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:rounded-full after:bg-[#FAF6EC] after:border after:border-[#1B1712]/30 after:transition-transform peer-checked:after:translate-x-5"></span>
+                    <input type="checkbox" id="${item.id}" data-pub-toggle="${item.key}" ${checked ? 'checked' : ''} ${canManagePublicFeatures ? '' : 'disabled'} class="sr-only peer" />
+                    <span class="w-11 h-6 rounded-full border-2 border-[#1F2937] bg-[#D9E2DC] peer-checked:bg-[#1F2937] transition-colors relative after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:rounded-full after:bg-[#FFFFFF] after:border after:border-[#1F2937]/30 after:transition-transform peer-checked:after:translate-x-5"></span>
                   </span>
                 </label>
               `;
             }).join('')}
           </div>
         </div>
+
+        <!-- (c) Teks Pengumuman & Judul Bagian -->
+        ${isSuperadmin || canSubmitBrandDraft ? `
+          <div class="flex flex-col gap-2 pt-3 border-t border-surface-container">
+            <span class="block text-xs font-bold text-primary">Urutan bagian beranda</span>
+            <span class="text-[11px] text-on-surface-variant">Susun bagian situs dengan tombol naik/turun. Perubahan berlaku untuk tenant ${esc(scope || 'DPP_PUSAT')} setelah disimpan.</span>
+            <input type="hidden" id="pub-section-order" value="${esc(JSON.stringify(pc.section_order || ['beranda', 'warta', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak']))}" />
+            <ol id="public-section-order-list" class="grid gap-2">
+              ${(pc.section_order || ['beranda', 'warta', 'infaq', 'daftar', 'layanan', 'verifikasi', 'kontak']).map((key, index, order) => {
+                const labels = { beranda: 'Beranda & profil', warta: 'Warta & agenda', infaq: 'Donasi & transparansi', daftar: 'Pendaftaran KTA', layanan: 'Layanan umat', verifikasi: 'Verifikasi', kontak: 'Kontak & privasi' };
+                return `<li data-public-section-row="${esc(key)}" style="order:${index}" class="flex items-center gap-2 rounded-lg border border-surface-container bg-surface-container-lowest px-3 py-2"><span data-public-section-position class="w-6 text-xs font-bold text-primary">${index + 1}</span><span class="flex-1 text-xs font-semibold text-on-surface">${esc(labels[key] || key)}</span><button type="button" aria-label="Naikkan ${esc(labels[key] || key)}" data-public-section-index="${index}" data-public-section-move="-1" ${index === 0 ? 'disabled' : ''} class="min-h-[40px] min-w-[40px] rounded-lg border border-surface-container-high text-primary disabled:opacity-40">↑</button><button type="button" aria-label="Turunkan ${esc(labels[key] || key)}" data-public-section-index="${index}" data-public-section-move="1" ${index === order.length - 1 ? 'disabled' : ''} class="min-h-[40px] min-w-[40px] rounded-lg border border-surface-container-high text-primary disabled:opacity-40">↓</button></li>`;
+              }).join('')}
+            </ol>
+          </div>
+        ` : ''}
+
+        ${canManagePublicFeatures ? renderPublicModuleEditor(pc, true, isSuperadmin) : ''}
+        ${Array.isArray(pc.module_layout_draft) && pc.module_layout_draft.length === 34 ? `<div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950"><strong>Draf modul menunggu tinjauan.</strong> Versi aktif tetap digunakan sampai disetujui.${isSuperadmin ? `<div class="mt-2 flex flex-wrap gap-2"><button type="button" id="btn-approve-public-modules" class="min-h-[40px] px-3 rounded-lg bg-emerald-800 text-white font-bold">Setujui dan terbitkan</button><button type="button" id="btn-reject-public-modules" class="min-h-[40px] px-3 rounded-lg border border-amber-700 font-bold">Hapus draf</button></div>` : ''}</div>` : ''}
+        ${isSuperadmin && moduleHistory.length ? `<div class="rounded-xl border border-surface-container bg-surface-container-lowest p-3"><span class="block text-[11px] font-bold text-on-surface mb-2">Riwayat versi modul ${esc(scope || 'DPP_PUSAT')}</span><div class="flex flex-col gap-1.5">${moduleHistory.map(item => `<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-t border-surface-container pt-2 text-[10px]"><span class="text-on-surface-variant">${esc(item.audit.changedBy)} · ${esc(App.util.formatTanggalDisplay(item.audit.timestamp))}</span><button type="button" data-restore-public-modules="${item.index}" class="min-h-[40px] px-3 rounded-lg border border-surface-container-high text-primary font-bold">Pulihkan versi sebelumnya</button></div>`).join('')}</div></div>` : ''}
 
         <!-- (c) Teks Pengumuman & Judul Bagian -->
         <div class="flex flex-col gap-3 pt-1 border-t border-surface-container">
@@ -1454,10 +2617,22 @@ window.AppWorkspaces.sistem = (() => {
     if (!cSettings) return;
 
     const db = State.getDb();
-    const activeScope = currentSettingsScope || db.settings?.activeSettingsScope || 'DPP_PUSAT';
+    const currentUser = Auth.getCurrentUser();
+    const isSuperadmin = currentUser?.role === 'superadmin';
+    const activeScope = isSuperadmin
+      ? (currentSettingsScope || db.settings?.activeSettingsScope || 'DPP_PUSAT')
+      : ((currentUser && currentUser.tenantId) || 'DPP_PUSAT');
+    if (currentUser && (isSuperadmin || (currentUser.role === 'ketua_divisi' && String(currentUser.divisi || '').toLowerCase() === 'humas')) && loadedBrandingScope !== activeScope && loadingBrandingScope !== activeScope) {
+      loadPublicBrandingSettings(activeScope);
+    }
+    const isHumasEditor = currentUser?.role === 'ketua_divisi' && String(currentUser.divisi || '').toLowerCase() === 'humas';
+    if (isHumasEditor) {
+      cSettings.innerHTML = `<div class="flex flex-col gap-4"><header><p class="text-xs font-bold uppercase tracking-wide text-primary">Identitas situs wilayah · ${esc(activeScope)}</p><h2 class="mt-1 font-display text-xl font-bold text-on-surface">Logo, warna &amp; tampilan</h2><p class="mt-1 text-xs text-on-surface-variant">Ajukan perubahan untuk ditinjau Superadmin. Identitas aktif tidak berubah sebelum disetujui.</p></header>${renderPublicControlsCard(false, activeScope)}</div>`;
+      updatePublicBrandContrast();
+      return;
+    }
     const s = State.getTenantSettings(activeScope);
     const audits = State.getSettingsAudit();
-    const isSuperadmin = Auth.getCurrentUser()?.role === 'superadmin';
 
     const wilayahList = db.wilayah || [];
     const scopes = [{ code: 'DPP_PUSAT', label: 'DPP Pusat (Nasional)', level: 'DPP' }];
@@ -1469,7 +2644,7 @@ window.AppWorkspaces.sistem = (() => {
 
     const html = `
       <div class="flex flex-col gap-5">
-        ${renderPublicControlsCard(isSuperadmin)}
+        ${renderPublicControlsCard(isSuperadmin, activeScope)}
 
         <div class="p-4 rounded-2xl bg-surface-container-lowest border border-surface-container shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -1824,10 +2999,10 @@ window.AppWorkspaces.sistem = (() => {
                       <input type="text" id="settings-stempel-teks-dalam" value="${esc(s.stempelTeksDalam || (activeScope === 'DPP_PUSAT' ? 'DEWAN PENGURUS PUSAT' : activeScope))}" class="w-full min-h-[44px] px-3 py-1.5 rounded-xl bg-surface-container-lowest border border-surface-container-high text-xs font-bold uppercase">
                     </div>
                   </div>
-                  <div class="flex items-center gap-3">
+                  <div class="flex flex-wrap items-center gap-2 sm:gap-3">
                     <label class="block text-[11px] font-bold text-on-surface">Warna Tinta Stempel:</label>
                     <input type="color" id="settings-stempel-warna" value="${esc(s.stempelWarna || '#065f46')}" class="w-8 h-8 rounded-lg cursor-pointer border-0 bg-transparent">
-                    <div class="flex items-center gap-1">
+                    <div class="flex flex-wrap items-center gap-1">
                       <button type="button" onclick="document.getElementById('settings-stempel-warna').value='#065f46'; App.syncSettingsPreview();" class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg hover:bg-surface-container transition-colors" title="Emerald APII" aria-label="Warna Emerald APII"><span class="w-6 h-6 rounded-full bg-[#065f46] border border-white shadow-sm block"></span></button>
                       <button type="button" onclick="document.getElementById('settings-stempel-warna').value='#1e3a8a'; App.syncSettingsPreview();" class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg hover:bg-surface-container transition-colors" title="Navy Wilayah" aria-label="Warna Navy Wilayah"><span class="w-6 h-6 rounded-full bg-[#1e3a8a] border border-white shadow-sm block"></span></button>
                       <button type="button" onclick="document.getElementById('settings-stempel-warna').value='#581c87'; App.syncSettingsPreview();" class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg hover:bg-surface-container transition-colors" title="Violet Klasik" aria-label="Warna Violet Klasik"><span class="w-6 h-6 rounded-full bg-[#581c87] border border-white shadow-sm block"></span></button>
@@ -1892,6 +3067,7 @@ window.AppWorkspaces.sistem = (() => {
                   : audits.slice(0, 15).map(a => `
                     <div class="py-1.5">
                       <span class="font-mono font-bold text-on-surface">${esc(a.key)}</span>
+                      ${a.wilayahId && a.wilayahId !== 'DPP_PUSAT' ? `<span class="text-primary font-semibold"> · ${esc(a.wilayahId)}</span>` : ''}
                       <span class="text-on-surface-variant"> oleh ${esc(a.changedBy)} (${esc(App.util.formatTanggalDisplay(a.timestamp))})</span>
                     </div>
                   `).join('')}
@@ -1902,6 +3078,7 @@ window.AppWorkspaces.sistem = (() => {
       </div>
     `;
     cSettings.innerHTML = html;
+    updatePublicBrandContrast();
 
     const formEl = document.getElementById('form-master-settings');
     if (formEl) {
@@ -1929,12 +3106,88 @@ window.AppWorkspaces.sistem = (() => {
     syncSettingsPreview();
   }
 
-  function renderWilayahSubTab() {
+  async function loadWilayahRegistry() {
+    const user = Auth.getCurrentUser();
+    const result = await Repo.call('getWilayahRegistry', {});
+    if (currentActiveSistemTab !== 'wilayah' || Auth.getCurrentUser()?.id !== user?.id) return;
+    if (!result?.ok || !Array.isArray(result.data?.list)) {
+      const pane = document.getElementById('subtab-wilayah-content');
+      if (pane) pane.textContent = result?.error || 'Register belum tersedia. Pilih Muat Ulang.';
+      return;
+    }
+    const rows = result.data.list.map(w => Adapters.normalizeWilayah(w));
+    if (!Config.isDemoMode() && user.role === 'superadmin') State.getDb().wilayah = rows;
+    renderWilayahSubTab(rows);
+  }
+
+  function decisionControls(w) {
+    const role = Auth.getCurrentUser()?.role;
+    const state = w.decision || WilayahPolicy.initial(w.isActive !== false);
+    const target = state.phase === 'PORTAL' ? 'situs publik' : 'portal pengurus';
+    const phases = { DRAFT: 'Draf', PORTAL: 'Portal dibuka', LIVE: 'Portal dan situs diizinkan', PAUSED: 'Portal ditutup, situs hanya informasi', FROZEN: 'Dibekukan' };
+    const labels = { PENDING: 'Menunggu Ketua DPP', APPROVED: 'Menunggu Superadmin', RETURNED: 'Perlu revisi' };
+    const actions = [];
+    if (role === 'sekretaris' && state.phase !== 'LIVE' && !['PENDING', 'APPROVED'].includes(state.status)) actions.push(['PROPOSE', 'Ajukan ' + target]);
+    if (role === 'ketua' && state.status === 'PENDING') actions.push(['APPROVE', 'Setujui ' + target], ['RETURN', 'Kembalikan']);
+    if (role === 'superadmin' && state.status === 'APPROVED') actions.push(['EXECUTE', 'Buka ' + target]);
+    if (role === 'superadmin' && state.phase === 'LIVE') actions.push(['PAUSE', 'Tutup portal saja']);
+    if (role === 'superadmin' && w.isActive !== false) actions.push(['FREEZE', 'Bekukan wilayah']);
+    const hint = role === 'ketua' ? 'Nomor keputusan atau alasan revisi' : role === 'sekretaris' ? 'Dasar pengajuan dan cakupan wilayah' : 'Dasar pelaksanaan atau pembekuan';
+    return `<div class="flex flex-col gap-2 text-xs break-words" data-region="${esc(w.code)}" data-version="${state.version}">
+      <strong>${esc(phases[state.phase])} · versi ${state.version}</strong>
+      ${labels[state.status] ? `<p>${labels[state.status]} untuk ${target}.</p>` : ''}
+      ${state.proposal ? `<p>Pengajuan · ${esc(state.proposal)}</p>` : ''}
+      ${state.reference ? `<p>Keputusan · ${esc(state.reference)}</p>` : ''}
+      ${state.action === 'FREEZE' ? `<p>Alasan pembekuan · ${esc(state.note)}</p>` : ''}
+      ${actions.length ? `<label class="flex flex-col gap-1">${hint}<input type="text" maxlength="240" class="w-full min-h-[44px] border px-2 rounded-lg" required></label>
+      <div class="flex gap-2 flex-wrap">${actions.map(([action, label]) => `<button type="button" class="min-h-[44px] px-3 rounded-lg font-bold ${action === 'FREEZE' || action === 'RETURN' ? 'border text-red-800' : 'bg-primary text-white'}" data-decision="${action}">${label}</button>`).join('')}</div>` : ''}
+    </div>`;
+  }
+
+  async function processWilayahDecision(button) {
+    const card = button.closest('[data-region]');
+    const id = card.dataset.region;
+    const input = card.querySelector('input');
+    const note = input.value.trim();
+    if (note.length < 5) {
+      App.showToast('Lengkapi keterangan minimal 5 karakter.', 'error');
+      input.focus();
+      return;
+    }
+    if (busyWilayahCodes.has(id)) return;
+    const action = button.dataset.decision;
+    const payload = { id, action_type: action, version: Number(card.dataset.version), note };
+    const execute = async () => {
+      if (busyWilayahCodes.has(id)) return;
+      busyWilayahCodes.add(id);
+      button.disabled = true;
+      try {
+        const result = await Repo.call('processWilayahDecision', payload);
+        if (result?.ok) {
+          if (!Config.isDemoMode() && Auth.getCurrentUser()?.role === 'superadmin') SistemModule.upsertWilayahInCache(result.data.wilayah);
+          App.util.setupTenantSwitcher();
+          App.showToast('Keputusan wilayah dicatat.');
+        } else {
+          App.showToast(result?.error || 'Keputusan belum tersimpan.', 'error');
+          if (result?.code !== 'STALE_VERSION') return;
+        }
+        await loadWilayahRegistry();
+      } finally {
+        busyWilayahCodes.delete(id);
+        button.disabled = false;
+      }
+    };
+    if (['EXECUTE', 'PAUSE', 'FREEZE', 'APPROVE'].includes(action)) {
+      App.openConfirmDialog(button.textContent, `${id} · versi ${payload.version}. ${action === 'FREEZE' ? 'Sesi wilayah akan dicabut dan situs ditutup. ' : action === 'PAUSE' ? 'Sesi dicabut. Profil dan berita tetap tersedia. Agenda dan formulir ditutup. ' : ''}${note}`, execute);
+    } else await execute();
+  }
+
+  function renderWilayahSubTab(rows) {
     const cWilayah = document.getElementById('subtab-wilayah-content');
     if (!cWilayah) return;
 
     const db = State.getDb();
-    const wilayahList = db.wilayah || [];
+    const wilayahList = rows || db.wilayah || [];
     const accounts = Auth.getAllAccounts();
     const isSuperadmin = Auth.getCurrentUser()?.role === 'superadmin';
 
@@ -1942,7 +3195,7 @@ window.AppWorkspaces.sistem = (() => {
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
         <div>
           <h3 class="font-display font-bold text-sm text-primary">Federasi Wilayah Nasional (DPP Pusat &amp; ${Math.max(0, wilayahList.length - 1)} DPW)</h3>
-          <p class="text-xs text-on-surface-variant">Setiap wilayah memiliki yurisdiksi, kas 4 kantong, dan template KOP surat terisolasi.</p>
+          <p class="text-xs text-on-surface-variant">Sekretaris DPP mengajukan, Ketua DPP memutuskan, lalu Superadmin membuka portal. Ulangi untuk membuka situs. Perubahan profil membatalkan pengajuan yang berjalan.</p>
         </div>
         ${isSuperadmin ? `
           <button type="button" onclick="App.openTambahWilayahModal()" class="min-h-[44px] px-3.5 py-2 rounded-xl bg-primary text-white font-bold text-xs hover:bg-primary-container shadow flex items-center gap-1.5 shrink-0 transition-all">
@@ -1966,7 +3219,7 @@ window.AppWorkspaces.sistem = (() => {
               <div class="p-5 rounded-2xl bg-surface-container-lowest border ${isActive ? 'border-surface-container' : 'border-surface-container-highest bg-surface-container-low opacity-85'} shadow-sm flex flex-col justify-between gap-4">
                 <div class="flex flex-col gap-2">
                   <div class="flex items-center justify-between gap-2">
-                    <span class="px-2.5 py-0.5 rounded-[3px] text-[10px] font-mono font-bold ${isPusat ? 'bg-[#1B1712] text-[#FAF6EC] border border-[#1B1712]' : 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]'}">${esc(w.code)}</span>
+                    <span class="px-2.5 py-0.5 rounded-[3px] text-[10px] font-mono font-bold ${isPusat ? 'bg-[#1F2937] text-[#FFFFFF] border border-[#1F2937]' : 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]'}">${esc(w.code)}</span>
                     ${isActive
                       ? '<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]">AKTIF</span>'
                       : '<span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#FCEAEA] text-[#9A2121] border border-[#B3261E]">NONAKTIF</span>'
@@ -1986,21 +3239,13 @@ window.AppWorkspaces.sistem = (() => {
                     <span class="text-on-surface-variant">Alokasi Roster:</span>
                     <span class="font-bold text-primary">${userCount} Pengurus</span>
                   </div>
+                  ${isPusat ? '' : decisionControls(w)}
                   ${isSuperadmin ? `
                     <div class="flex flex-wrap items-center gap-2 pt-1">
                       <button type="button" data-wilayah-edit="${esc(w.code)}" class="min-h-[44px] px-3 py-1.5 rounded-lg border border-surface-container-highest bg-surface-container-lowest hover:bg-surface-container text-on-surface font-semibold text-xs flex items-center gap-1">
                         <span class="material-symbols-outlined text-[15px]">edit</span>
                         <span>Edit</span>
                       </button>
-                      ${!isPusat ? `
-                        <button type="button" ${busyWilayahCodes.has(w.code) ? 'disabled' : ''} data-wilayah-toggle="${esc(w.code)}" class="min-h-[44px] px-3 py-1.5 rounded-lg border ${isActive ? 'border-[#A67C52] bg-[#FCF1DF] hover:bg-[#F5E2C3] text-[#7A4B12]' : 'border-[#1E6B2E] bg-[#EAF3E0] hover:bg-[#DCEBCB] text-[#143D17]'} font-semibold text-xs disabled:opacity-50 disabled:cursor-not-allowed">
-                          ${busyWilayahCodes.has(w.code) ? 'Memproses...' : (isActive ? 'Nonaktifkan' : 'Aktifkan')}
-                        </button>
-                        <button type="button" data-wilayah-delete="${esc(w.code)}" class="min-h-[44px] px-3 py-1.5 rounded-lg border border-tertiary/35 bg-error-container hover:bg-surface-container text-on-error-container font-bold text-xs flex items-center gap-1">
-                          <span class="material-symbols-outlined text-[15px]">delete</span>
-                          <span>Hapus</span>
-                        </button>
-                      ` : ''}
                     </div>
                   ` : ''}
                 </div>
@@ -2069,8 +3314,8 @@ window.AppWorkspaces.sistem = (() => {
                 <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
                   <div class="flex-1 min-w-0">
                     <div class="flex flex-wrap items-center gap-2 mb-1">
-                      <span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#F2ECDC] text-[#1B1712] border border-[#DCD5C2]">${esc(p.kategori)}</span>
-                      <span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold ${isPublished ? 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]' : 'bg-[#FCF1DF] text-[#7A4B12] border border-[#A67C52]'}">${isPublished ? 'PUBLISHED' : 'UNPUBLISHED'}</span>
+                      <span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#F3F5F3] text-[#1F2937] border border-[#D9E2DC]">${esc(p.kategori)}</span>
+                      <span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold ${isPublished ? 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]' : 'bg-[#FCF1DF] text-[#7A4B12] border border-[#D9E2DC]'}">${isPublished ? 'PUBLISHED' : 'UNPUBLISHED'}</span>
                       ${(isAgenda || rsvpTotal > 0) ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-primary-fixed text-primary tabular-nums">${rsvpTotal} Pendaftar RSVP</span>` : ''}
                       <span class="tabular-nums text-[10px] text-on-surface-variant font-mono">${esc(App.util.formatTanggalDisplay(p.tanggal))}</span>
                       <span class="text-[10px] text-on-surface-variant">&bull; Penulis: ${esc(p.penulis || 'Humas DPP')}</span>
@@ -2311,7 +3556,7 @@ window.AppWorkspaces.sistem = (() => {
           const isActive = selectedDriveFolder === f;
           return `
             <button type="button" data-drive-folder="${esc(f)}" aria-pressed="${isActive ? 'true' : 'false'}" class="min-h-[44px] p-3.5 rounded-lg border flex flex-col items-center text-center gap-1.5 shadow-sm transition-colors ${
-              isActive ? 'bg-[#FAF6EC] border-[#1B1712] ring-2 ring-[#1B1712]' : 'bg-surface-container-lowest border-surface-container hover:bg-surface-container-low'
+              isActive ? 'bg-[#FFFFFF] border-[#1F2937] ring-2 ring-[#1F2937]' : 'bg-surface-container-lowest border-surface-container hover:bg-surface-container-low'
             }">
               <span class="material-symbols-outlined ${isActive ? 'text-primary' : 'text-[#B45309]'} text-[32px]" aria-hidden="true">${isActive ? 'folder_open' : 'folder'}</span>
               <span class="text-[11px] font-bold font-mono text-on-surface leading-tight break-all">${esc(f)}</span>
@@ -2484,7 +3729,7 @@ window.AppWorkspaces.sistem = (() => {
             <div class="flex flex-wrap items-center gap-2">
               <label for="sistem-audit-search-input" class="sr-only">Cari log audit WORM</label>
               <input type="text" id="sistem-audit-search-input" value="${esc(auditSearchQuery)}" placeholder="Cari aksi, user, atau entitas..." class="min-h-[44px] px-3 py-1.5 rounded bg-surface-container-lowest border border-surface-container-highest text-xs font-mono focus:ring-2 focus:ring-primary focus:outline-none w-64">
-              <button type="button" onclick="App.filterAuditLogs('${currentAuditFilter === 'SUPERADMIN_OVERRIDE' ? 'ALL' : 'SUPERADMIN_OVERRIDE'}')" class="min-h-[44px] px-3 py-1.5 rounded bg-[#FCF1DF] hover:bg-[#F5E2C3] text-[#7A4B12] border border-[#A67C52] font-bold text-xs shrink-0 transition-colors">
+              <button type="button" onclick="App.filterAuditLogs('${currentAuditFilter === 'SUPERADMIN_OVERRIDE' ? 'ALL' : 'SUPERADMIN_OVERRIDE'}')" class="min-h-[44px] px-3 py-1.5 rounded bg-[#FCF1DF] hover:bg-[#F5E2C3] text-[#7A4B12] border border-[#D9E2DC] font-bold text-xs shrink-0 transition-colors">
                 Filter Override
               </button>
             </div>
@@ -2586,6 +3831,8 @@ window.AppWorkspaces.sistem = (() => {
     const inputDivisi = document.getElementById('user-form-divisi');
     const inputStatus = document.getElementById('user-form-status');
     const inputPass = document.getElementById('user-form-password');
+    const submitButton = document.getElementById('btn-user-form-submit');
+    [inputRole, inputDivisi, selWilayah].forEach((input) => { if (input) input.disabled = true; });
 
     if (userId) {
       const user = Auth.getAllAccounts().find(u => u.id === userId);
@@ -2602,6 +3849,10 @@ window.AppWorkspaces.sistem = (() => {
         if (inputStatus) inputStatus.value = user.isActive !== false ? 'active' : 'demisioner';
         if (inputPass) inputPass.value = '';
       }
+      if (submitButton) {
+        submitButton.disabled = false;
+        submitButton.textContent = 'Simpan Perubahan Profil';
+      }
     } else {
       if (titleEl) titleEl.textContent = 'Tambah Akun Pengurus Baru (8-Role RBAC)';
       if (inputId) inputId.value = '';
@@ -2614,6 +3865,10 @@ window.AppWorkspaces.sistem = (() => {
       if (selWilayah) selWilayah.value = 'DPP_PUSAT';
       if (inputStatus) inputStatus.value = 'active';
       if (inputPass) inputPass.value = '';
+      if (submitButton) {
+        submitButton.disabled = true;
+        submitButton.textContent = 'Menunggu Alur Mandat';
+      }
     }
 
     modal.classList.remove('hidden');
@@ -3008,7 +4263,7 @@ window.AppWorkspaces.sistem = (() => {
         : {
             kode: code,
             nama: name,
-            slug: slug || code.toLowerCase(),
+            slug: slug || code.toLowerCase().replace(/^dpw[_-]/, ''),
             city: city || 'Ibu Kota Provinsi',
             phone: phone || '',
             alamat: address || ''
@@ -3022,11 +4277,11 @@ window.AppWorkspaces.sistem = (() => {
         return;
       }
 
-      const rawW = (res.data && res.data.wilayah) || { id: (existing && existing.id) || code, code, name, slug, city, phone, address, isActive: existing ? existing.isActive !== false : true };
+      const rawW = (res.data && res.data.wilayah) || { id: (existing && existing.id) || code, code, name, slug, city, phone, address, isActive: existing ? existing.isActive !== false : false };
       const savedW = (typeof SistemModule !== 'undefined' && typeof SistemModule.upsertWilayahInCache === 'function')
         ? SistemModule.upsertWilayahInCache(rawW)
         : rawW;
-      if (savedW && typeof CONFIG !== 'undefined' && Array.isArray(CONFIG.TENANTS)) {
+      if (savedW && savedW.isActive !== false && typeof CONFIG !== 'undefined' && Array.isArray(CONFIG.TENANTS)) {
         const tIdx = CONFIG.TENANTS.findIndex(t => t.code === savedW.code);
         if (tIdx >= 0) CONFIG.TENANTS[tIdx] = Object.assign({}, CONFIG.TENANTS[tIdx], savedW);
         else CONFIG.TENANTS.push(savedW);
@@ -3037,8 +4292,8 @@ window.AppWorkspaces.sistem = (() => {
       }
       editingWilayahCode = null;
       document.getElementById('modal-wilayah-form')?.classList.add('hidden');
-      App.showToast(isEdit ? `Wilayah ${name} (${code}) berhasil diperbarui.` : `Wilayah ${name} (${code}) berhasil didaftarkan.`);
-      renderWilayahSubTab();
+      App.showToast(isEdit ? `Wilayah ${name} (${code}) berhasil diperbarui.` : `Wilayah ${name} (${code}) disimpan sebagai draf.`);
+      await loadWilayahRegistry();
       renderSettingsSubTab();
     } finally {
       busy = false;
@@ -3047,80 +4302,6 @@ window.AppWorkspaces.sistem = (() => {
         submitBtn.textContent = editingWilayahCode ? 'Simpan Perubahan Wilayah' : 'Daftarkan Wilayah';
       }
     }
-  }
-
-  async function toggleWilayahActive(code) {
-    if (!requireSuperadmin('Ubah Status Wilayah')) return;
-    if (!code || code === 'DPP_PUSAT' || busyWilayahCodes.has(code)) return;
-    const db = State.getDb();
-    const w = (db.wilayah || []).find(item => item.code === code);
-    if (!w) return;
-    const nextActive = w.isActive === false;
-    busyWilayahCodes.add(code);
-    renderWilayahSubTab();
-    try {
-      const res = await Repo.call('updateWilayah', {
-        id: w.id || w.code,
-        wilayah_id: w.code,
-        kode: w.code,
-        code: w.code,
-        is_active: nextActive
-      });
-      if (!res || !res.ok) {
-        App.showToast((res && res.error) || 'Gagal memperbarui status wilayah.', 'error');
-        return;
-      }
-      if (typeof SistemModule !== 'undefined' && typeof SistemModule.upsertWilayahInCache === 'function') {
-        SistemModule.upsertWilayahInCache(Object.assign({}, w, (res.data && res.data.wilayah) || {}, { isActive: nextActive }));
-      }
-      App.showToast(`Wilayah ${w.name} (${w.code}) ${nextActive ? 'diaktifkan kembali' : 'dinonaktifkan'}.`);
-    } finally {
-      busyWilayahCodes.delete(code);
-      renderWilayahSubTab();
-    }
-  }
-
-  function confirmDeleteWilayah(code) {
-    if (!requireSuperadmin('Hapus Wilayah Federasi')) return;
-    if (!code || code === 'DPP_PUSAT') return;
-    const db = State.getDb();
-    const w = (db.wilayah || []).find(item => item.code === code);
-    const label = w ? `${w.name} (${w.code})` : code;
-    App.openConfirmDialog(
-      'Hapus Wilayah Federasi',
-      `Apakah Anda yakin ingin menghapus wilayah ${label} dari daftar federasi nasional?`,
-      async () => {
-        if (busy) return;
-        busy = true;
-        try {
-          const res = await Repo.call('deleteWilayah', {
-            id: (w && w.id) || code,
-            wilayah_id: code,
-            kode: code,
-            code: code
-          });
-          if (!res || !res.ok) {
-            App.showToast((res && res.error) || 'Gagal menghapus wilayah.', 'error');
-            return;
-          }
-          if (typeof SistemModule !== 'undefined' && typeof SistemModule.removeWilayahFromCache === 'function') {
-            SistemModule.removeWilayahFromCache(code);
-          }
-          if (typeof CONFIG !== 'undefined' && Array.isArray(CONFIG.TENANTS)) {
-            const idx = CONFIG.TENANTS.findIndex(t => t.code === code);
-            if (idx >= 0) CONFIG.TENANTS.splice(idx, 1);
-          }
-          if (App.util && typeof App.util.setupTenantSwitcher === 'function') {
-            App.util.setupTenantSwitcher();
-          }
-          App.showToast(`Wilayah ${label} berhasil dihapus.`);
-          renderWilayahSubTab();
-          renderSettingsSubTab();
-        } finally {
-          busy = false;
-        }
-      }
-    );
   }
 
   async function revokeSession(sessionKey) {
@@ -3366,6 +4547,8 @@ window.AppWorkspaces.sistem = (() => {
     render: renderSistemWorkspace,
     resetTransientState: (session) => {
       currentSettingsScope = session?.user?.tenantId || 'DPP_PUSAT';
+      loadedBrandingScope = '';
+      loadingBrandingScope = '';
       currentAuditFilter = 'ALL';
       currentActiveSistemTab = 'iam';
       auditSearchQuery = '';
@@ -3378,13 +4561,15 @@ window.AppWorkspaces.sistem = (() => {
     },
     switchSistemSubTab,
     switchIamView,
+    loadMandates,
+    openMandateProposalModal,
+    decideMandate,
+    revokeMandate,
     onUserFormRoleChanged,
     openRegistrasiDpwBaruModal: openTambahWilayahModal,
     openTambahWilayahModal,
     openEditWilayahModal,
     submitWilayahForm,
-    toggleWilayahActive,
-    confirmDeleteWilayah,
     openUserModal,
     submitUserForm,
     toggleUserStatus,

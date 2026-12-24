@@ -3,98 +3,56 @@
 <head>
   <meta charset="utf-8"/>
   <meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
-  <meta name="theme-color" content="#C49A6C"/>
-  <meta name="description" content="Yayasan Apologet Islam Indonesia: Warta dakwah, agenda kajian, transparansi 4 kantong kas, pendaftaran KTA gratis, konsultasi aqidah, dan advokasi LBH."/>
+  <meta name="theme-color" content="#155C39"/>
+  <meta name="description" content="Kenali Yayasan Apologet Islam Indonesia dan bidang kegiatannya dalam kajian, dakwah, pembinaan, riset, serta layanan umat."/>
   <meta property="og:type" content="website"/>
   <meta property="og:locale" content="id_ID"/>
-  <meta property="og:title" content="SIAP APII - Yayasan Apologet Islam Indonesia"/>
-  <meta property="og:description" content="Layanan publik Yayasan Apologet Islam Indonesia: warta, agenda kajian, transparansi infaq, pendaftaran KTA, konsultasi aqidah, dan advokasi LBH."/>
-  <title>SIAP APII - Yayasan Apologet Islam Indonesia</title>
+  <meta property="og:title" content="Yayasan Apologet Islam Indonesia | APII"/>
+  <meta property="og:description" content="Kenali misi, bidang kegiatan, layanan, agenda, dan transparansi Yayasan Apologet Islam Indonesia."/>
+  <title>Yayasan Apologet Islam Indonesia | APII</title>
 
   <link rel="icon" type="image/png" href="./logo_apii.png"/>
   <link rel="manifest" href="./manifest.json"/>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
-  <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Caveat:wght@500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Jost:wght@400;500;600;700&family=Source+Serif+4:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet"/>
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Jost:wght@400;500;600;700&family=Source+Serif+4:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet"/>
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
   <link rel="stylesheet" href="./styles.css"/>
+  <link rel="stylesheet" href="./tenant-theme.css"/>
 </head>
 
-<body class="fn-client-theme bg-[#FAF6EC] text-[#1B1712] font-sans antialiased min-h-screen flex flex-col overflow-x-hidden selection:bg-[#F8EAE2] selection:text-[#9A3412]">
-  <a href="#diwan-folio-root" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2.5 focus:min-h-[44px] focus:inline-flex focus:items-center focus:bg-[#1B1712] focus:text-[#FAF6EC] focus:border-2 focus:border-[#9A3412] focus:font-bold focus:text-xs focus:shadow-float">Lewati ke Konten Utama</a>
+<body class="public-site-theme bg-[#FAF6EC] text-[#1B1712] font-sans antialiased min-h-screen flex flex-col overflow-x-hidden selection:bg-[#F8EAE2] selection:text-[#9A3412]">
+  <a href="#public-content-root" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2.5 focus:min-h-[44px] focus:inline-flex focus:items-center focus:bg-[#1B1712] focus:text-[#FAF6EC] focus:border-2 focus:border-[#9A3412] focus:font-bold focus:text-xs focus:shadow-float">Lewati ke Konten Utama</a>
 
   <!-- Mode Demo Banner (hanya tampil saat Config.isDemoMode() === true) -->
   <div id="public-demo-mode-banner" role="status" aria-live="polite" class="hidden w-full bg-[#FCF1DF] text-[#7A4B12] border-b-[1.5px] border-[#A67C52] px-4 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 z-50 relative">
     <div class="flex items-center gap-2 min-w-0">
-      <span class="fn-stamp-badge bg-[#9A3412] text-[#FAF6EC] border-[#9A3412] shrink-0">MODE DEMO</span>
-      <span class="leading-snug">Simulasi lokal aktif: data tersimpan di peramban ini dan bukan data server produksi.</span>
+      <span class="public-status-label">MODE DEMO</span>
+      <span id="public-demo-mode-message" class="leading-snug">Simulasi aktif: data sintetis untuk demo dan bukan data operasional.</span>
     </div>
     <button type="button" id="btn-public-exit-demo" class="min-h-[44px] px-3 py-1.5 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] text-[#1B1712] hover:bg-[#F2ECDC] font-bold text-xs shadow-btn">
       Kembali ke Mode Server
     </button>
   </div>
 
-  <!-- Running National Announcement Ticker -->
-  <div class="bg-[#1B1712] text-[#FAF6EC] text-xs py-2 px-4 border-b border-[#A67C52] flex items-center justify-between gap-3">
-    <div class="flex items-center gap-1.5 shrink-0 pr-3 border-r border-[#A67C52]/50">
-      <span class="material-symbols-outlined text-[16px] text-[#E4572E]" aria-hidden="true">campaign</span>
-      <span class="font-bold text-[11px] uppercase tracking-wider text-[#FAF6EC] whitespace-nowrap">INFO RESMI</span>
-    </div>
-    <div id="national-ticker-track" class="overflow-x-auto whitespace-nowrap scrollbar-none flex-1 px-2 text-[#FAF6EC] text-xs font-medium">
-      <span>Pendaftaran KTA APII 100% Gratis | Transparansi 4 Kantong Kas | Layanan Advokasi LBH APII.</span>
-    </div>
-    <div class="hidden md:flex items-center gap-2.5 pl-3 border-l border-[#A67C52]/50 text-[11px] text-[#FAF6EC] shrink-0 tabular-nums whitespace-nowrap">
-      <span class="material-symbols-outlined text-[14px] text-[#C49A6C]" aria-hidden="true">call</span>
-      <a id="ticker-tel-link" href="tel:+6281358575678" class="min-h-[44px] inline-flex items-center hover:underline underline-offset-2 font-medium font-mono">
-        <span id="ticker-hotline">Hotline: +6281358575678</span>
-      </a>
-      <a id="ticker-wa-link" href="https://wa.me/6281358575678" target="_blank" rel="noopener noreferrer" class="min-h-[44px] inline-flex items-center px-3 py-1 bg-[#9A3412] hover:bg-[#7C2D12] text-[#FAF6EC] font-bold transition-colors border border-[#FAF6EC]/40">
-        WA Resmi
-      </a>
-    </div>
-  </div>
-
-  <!-- Main Field Notes Kraft Cover Navbar -->
-  <header class="sticky top-0 z-40 fn-kraft-header">
-    <div class="max-w-[1180px] mx-auto px-4 pt-2 pb-2 flex flex-col gap-1.5">
-      <!-- Basmalah Classical Strip (Desktop) -->
-      <div class="hidden lg:flex items-center justify-between text-[11px] text-[#241A0E] border-b border-dashed border-[#A67C52] pb-1">
-        <span id="header-wilayah-summary" class="font-mono font-medium">PUSAT RISET DAN ADVOKASI UMAT <span aria-hidden="true">|</span> 2 WILAYAH AKTIF</span>
-        <span class="font-arabic text-base text-[#241A0E] leading-none" lang="ar" dir="rtl">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</span>
-        <span id="header-status-badge" class="font-mono text-[11px] text-[#241A0E] font-medium whitespace-nowrap">Layanan Publik Resmi APII</span>
-      </div>
-
-      <div class="min-h-[58px] flex items-center justify-between gap-3">
-        <!-- Brand Logo & Separated Border Chips -->
-        <a href="#/" data-route="#/" class="flex items-center gap-2.5 sm:gap-3 min-w-0 shrink overflow-hidden">
-          <div class="bg-[#FAF6EC] p-1 border-[1.5px] border-[#1B1712] flex items-center justify-center shrink-0">
-            <img src="./logo_apii.png" alt="Logo Resmi APII" class="h-10 sm:h-11 w-auto object-contain"/>
+  <!-- Main public identity and navigation -->
+  <header class="sticky top-0 z-40 public-site-header">
+    <div class="max-w-[1180px] mx-auto px-4 py-2">
+      <div class="public-brand-row min-h-[96px] flex items-center justify-between gap-3">
+        <a href="#/" data-route="#/" class="public-brand-lockup flex flex-1 items-center gap-2.5 sm:gap-3 min-w-0 overflow-hidden">
+          <div class="public-logo-frame bg-[#FAF6EC] p-1 border-[1.5px] border-[#1B1712] flex items-center justify-center shrink-0">
+            <img src="./logo_apii.png" alt="Logo Resmi APII" class="public-logo-image w-auto object-contain"/>
           </div>
-          <div class="flex flex-col gap-1 min-w-0">
-            <div class="flex flex-wrap items-center gap-1.5 min-w-0">
-              <div class="brand-lockup-pair">
-                <span class="brand-chip-siap">SIAP</span>
-                <span class="brand-chip-apii">APII</span>
-              </div>
-              <span id="public-tenant-pill" class="inline-flex items-center px-2.5 py-0.5 rounded-[3px] border-[1.5px] text-[11px] font-bold tracking-[0.04em] bg-[#FAF6EC] text-[#1B1712] border-[#1B1712] whitespace-nowrap truncate max-w-[180px] sm:max-w-none">DPP Pusat (Nasional)</span>
-            </div>
-            <div class="brand-sub-pair hidden sm:flex">
-              <span class="brand-sub-siap">Sistem Informasi Administrasi Pengurus</span>
-              <span class="brand-sub-apii">Apologet Islam Indonesia</span>
-            </div>
+          <div class="public-brand-copy flex flex-col items-center gap-1 min-w-0 flex-1 text-center">
+            <strong class="public-brand-name">Yayasan Apologet Islam Indonesia</strong>
           </div>
         </a>
 
         <!-- Public Action Links & Mobile Drawer Trigger -->
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="public-header-actions flex items-center gap-2 shrink-0">
           <a href="#/verifikasi" data-route="#/verifikasi" data-feature="verifikasi" class="hidden xl:inline-flex px-3 min-h-[44px] border-[1.5px] border-[#1B1712] text-[#1B1712] bg-[#FAF6EC] hover:bg-[#F2ECDC] font-bold text-xs whitespace-nowrap items-center gap-1.5 transition-colors shadow-btn shrink-0">
             <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified_user</span>
             <span>Cek Surat/KTA</span>
-          </a>
-
-          <a href="#/daftar" data-route="#/daftar" class="hidden lg:inline-flex px-3.5 min-h-[44px] bg-[#9A3412] hover:bg-[#7C2D12] text-[#FAF6EC] font-bold text-xs whitespace-nowrap items-center gap-1.5 transition-colors shrink-0 border-[1.5px] border-[#1B1712] shadow-btn">
-            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">how_to_reg</span>
-            <span>Daftar KTA</span>
           </a>
 
           <button id="btn-mobile-menu" type="button" aria-label="Buka menu navigasi" aria-expanded="false" aria-controls="mobile-nav-drawer"
@@ -107,20 +65,18 @@
     </div>
 
     <!-- Desktop Chapter TOC Nav Bar (Scroll-Spy Active) -->
-    <div class="hidden lg:block fn-nav-strip">
-      <nav aria-label="Navigasi Utama" class="max-w-[1180px] mx-auto px-4 flex items-center justify-between gap-1 text-[13px] font-bold tracking-[0.04em] text-[#1B1712] whitespace-nowrap overflow-x-auto scrollbar-none">
-        <div class="flex items-center gap-1">
+    <div class="hidden lg:block public-desktop-nav">
+      <nav aria-label="Navigasi Utama" class="max-w-[1180px] mx-auto px-4 flex items-center justify-center gap-1 text-[13px] font-bold tracking-[0.04em] text-[#1B1712] whitespace-nowrap overflow-x-auto scrollbar-none">
+        <div class="flex items-center justify-center gap-1">
           <a href="#/" data-route="#/" class="public-nav-link hover:bg-[#FAF6EC] hover:border-[#1B1712] transition-colors min-h-[44px] inline-flex items-center px-2.5 whitespace-nowrap">Beranda</a>
-          <a href="#/tentang" data-route="#/tentang" data-feature="profil" class="public-nav-link hover:bg-[#FAF6EC] hover:border-[#1B1712] transition-colors min-h-[44px] inline-flex items-center px-2.5 whitespace-nowrap">Profil</a>
-          <a href="#/warta" data-route="#/warta" data-feature="warta" class="public-nav-link hover:bg-[#FAF6EC] hover:border-[#1B1712] transition-colors min-h-[44px] inline-flex items-center px-2.5 whitespace-nowrap">Warta</a>
+          <a href="#/tentang" data-route="#/tentang" data-feature="profil" class="public-nav-link hover:bg-[#FAF6EC] hover:border-[#1B1712] transition-colors min-h-[44px] inline-flex items-center px-2.5 whitespace-nowrap">Tentang APII</a>
+          <a href="#/warta" data-route="#/warta" data-feature="warta" class="public-nav-link hover:bg-[#FAF6EC] hover:border-[#1B1712] transition-colors min-h-[44px] inline-flex items-center px-2.5 whitespace-nowrap">Kegiatan</a>
           <a href="#/agenda" data-route="#/agenda" data-feature="agenda" class="public-nav-link hover:bg-[#FAF6EC] hover:border-[#1B1712] transition-colors min-h-[44px] inline-flex items-center px-2.5 whitespace-nowrap">Agenda</a>
-          <a href="#/infaq" data-route="#/infaq" data-feature="infaq" class="public-nav-link hover:bg-[#FAF6EC] hover:border-[#1B1712] transition-colors min-h-[44px] inline-flex items-center px-2.5 whitespace-nowrap">Infaq dan Kas</a>
-          <a href="#/daftar" data-route="#/daftar" class="public-nav-link hover:bg-[#FAF6EC] hover:border-[#1B1712] transition-colors min-h-[44px] inline-flex items-center px-2.5 whitespace-nowrap">Daftar KTA</a>
-          <a href="#/konsultasi" data-route="#/konsultasi" data-feature="konsultasi" class="public-nav-link hover:bg-[#FAF6EC] hover:border-[#1B1712] transition-colors min-h-[44px] inline-flex items-center px-2.5 whitespace-nowrap">Konsultasi</a>
+          <a href="#/infaq" data-route="#/infaq" data-feature="infaq" class="public-nav-link hover:bg-[#FAF6EC] hover:border-[#1B1712] transition-colors min-h-[44px] inline-flex items-center px-2.5 whitespace-nowrap">Transparansi</a>
+          <a href="#/advokasi" data-route="#/advokasi" data-feature="advokasi" class="public-nav-link hover:bg-[#FAF6EC] hover:border-[#1B1712] transition-colors min-h-[44px] inline-flex items-center px-2.5 whitespace-nowrap">Layanan</a>
           <a href="#/verifikasi" data-route="#/verifikasi" data-feature="verifikasi" class="public-nav-link hidden hover:bg-[#FAF6EC] hover:border-[#1B1712] transition-colors min-h-[44px] inline-flex items-center px-2.5 text-[#9A3412] font-bold whitespace-nowrap">Cek Surat/KTA</a>
           <a href="#/kontak" data-route="#/kontak" data-feature="kontak" class="public-nav-link hover:bg-[#FAF6EC] hover:border-[#1B1712] transition-colors min-h-[44px] inline-flex items-center px-2.5 whitespace-nowrap">Kontak</a>
         </div>
-        <a href="#/advokasi" data-route="#/advokasi" data-feature="advokasi" class="public-nav-link text-[#9A3412] hover:bg-[#F8EAE2] transition-colors min-h-[44px] inline-flex items-center px-3 font-bold whitespace-nowrap shrink-0 border-l-[1.5px] border-[#A67C52]">Advokasi LBH</a>
       </nav>
     </div>
   </header>
@@ -129,20 +85,14 @@
   <div id="mobile-nav-drawer" class="fixed inset-0 z-50 hidden lg:hidden" role="dialog" aria-modal="true" aria-label="Menu Navigasi Mobile">
     <div id="mobile-nav-backdrop" class="fixed inset-0 bg-[#1B1712]/60"></div>
     <div class="fixed top-0 right-0 bottom-0 w-full max-w-xs bg-[#FAF6EC] shadow-float border-l-2 border-[#1B1712] flex flex-col overflow-y-auto">
-      <div class="px-4 py-4 border-b-[3px] border-double border-[#A67C52] bg-[#C49A6C] text-[#241A0E] flex items-start justify-between gap-2">
+      <div class="px-4 py-4 border-b-[3px] border-solid border-[#A67C52] bg-[#C49A6C] text-[#241A0E] flex items-start justify-between gap-2">
         <div class="flex items-start gap-2.5 min-w-0">
           <div class="bg-[#FAF6EC] p-1 border-[1.5px] border-[#1B1712] shrink-0">
-            <img src="./logo_apii.png" alt="Logo APII" class="h-8 w-auto object-contain"/>
+            <img src="./logo_apii.png" alt="Logo APII" class="public-logo-image h-8 w-auto object-contain"/>
           </div>
           <div class="flex flex-col gap-1 min-w-0">
-            <div class="brand-lockup-pair">
-              <span class="brand-chip-siap">SIAP</span>
-              <span class="brand-chip-apii">APII</span>
-            </div>
-            <div class="brand-sub-pair">
-              <span class="brand-sub-siap">Sistem Informasi Administrasi Pengurus</span>
-              <span class="brand-sub-apii">Apologet Islam Indonesia</span>
-            </div>
+            <strong class="public-brand-name">Yayasan Apologet Islam Indonesia</strong>
+            <span class="text-xs text-[#4A4238]">Layanan publik APII</span>
           </div>
         </div>
         <button id="btn-close-mobile-menu" type="button" aria-label="Tutup menu navigasi"
@@ -158,11 +108,11 @@
         </a>
         <a href="#/tentang" data-route="#/tentang" data-feature="profil" class="mobile-nav-link min-h-[44px] px-3.5 py-2.5 text-sm font-semibold text-[#1B1712] hover:bg-[#F2ECDC] flex items-center gap-3">
           <span class="material-symbols-outlined text-[20px] text-[#9A3412]" aria-hidden="true">account_balance</span>
-          <span>Profil dan Pengurus</span>
+          <span>Tentang APII</span>
         </a>
         <a href="#/warta" data-route="#/warta" data-feature="warta" class="mobile-nav-link min-h-[44px] px-3.5 py-2.5 text-sm font-semibold text-[#1B1712] hover:bg-[#F2ECDC] flex items-center gap-3">
           <span class="material-symbols-outlined text-[20px] text-[#9A3412]" aria-hidden="true">menu_book</span>
-          <span>Warta dan Maklumat</span>
+          <span>Kabar dan Kegiatan</span>
         </a>
         <a href="#/agenda" data-route="#/agenda" data-feature="agenda" class="mobile-nav-link min-h-[44px] px-3.5 py-2.5 text-sm font-semibold text-[#1B1712] hover:bg-[#F2ECDC] flex items-center gap-3">
           <span class="material-symbols-outlined text-[20px] text-[#9A3412]" aria-hidden="true">calendar_month</span>
@@ -170,11 +120,11 @@
         </a>
         <a href="#/infaq" data-route="#/infaq" data-feature="infaq" class="mobile-nav-link min-h-[44px] px-3.5 py-2.5 text-sm font-semibold text-[#1B1712] hover:bg-[#F2ECDC] flex items-center gap-3">
           <span class="material-symbols-outlined text-[20px] text-[#9A3412]" aria-hidden="true">volunteer_activism</span>
-          <span>Infaq dan 4 Kantong Kas</span>
+          <span>Transparansi Infaq</span>
         </a>
-        <a href="#/daftar" data-route="#/daftar" class="mobile-nav-link min-h-[44px] px-3.5 py-2.5 text-sm font-semibold text-[#1B1712] hover:bg-[#F2ECDC] flex items-center gap-3">
+        <a href="#/daftar" data-route="#/daftar" data-feature="daftar" class="mobile-nav-link min-h-[44px] px-3.5 py-2.5 text-sm font-semibold text-[#1B1712] hover:bg-[#F2ECDC] flex items-center gap-3">
           <span class="material-symbols-outlined text-[20px] text-[#9A3412]" aria-hidden="true">how_to_reg</span>
-          <span>Daftar KTA (Gratis)</span>
+          <span>Daftar Anggota (Gratis)</span>
         </a>
         <a href="#/konsultasi" data-route="#/konsultasi" data-feature="konsultasi" class="mobile-nav-link min-h-[44px] px-3.5 py-2.5 text-sm font-semibold text-[#1B1712] hover:bg-[#F2ECDC] flex items-center gap-3">
           <span class="material-symbols-outlined text-[20px] text-[#9A3412]" aria-hidden="true">lock</span>
@@ -203,25 +153,31 @@
           <span class="material-symbols-outlined text-[18px]" aria-hidden="true">verified_user</span>
           <span>Cek Surat dan KTA</span>
         </a>
-        <a href="#/daftar" data-route="#/daftar" class="mobile-nav-link w-full min-h-[44px] px-4 py-2.5 bg-[#9A3412] text-[#FAF6EC] font-bold text-sm border-[1.5px] border-[#1B1712] hover:bg-[#7C2D12] flex items-center justify-center gap-2 shadow-btn">
+        <a href="#/daftar" data-route="#/daftar" data-feature="daftar" class="mobile-nav-link w-full min-h-[44px] px-4 py-2.5 bg-[#9A3412] text-[#FAF6EC] font-bold text-sm border-[1.5px] border-[#1B1712] hover:bg-[#7C2D12] flex items-center justify-center gap-2 shadow-btn">
           <span class="material-symbols-outlined text-[18px]" aria-hidden="true">how_to_reg</span>
-          <span>Daftar KTA (Gratis)</span>
+          <span>Daftar Anggota (Gratis)</span>
         </a>
       </div>
     </div>
   </div>
 
-  <!-- Continuous Single-Page Content inside Field Notes Framed Folio -->
-  <main class="flex-1 w-full md:py-6 md:px-4">
-    <div id="diwan-folio-root" class="diwan-sheet max-w-[1180px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-5 sm:py-7 flex flex-col">
+  <!-- Main public content -->
+  <main class="flex-1 w-full md:py-0 md:px-4">
+    <section id="public-site-status-panel" hidden class="max-w-[760px] mx-auto w-full px-4 sm:px-6 pt-16 pb-20" role="status" aria-live="polite">
+      <div class="rounded-2xl border border-[#D8DDD7] bg-white p-8 sm:p-12 text-center shadow-sm">
+        <span class="material-symbols-outlined text-4xl text-[#155C39]" aria-hidden="true">engineering</span>
+        <h1 data-site-status-title class="mt-4 font-headline text-2xl sm:text-3xl font-bold text-[#123B2D]">Situs sedang tidak tersedia</h1>
+        <p data-site-status-message class="mt-3 text-sm sm:text-base leading-relaxed text-[#4A5A51]">Silakan kembali lagi nanti.</p>
+      </div>
+    </section>
+    <div id="public-content-root" class="max-w-[1180px] mx-auto w-full px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 pb-5 sm:pb-7 flex flex-col">
 
     <!-- SECTION 1: BERANDA (Hero + Profil Ringkas + Peta Dakwah Ringkas) -->
     <section id="sec-beranda" class="public-scroll-section flex flex-col gap-8 pb-8 border-b-[1.5px] border-[#1B1712]">
-      <div id="sec-beranda-hero" class="border-b-[1.5px] border-dashed border-[#A67C52] pb-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div id="sec-beranda-hero" class="border-b-[1.5px] border-solid border-[#A67C52] pb-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <!-- Hero Left Column -->
         <div class="lg:col-span-7 lg:border-r-[1.5px] lg:border-[#DCD5C2] lg:pr-6 flex flex-col gap-4">
           <div class="flex flex-wrap items-center gap-2">
-            <span id="hero-tenant-badge" class="fn-stamp-badge bg-[#FAF6EC] text-[#9A3412] border-[#9A3412]">MARKAZ DAKWAH NASIONAL</span>
             <span id="hero-tenant-subtitle" class="text-xs font-semibold text-[#4A4238]">Dewan Pengurus Pusat (Nasional) Yayasan Apologet Islam Indonesia</span>
           </div>
 
@@ -260,64 +216,30 @@
 
           <!-- Quick Action CTAs -->
           <div class="flex flex-wrap items-center gap-2.5 pt-1">
-            <a href="#/daftar" data-route="#/daftar" class="min-h-[44px] px-4 py-2 bg-[#9A3412] hover:bg-[#7C2D12] text-[#FAF6EC] border-[1.5px] border-[#1B1712] shadow-btn font-bold text-xs sm:text-sm transition-colors inline-flex items-center gap-1.5">
-              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">how_to_reg</span>
-              <span>Daftar KTA (Gratis)</span>
+            <a href="#/tentang" data-route="#/tentang" data-feature="profil" class="min-h-[44px] px-4 py-2 bg-[#9A3412] hover:bg-[#7C2D12] text-[#FAF6EC] border-[1.5px] border-[#1B1712] shadow-btn font-bold text-xs sm:text-sm transition-colors inline-flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">account_balance</span>
+              <span>Tentang APII</span>
             </a>
             <a href="#/warta" data-route="#/warta" data-feature="warta" class="min-h-[44px] px-4 py-2 bg-[#FAF6EC] hover:bg-[#F2ECDC] border-[1.5px] border-[#1B1712] text-[#1B1712] shadow-btn font-bold text-xs sm:text-sm transition-colors inline-flex items-center gap-1.5">
               <span class="material-symbols-outlined text-[18px] text-[#9A3412]" aria-hidden="true">menu_book</span>
-              <span>Baca Warta</span>
+              <span>Kabar dan Kegiatan</span>
             </a>
             <a href="#/advokasi" data-route="#/advokasi" data-feature="advokasi" class="min-h-[44px] px-4 py-2 bg-[#1B1712] hover:bg-[#312B23] text-[#FAF6EC] border-[1.5px] border-[#1B1712] shadow-btn font-bold text-xs sm:text-sm transition-colors inline-flex items-center gap-1.5">
-              <span class="material-symbols-outlined text-[18px] text-[#E4572E]" aria-hidden="true">emergency</span>
-              <span>Posko LBH</span>
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">support_agent</span>
+              <span>Layanan LBH</span>
             </a>
           </div>
         </div>
 
-        <!-- Hero Right Summary Cards -->
+        <!-- Hero activity photo placeholder -->
         <div class="lg:col-span-5 flex flex-col gap-4">
-          <div id="hero-card-infaq" data-feature="infaq" class="p-4 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] fn-taped mt-1 flex flex-col gap-2.5">
-            <div class="flex items-center justify-between gap-2 border-b border-dashed border-[#A67C52] pb-2">
-              <span class="font-headline font-bold text-lg text-[#1B1712]">Amanah 4 Kantong Kas</span>
-              <span class="fn-stamp-badge bg-[#EAF3E0] text-[#143D17] border-[#1E6B2E]">TERBUKA</span>
-            </div>
-            <p class="font-reading text-xs text-[#4A4238] leading-relaxed">
-              Dana umat dipisahkan ke Kantong Dakwah, Zakat, Wakaf, dan Operasional serta dicatat transparan.
-            </p>
-            <div class="p-3 bg-[#F2ECDC] border-[1.5px] border-[#1B1712] flex flex-col gap-1 text-xs">
-              <span class="text-[11px] font-bold uppercase tracking-wider text-[#4A4238]">Rekening Penyaluran</span>
-              <span id="hero-bank-no" class="font-mono font-bold text-sm text-[#9A3412] tabular-nums">BSI 777-888-999-1</span>
-              <span id="hero-bank-name" class="text-[11px] text-[#4A4238]">a.n. Yayasan Apologet Islam Indonesia</span>
-            </div>
-            <div class="flex items-center justify-between gap-2 pt-1">
-              <a href="#/infaq" data-route="#/infaq" data-feature="infaq" class="min-h-[44px] px-3.5 py-2 bg-[#1B1712] text-[#FAF6EC] hover:bg-[#312B23] border-[1.5px] border-[#1B1712] shadow-btn text-xs font-bold inline-flex items-center gap-1.5">
-                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">volunteer_activism</span>
-                <span>Lihat Kas &amp; QRIS</span>
-              </a>
-              <a href="#/verifikasi" data-route="#/verifikasi" data-feature="verifikasi" class="hidden min-h-[44px] inline-flex items-center px-1.5 text-xs font-bold text-[#9A3412] underline underline-offset-4">Cek Kwitansi</a>
-            </div>
-          </div>
-
-          <div id="hero-card-layanan" data-feature="layanan" class="p-4 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] fn-pinned flex flex-col gap-2.5">
-            <div class="flex items-center justify-between gap-2 border-b border-dashed border-[#A67C52] pb-2">
-              <span class="font-headline font-bold text-lg text-[#1B1712]">Posko Hukum &amp; Konsultasi</span>
-              <span class="fn-stamp-badge bg-[#F8EAE2] text-[#9A3412] border-[#9A3412]">SIAGA</span>
-            </div>
-            <div class="text-xs text-[#1B1712] space-y-1">
-              <div>PIC LBH: <strong>Adv. M. Rizqi, S.H., M.H.</strong></div>
-              <div class="text-[#4A4238]">Layanan: Senin-Sabtu 08.00-20.00 WIB</div>
-              <div id="hero-hotline-text" class="font-mono font-bold text-[#9A3412] tabular-nums">Hotline: +62 813-5857-5678</div>
-            </div>
-            <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-dashed border-[#A67C52]">
-              <a href="#/advokasi" data-route="#/advokasi" data-feature="advokasi" class="text-xs font-bold text-[#9A3412] underline underline-offset-4 inline-flex items-center gap-1 min-h-[44px] px-1">
-                <span>Lapor Kasus LBH</span>
-              </a>
-              <a href="#/konsultasi" data-route="#/konsultasi" data-feature="konsultasi" class="text-xs font-bold text-[#1B1712] underline underline-offset-4 inline-flex items-center gap-1 min-h-[44px] px-1">
-                <span>Konsultasi Aqidah</span>
-              </a>
-            </div>
-          </div>
+          <figure id="public-hero-photo-slot" class="public-photo-slot" aria-labelledby="public-photo-slot-title">
+            <span class="material-symbols-outlined public-photo-slot-icon" aria-hidden="true">photo_camera</span>
+            <figcaption class="public-photo-slot-caption">
+              <strong id="public-photo-slot-title">Foto kegiatan APII</strong>
+              <span>Dokumentasi nyata akan ditampilkan di sini</span>
+            </figcaption>
+          </figure>
         </div>
       </div>
 
@@ -344,37 +266,36 @@
             <span class="text-xs uppercase font-bold tracking-[0.06em] text-[#9A3412]">Profil Lembaga</span>
             <h2 id="heading-profil" data-default-copy="Profil dan Pengurus APII" class="font-headline font-bold text-2xl text-[#1B1712] mt-0.5">Profil dan Pengurus APII</h2>
           </div>
-          <span class="font-arabic text-base text-[#1B1712]" lang="ar">الحكمة والموعظة الحسنة</span>
         </div>
 
         <!-- 4 Core Pillars -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
-          <div class="p-4 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] fn-glued flex flex-col gap-1.5">
+        <div class="public-pillars-band grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+          <div class="p-4 bg-[#FAF6EC] border-[1.5px] border-[#1B1712]  flex flex-col gap-1.5">
             <div class="w-9 h-9 bg-[#F2ECDC] text-[#9A3412] border-[1.5px] border-[#1B1712] flex items-center justify-center">
               <span class="material-symbols-outlined text-[20px]" aria-hidden="true">school</span>
             </div>
-            <h3 class="font-headline font-bold text-base text-[#1B1712] mt-1">1. Kristologi Ilmiah</h3>
+            <h3 class="font-headline font-bold text-base text-[#1B1712] mt-1">Kristologi Ilmiah</h3>
             <p class="font-reading text-xs text-[#4A4238] leading-relaxed">Kajian naskah teologi komparatif dengan rujukan ilmiah yang terverifikasi.</p>
           </div>
-          <div class="p-4 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] fn-stapled flex flex-col gap-1.5">
+          <div class="p-4 bg-[#FAF6EC] border-[1.5px] border-[#1B1712]  flex flex-col gap-1.5">
             <div class="w-9 h-9 bg-[#F2ECDC] text-[#9A3412] border-[1.5px] border-[#1B1712] flex items-center justify-center">
               <span class="material-symbols-outlined text-[20px]" aria-hidden="true">gavel</span>
             </div>
-            <h3 class="font-headline font-bold text-base text-[#1B1712] mt-1">2. Advokasi LBH</h3>
+            <h3 class="font-headline font-bold text-base text-[#1B1712] mt-1">Advokasi LBH</h3>
             <p class="font-reading text-xs text-[#4A4238] leading-relaxed">Pendampingan hukum gratis bagi da'i dan umat yang menghadapi intimidasi.</p>
           </div>
-          <div class="p-4 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] fn-taped flex flex-col gap-1.5">
+          <div class="p-4 bg-[#FAF6EC] border-[1.5px] border-[#1B1712]  flex flex-col gap-1.5">
             <div class="w-9 h-9 bg-[#F2ECDC] text-[#9A3412] border-[1.5px] border-[#1B1712] flex items-center justify-center">
               <span class="material-symbols-outlined text-[20px]" aria-hidden="true">volunteer_activism</span>
             </div>
-            <h3 class="font-headline font-bold text-base text-[#1B1712] mt-1">3. Pembinaan Muallaf</h3>
+            <h3 class="font-headline font-bold text-base text-[#1B1712] mt-1">Pembinaan Muallaf</h3>
             <p class="font-reading text-xs text-[#4A4238] leading-relaxed">Bimbingan syahadat, pendampingan akidah, dan bantuan kemandirian ekonomi.</p>
           </div>
-          <div class="p-4 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] fn-paperclip flex flex-col gap-1.5">
+          <div class="p-4 bg-[#FAF6EC] border-[1.5px] border-[#1B1712]  flex flex-col gap-1.5">
             <div class="w-9 h-9 bg-[#F2ECDC] text-[#9A3412] border-[1.5px] border-[#1B1712] flex items-center justify-center">
               <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu_book</span>
             </div>
-            <h3 class="font-headline font-bold text-base text-[#1B1712] mt-1">4. Maktabah dan Riset</h3>
+            <h3 class="font-headline font-bold text-base text-[#1B1712] mt-1">Maktabah dan Riset</h3>
             <p class="font-reading text-xs text-[#4A4238] leading-relaxed">Pustaka rujukan dakwah serta publikasi warta dan maklumat wilayah.</p>
           </div>
         </div>
@@ -386,12 +307,49 @@
         <div id="tentang-content" class="flex flex-col gap-4"></div>
       </div>
 
+      <div class="public-featured-services grid grid-cols-1 lg:grid-cols-2 gap-4" aria-label="Layanan utama APII">
+        <div id="hero-card-infaq" data-feature="donasi" class="p-4 bg-[#FAF6EC] border-[1.5px] border-[#1B1712]  flex flex-col gap-2.5">
+          <div class="flex items-center justify-between gap-2 border-b border-solid border-[#A67C52] pb-2">
+            <span class="font-headline font-bold text-lg text-[#1B1712]">Amanah 4 Kantong Kas</span>
+            <span class="public-status-label">TERBUKA</span>
+          </div>
+          <p class="font-reading text-xs text-[#4A4238] leading-relaxed">Dana umat dipisahkan ke Kantong Dakwah, Zakat, Wakaf, dan Operasional serta dicatat transparan.</p>
+          <div class="p-3 bg-[#F2ECDC] border-[1.5px] border-[#1B1712] flex flex-col gap-1 text-xs">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-[#4A4238]">Rekening Penyaluran</span>
+            <span id="hero-bank-no" class="font-mono font-bold text-sm text-[#9A3412] tabular-nums"></span>
+            <span id="hero-bank-name" class="text-[11px] text-[#4A4238]">a.n. Yayasan Apologet Islam Indonesia</span>
+          </div>
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <a href="#/infaq" data-route="#/infaq" data-feature="donasi" class="min-h-[44px] px-3.5 py-2 bg-[#1B1712] text-[#FAF6EC] hover:bg-[#312B23] border-[1.5px] border-[#1B1712] shadow-btn text-xs font-bold inline-flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">volunteer_activism</span>
+              <span id="hero-infaq-link-label">Lihat Kas &amp; QRIS</span>
+            </a>
+            <a href="#/verifikasi" data-route="#/verifikasi" data-feature="verifikasi" class="hidden min-h-[44px] inline-flex items-center px-1.5 text-xs font-bold text-[#9A3412] underline underline-offset-4">Cek Kwitansi</a>
+          </div>
+        </div>
+
+        <div id="hero-card-layanan" data-feature="layanan" class="p-4 bg-[#FAF6EC] border-[1.5px] border-[#1B1712]  flex flex-col gap-2.5">
+          <div class="flex items-center justify-between gap-2 border-b border-solid border-[#A67C52] pb-2">
+            <span class="font-headline font-bold text-lg text-[#1B1712]">Posko Hukum &amp; Konsultasi</span>
+            <span class="public-status-label">SIAGA</span>
+          </div>
+          <div class="text-xs text-[#1B1712] space-y-1">
+            <div>PIC LBH: <strong>Adv. M. Rizqi, S.H., M.H.</strong></div>
+            <div class="text-[#4A4238]">Layanan: Senin-Sabtu 08.00-20.00 WIB</div>
+            <div id="hero-hotline-text" class="font-mono font-bold text-[#9A3412] tabular-nums">Hotline: +62 813-5857-5678</div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-solid border-[#A67C52]">
+            <a href="#/advokasi" data-route="#/advokasi" data-feature="advokasi" class="text-xs font-bold text-[#9A3412] underline underline-offset-4 inline-flex items-center gap-1 min-h-[44px] px-1"><span>Lapor Kasus LBH</span></a>
+            <a href="#/konsultasi" data-route="#/konsultasi" data-feature="konsultasi" class="text-xs font-bold text-[#1B1712] underline underline-offset-4 inline-flex items-center gap-1 min-h-[44px] px-1"><span>Konsultasi Aqidah</span></a>
+          </div>
+        </div>
+      </div>
+
       <!-- PETA DAKWAH RINGKAS (toggleable via show_peta) -->
       <div id="geo-dakwah-section" data-feature="peta" class="public-scroll-section w-full">
         <div class="p-5 sm:p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] flex flex-col gap-4">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <span class="fn-stamp-badge bg-[#E7F2F5] text-[#1D5C85] border-[#6FA8C9]">PETA WILAYAH AKTIF</span>
               <h2 id="heading-peta" data-default-copy="Peta Lokasi Wilayah APII" class="font-headline font-bold text-lg text-[#1B1712] mt-1.5">Peta Lokasi Wilayah APII</h2>
             </div>
             <button type="button" id="btn-reload-public-data" data-action="reload-server" class="min-h-[44px] px-3 py-1.5 border-[1.5px] border-[#1B1712] bg-[#F2ECDC] hover:bg-[#DCD5C2] text-xs font-bold text-[#1B1712] inline-flex items-center gap-1 transition-colors self-start sm:self-auto">
@@ -401,7 +359,7 @@
           </div>
 
           <div class="p-4 bg-[#1B1712] text-[#FAF6EC] border-[1.5px] border-[#1B1712] flex flex-col gap-3 relative overflow-hidden">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs border-b border-dashed border-[#A67C52] pb-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs border-b border-solid border-[#A67C52] pb-3">
               <span id="geo-active-summary" class="text-[#FAF6EC] font-semibold">Lokasi Wilayah Aktif:</span>
               <div id="geo-nav-buttons" class="flex flex-wrap gap-2"></div>
             </div>
@@ -458,7 +416,7 @@
               </div>
             </div>
 
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-dashed border-[#A67C52] text-center">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-solid border-[#A67C52] text-center">
               <div class="p-2 bg-[#312B23] border border-[#A67C52]">
                 <span class="text-[11px] font-bold text-[#C49A6C] block">Wilayah Aktif</span>
                 <span id="geo-stat-wilayah" class="font-bold text-sm text-[#FAF6EC] tabular-nums block mt-0.5">-</span>
@@ -469,12 +427,12 @@
                 <span id="geo-stat-anggota" class="font-bold text-sm text-[#FAF6EC] tabular-nums block mt-0.5">-</span>
                 <span id="geo-stat-anggota-sub" class="text-[11px] text-[#DCD5C2] block mt-0.5">Data Wilayah Aktif</span>
               </div>
-              <div class="p-2 bg-[#312B23] border border-[#A67C52]">
+              <div data-feature="transparansi" class="p-2 bg-[#312B23] border border-[#A67C52]">
                 <span id="geo-stat-muallaf-label" class="text-[11px] font-bold text-[#C49A6C] block">Kwitansi Kas</span>
                 <span id="geo-stat-muallaf" class="font-bold text-sm text-[#FAF6EC] tabular-nums block mt-0.5">-</span>
                 <span id="geo-stat-muallaf-sub" class="text-[11px] text-[#DCD5C2] block mt-0.5">Terverifikasi</span>
               </div>
-              <div class="p-2 bg-[#312B23] border border-[#A67C52]">
+              <div data-feature="agenda" class="p-2 bg-[#312B23] border border-[#A67C52]">
                 <span class="text-[11px] font-bold text-[#C49A6C] block">Agenda Kajian</span>
                 <span id="geo-stat-agenda" class="font-bold text-sm text-[#FAF6EC] tabular-nums block mt-0.5">-</span>
                 <span id="geo-stat-agenda-sub" class="text-[11px] text-[#DCD5C2] block mt-0.5">Jadwal Wilayah</span>
@@ -491,7 +449,6 @@
       <div id="warta-subblock" data-feature="warta" class="flex flex-col gap-4">
         <div id="warta-list-header" class="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
-            <span class="fn-stamp-badge bg-[#F8EAE2] text-[#9A3412] border-[#9A3412]">LITERASI DAN MAKLUMAT</span>
             <h2 id="heading-warta" data-default-copy="Warta dan Maklumat Wilayah" class="font-headline font-bold text-2xl sm:text-3xl text-[#1B1712] mt-2">Warta dan Maklumat Wilayah</h2>
           </div>
           <div id="warta-view-fallback-badge" class="hidden inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 bg-[#FCF1DF] text-[#7A4B12] border border-[#A67C52]">
@@ -513,10 +470,9 @@
       </div>
 
       <!-- Agenda Kajian -->
-      <div id="sec-agenda" data-feature="agenda" class="public-scroll-section flex flex-col gap-4 pt-6 border-t-[1.5px] border-dashed border-[#A67C52]">
+      <div id="sec-agenda" data-feature="agenda" class="public-scroll-section flex flex-col gap-4 pt-6 border-t-[1.5px] border-solid border-[#A67C52]">
         <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
-            <span class="fn-stamp-badge bg-[#E7F2F5] text-[#1D5C85] border-[#6FA8C9]">JADWAL KAJIAN</span>
             <h2 id="heading-agenda" data-default-copy="Agenda Kajian Wilayah" class="font-headline font-bold text-2xl text-[#1B1712] mt-2">Agenda Kajian Wilayah</h2>
           </div>
           <div id="agenda-view-fallback-badge" class="hidden inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 bg-[#FCF1DF] text-[#7A4B12] border border-[#A67C52]">
@@ -539,7 +495,7 @@
         <div id="agenda-past-wrap" class="hidden mt-4 pt-4 border-t-[1.5px] border-[#DCD5C2] flex flex-col gap-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="font-headline font-bold text-base text-[#4A4238]">Arsip Agenda Terlaksana</h3>
-            <span class="fn-stamp-badge bg-[#F2ECDC] text-[#4A4238] border-[#A67C52]">Pendaftaran Ditutup</span>
+            <span class="public-status-label">Pendaftaran Ditutup</span>
           </div>
           <div id="agenda-past-list" class="flex flex-col gap-3"></div>
         </div>
@@ -550,7 +506,6 @@
     <section id="sec-infaq" data-feature="infaq" class="public-scroll-section flex flex-col gap-6 py-8 border-b-[1.5px] border-[#1B1712]">
       <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
-          <span class="fn-stamp-badge bg-[#EAF3E0] text-[#143D17] border-[#1E6B2E]">TRANSPARANSI 4 KANTONG KAS</span>
           <h2 id="heading-infaq" data-default-copy="Infaq, Zakat, dan Wakaf Wilayah" class="font-headline font-bold text-2xl sm:text-3xl text-[#1B1712] mt-2">Infaq, Zakat, dan Wakaf Wilayah</h2>
           <p class="font-reading text-xs sm:text-sm text-[#4A4238] mt-1">Dana dipisahkan ke 4 kantong kas dan dicatat dengan kwitansi terverifikasi.</p>
         </div>
@@ -561,20 +516,19 @@
       </div>
 
       <!-- Live 4-Kantong Balance Strip -->
-      <div id="infaq-kas-summary" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
-      <p class="text-xs text-[#4A4238] bg-[#F2ECDC] border-[1.5px] border-[#1B1712] px-4 py-2.5">
+      <div id="infaq-kas-summary" data-feature="transparansi" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+      <p data-feature="transparansi" class="text-xs text-[#4A4238] bg-[#F2ECDC] border-[1.5px] border-[#1B1712] px-4 py-2.5">
         Ringkasan di atas menampilkan saldo buku kas wilayah aktif (saldo awal dan transaksi terverifikasi).
       </p>
 
       <!-- Program Donasi (Crowdfunding Progress) -->
-      <div id="crowdfund-section" class="w-full">
-        <div class="p-5 sm:p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] fn-taped-corners mt-2 flex flex-col gap-3.5">
+      <div id="crowdfund-section" data-feature="donasi" class="w-full">
+        <div class="p-5 sm:p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712]  mt-2 flex flex-col gap-3.5">
           <div id="crowdfund-state-box" class="hidden"></div>
           <div id="crowdfund-content" class="flex flex-col gap-3.5">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="fn-stamp-badge bg-[#F8EAE2] text-[#9A3412] border-[#9A3412]">PROGRAM DONASI WILAYAH</span>
                   <span id="crowdfund-fallback-badge" class="hidden text-[11px] font-semibold px-2 py-0.5 bg-[#F2ECDC] text-[#4A4238] border border-[#A67C52]">Program DPP Pusat</span>
                 </div>
                 <h3 id="crowdfund-title" class="font-headline font-bold text-lg text-[#1B1712] mt-1.5">Program Amal Jariyah Wilayah</h3>
@@ -598,8 +552,12 @@
       </div>
 
       <!-- Donation Form + QRIS & Bank Details -->
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-        <div class="p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] flex flex-col gap-4">
+      <div data-feature="donasi" class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        <div id="infaq-payment-unavailable" class="hidden lg:col-span-2 p-6 bg-[#F2ECDC] border-[1.5px] border-[#A67C52] text-[#1B1712]" role="status">
+          <h3 class="font-headline font-bold text-lg">Tujuan pembayaran belum tersedia</h3>
+          <p data-payment-unavailable-message class="text-sm mt-1">Wilayah ini belum memiliki rekening penerima donasi aktif. Konfirmasi donasi sementara belum tersedia.</p>
+        </div>
+        <div id="infaq-payment-actions" class="hidden p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] flex flex-col gap-4">
           <h3 class="font-headline font-bold text-base text-[#1B1712]">1. Pilih Kantong Kas dan Nominal</h3>
 
           <div>
@@ -649,7 +607,7 @@
           <div class="p-4 bg-[#F2ECDC] border-[1.5px] border-[#1B1712] text-[#1B1712] flex flex-col gap-2">
             <span id="infaq-bank-name-title" class="text-xs font-bold text-[#9A3412]">BANK SYARIAH INDONESIA (BSI)</span>
             <div class="flex items-center justify-between gap-2">
-              <span id="infaq-bank-no" class="font-mono font-bold text-xl sm:text-2xl tracking-wider text-[#1B1712] tabular-nums">777-888-999-1</span>
+              <span id="infaq-bank-no" class="font-mono font-bold text-xl sm:text-2xl tracking-wider text-[#1B1712] tabular-nums"></span>
               <button type="button" id="btn-copy-rekening" class="min-h-[44px] px-3.5 py-2 bg-[#1B1712] text-[#FAF6EC] border-[1.5px] border-[#1B1712] font-semibold text-xs hover:bg-[#312B23] shrink-0">Salin Rekening</button>
             </div>
             <p class="text-xs text-[#1B1712]">Atas Nama: <strong id="infaq-bank-name">Yayasan Apologet Islam Indonesia</strong></p>
@@ -670,10 +628,9 @@
         </div>
 
         <!-- QRIS / Kode Referensi Display -->
-        <div class="p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] flex flex-col items-center text-center gap-3">
-          <div class="w-full flex items-center justify-between border-b border-dashed border-[#A67C52] pb-2.5">
+        <div id="infaq-payment-qris" class="hidden p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] flex flex-col items-center text-center gap-3">
+          <div class="w-full flex items-center justify-between border-b border-solid border-[#A67C52] pb-2.5">
             <span id="infaq-qris-heading" class="font-headline font-bold text-sm text-[#1B1712]">KODE REFERENSI INFAQ</span>
-            <span id="infaq-qris-badge" class="fn-stamp-badge bg-[#F2ECDC] text-[#1B1712] border-[#1B1712]">VERIFIKASI MANUAL</span>
           </div>
           <span id="infaq-qris-label" class="text-xs font-bold text-[#9A3412]">REFERENSI BSI PUSAT DAKWAH APII</span>
           <div id="infaq-qris-svg-container" class="p-3 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] flex items-center justify-center"></div>
@@ -682,13 +639,12 @@
       </div>
 
       <!-- Verified Kas Receipts -->
-      <div id="infaq-receipts-section" class="p-5 sm:p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] fn-paperclip mt-2 flex flex-col gap-4"></div>
+      <div id="infaq-receipts-section" data-feature="transparansi" class="p-5 sm:p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712]  mt-2 flex flex-col gap-4"></div>
     </section>
 
     <!-- SECTION 4: PENDAFTARAN ANGGOTA KTA (BUKA / PENDING / TUTUP Gate) -->
-    <section id="sec-daftar" class="public-scroll-section flex flex-col gap-6 py-8 border-b-[1.5px] border-[#1B1712]">
+    <section id="sec-daftar" data-feature="daftar" class="public-scroll-section flex flex-col gap-6 py-8 border-b-[1.5px] border-[#1B1712]">
       <div>
-        <span class="fn-stamp-badge bg-[#F8EAE2] text-[#9A3412] border-[#9A3412]">100% GRATIS | TANPA IURAN</span>
         <h2 id="heading-daftar" data-default-copy="Pendaftaran Anggota KTA APII" class="font-headline font-bold text-2xl sm:text-3xl text-[#1B1712] mt-2">Pendaftaran Anggota KTA APII</h2>
         <p class="font-reading text-xs sm:text-sm text-[#4A4238] mt-1">Ajukan keanggotaan untuk memperoleh NIA resmi dan KTA Digital berlaku 5 tahun.</p>
       </div>
@@ -697,7 +653,7 @@
       <div id="kta-status-notice" class="hidden p-6 bg-[#FCF1DF] border-[1.5px] border-[#A67C52] text-[#1B1712] flex flex-col gap-3" role="status">
         <div class="flex flex-wrap items-center gap-2">
           <span class="material-symbols-outlined text-[24px] text-[#7A4B12]" aria-hidden="true">event_busy</span>
-          <span id="kta-status-badge" class="fn-stamp-badge bg-[#9A3412] text-[#FAF6EC] border-[#9A3412]">PENDAFTARAN DITUTUP</span>
+          <span id="kta-status-badge" class="public-status-label">PENDAFTARAN DITUTUP</span>
         </div>
         <h3 id="kta-status-title" class="font-headline font-bold text-xl text-[#1B1712]">Pendaftaran KTA Belum Dibuka</h3>
         <p id="kta-status-message" class="text-sm text-[#1B1712] leading-relaxed">Pendaftaran anggota KTA saat ini sedang tidak menerima pengajuan baru.</p>
@@ -708,7 +664,7 @@
         </div>
       </div>
 
-      <form id="form-pendaftaran-anggota" class="p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] fn-clipboard mt-6 flex flex-col gap-5">
+      <form id="form-pendaftaran-anggota" class="p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712]  mt-6 flex flex-col gap-5">
         <div>
           <h3 class="font-headline font-bold text-base text-[#1B1712] mb-3 flex items-center gap-2">
             <span class="w-6 h-6 bg-[#1B1712] text-[#FAF6EC] text-xs flex items-center justify-center tabular-nums">1</span>
@@ -773,7 +729,7 @@
           </h3>
           <p class="text-xs text-[#4A4238] mb-3">Foto KTP diberi watermark di peramban dan dikompresi di bawah 200 KB sebelum dikirim.</p>
 
-          <div class="p-4 border-[1.5px] border-dashed border-[#A67C52] bg-[#F2ECDC] flex flex-col items-center justify-center gap-2 text-center">
+          <div class="p-4 border-[1.5px] border-solid border-[#A67C52] bg-[#F2ECDC] flex flex-col items-center justify-center gap-2 text-center">
             <span class="material-symbols-outlined text-[28px] text-[#9A3412]" aria-hidden="true">security</span>
             <label for="ktp-file-input" class="text-xs font-bold text-[#1B1712] cursor-pointer">Pilih Foto KTP Wajib (&lt; 200 KB WebP) *</label>
             <input type="file" id="ktp-file-input" accept="image/*" class="text-xs min-h-[44px] file:mr-3 file:py-2 file:px-4 file:border-[1.5px] file:border-[#1B1712] file:bg-[#9A3412] file:text-[#FAF6EC] file:font-semibold hover:file:bg-[#7C2D12]"/>
@@ -837,13 +793,12 @@
       <!-- Konsultasi Aqidah -->
       <div id="sec-konsultasi" data-feature="konsultasi" class="public-scroll-section flex flex-col gap-5">
         <div>
-          <span class="fn-stamp-badge bg-[#E7F2F5] text-[#1D5C85] border-[#6FA8C9]">TIKET RAHASIA ANONIM</span>
           <h2 id="heading-konsultasi" data-default-copy="Konsultasi Aqidah Rahasia" class="font-headline font-bold text-2xl sm:text-3xl text-[#1B1712] mt-2">Konsultasi Aqidah Rahasia</h2>
           <p class="font-reading text-xs sm:text-sm text-[#4A4238] mt-1">Ajukan pertanyaan tanpa nama atau nomor HP. Jawaban dibuka dengan nomor tiket dan token rahasia.</p>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-          <div class="p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] fn-stapled flex flex-col gap-4">
+          <div class="p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712]  flex flex-col gap-4">
             <h3 class="font-headline font-bold text-base text-[#1B1712] flex items-center gap-2">
               <span class="material-symbols-outlined text-[20px] text-[#9A3412]" aria-hidden="true">help</span>
               <span>Kirim Pertanyaan</span>
@@ -871,7 +826,7 @@
             </button>
           </div>
 
-          <div class="p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] fn-glued flex flex-col gap-4">
+          <div class="p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712]  flex flex-col gap-4">
             <h3 class="font-headline font-bold text-base text-[#1B1712] flex items-center gap-2">
               <span class="material-symbols-outlined text-[20px] text-[#9A3412]" aria-hidden="true">lock_open</span>
               <span>Cek Jawaban Tiket</span>
@@ -898,14 +853,13 @@
       </div>
 
       <!-- Advokasi LBH -->
-      <div id="sec-advokasi" data-feature="advokasi" class="public-scroll-section flex flex-col gap-5 pt-6 border-t-[1.5px] border-dashed border-[#A67C52]">
+      <div id="sec-advokasi" data-feature="advokasi" class="public-scroll-section flex flex-col gap-5 pt-6 border-t-[1.5px] border-solid border-[#A67C52]">
         <div>
-          <span class="fn-stamp-badge bg-[#FCEAEA] text-[#9A2121] border-[#B3261E]">ADVOKASI LBH APII</span>
           <h2 id="heading-advokasi" data-default-copy="Pelaporan Krisis dan Advokasi LBH" class="font-headline font-bold text-2xl sm:text-3xl text-[#1B1712] mt-2">Pelaporan Krisis dan Advokasi LBH</h2>
           <p class="font-reading text-xs sm:text-sm text-[#4A4238] mt-1">Jam layanan sekretariat LBH: Senin-Sabtu 08.00-20.00 WIB (respon awal maks. 1x24 jam kerja).</p>
         </div>
 
-        <div class="p-4 bg-[#FCF1DF] border-[1.5px] border-[#A67C52] text-[#1B1712] fn-pinned-brass mt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+        <div class="p-4 bg-[#FCF1DF] border-[1.5px] border-[#A67C52] text-[#1B1712]  mt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div class="flex flex-col gap-1">
             <span class="font-bold text-[#7A4B12]">PIC LBH APII:</span>
             <strong class="text-sm text-[#1B1712]">Adv. M. Rizqi, S.H., M.H.</strong>
@@ -925,7 +879,7 @@
 
         <div id="adv-confirmation-card" class="hidden p-5 bg-[#EAF3E0] border-[1.5px] border-[#1E6B2E] text-[#143D17] flex flex-col gap-3 text-xs"></div>
 
-        <div class="p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712] fn-stapled flex flex-col gap-4">
+        <div class="p-6 bg-[#FAF6EC] border-[1.5px] border-[#1B1712]  flex flex-col gap-4">
           <div>
             <label for="adv-nama-dai" class="block text-xs font-bold uppercase tracking-wider text-[#1B1712] mb-1">Nama Da'i / Pelapor *</label>
             <input type="text" id="adv-nama-dai" required placeholder="Nama lengkap..." class="w-full min-h-[44px] px-3 py-2 border-[1.5px] border-[#1B1712] bg-[#FAF6EC] text-sm"/>
@@ -967,7 +921,7 @@
     <section id="sec-verifikasi" data-feature="verifikasi" class="public-scroll-section hidden flex flex-col gap-6 py-8 border-b-[1.5px] border-[#1B1712]">
       <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <span class="fn-stamp-badge bg-[#EAF3E0] text-[#143D17] border-[#1E6B2E]">VERIFIKASI RESMI</span>
+          <span class="public-status-label">VERIFIKASI RESMI</span>
           <h2 id="heading-verifikasi" data-default-copy="Verifikasi Surat, KTA, dan Kwitansi" class="font-headline font-bold text-2xl sm:text-3xl text-[#1B1712] mt-2">Verifikasi Surat, KTA, dan Kwitansi</h2>
           <p class="font-reading text-xs sm:text-sm text-[#4A4238] mt-1">Periksa keaslian surat dinas, KTA Digital, kwitansi kas, dan piagam syahadat.</p>
         </div>
@@ -978,7 +932,7 @@
       </div>
 
       <div id="verif-sample-panel" class="hidden p-5 bg-[#F2ECDC] border-[1.5px] border-[#1B1712] text-[#1B1712] text-xs flex flex-col gap-3">
-        <div class="flex items-center justify-between gap-2 border-b border-dashed border-[#A67C52] pb-2">
+        <div class="flex items-center justify-between gap-2 border-b border-solid border-[#A67C52] pb-2">
           <span class="font-bold text-[#1B1712] flex items-center gap-1.5">
             <span class="material-symbols-outlined text-[18px] text-[#9A3412]" aria-hidden="true">verified</span>
             <span>Contoh Data Verifikasi</span>
@@ -988,12 +942,12 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div class="p-3 bg-[#FAF6EC] border-[1.5px] border-[#1B1712]">
             <span class="font-bold text-[#1B1712] block">Contoh KTA Aktif</span>
-            <p class="mt-1">NIA: <code class="fn-inline-code">APII-PUSAT-2026-00125</code></p>
+            <p class="mt-1">NIA: <code class="">APII-PUSAT-2026-00125</code></p>
             <button type="button" data-action="fill-verif-sample" data-verif-kind="kta" data-verif-value="APII-PUSAT-2026-00125" class="mt-2 min-h-[44px] px-3 py-1 bg-[#9A3412] text-[#FAF6EC] border-[1.5px] border-[#1B1712] font-bold text-[11px]">Uji Cek NIA</button>
           </div>
           <div class="p-3 bg-[#FAF6EC] border-[1.5px] border-[#1B1712]">
             <span class="font-bold text-[#1B1712] block">Contoh Surat Resmi</span>
-            <p class="mt-1">Nomor: <code class="fn-inline-code">005/SM-DPP-APII/XI/2026</code></p>
+            <p class="mt-1">Nomor: <code class="">005/SM-DPP-APII/XI/2026</code></p>
             <button type="button" data-action="fill-verif-sample" data-verif-kind="surat" data-verif-value="005/SM-DPP-APII/XI/2026" class="mt-2 min-h-[44px] px-3 py-1 bg-[#9A3412] text-[#FAF6EC] border-[1.5px] border-[#1B1712] font-bold text-[11px]">Uji Cek Surat</button>
           </div>
         </div>
@@ -1058,7 +1012,6 @@
     <section id="sec-kontak" class="public-scroll-section flex flex-col gap-6 pt-8 pb-2">
       <div id="kontak-official-wrap" data-feature="kontak" class="flex flex-col gap-5">
         <div>
-          <span class="fn-stamp-badge bg-[#F8EAE2] text-[#9A3412] border-[#9A3412]">SEKRETARIAT RESMI</span>
           <h2 id="heading-kontak" data-default-copy="Kontak Resmi Sekretariat" class="font-headline font-bold text-2xl sm:text-3xl text-[#1B1712] mt-2">Kontak Resmi Sekretariat</h2>
         </div>
         <div id="kontak-content" class="flex flex-col gap-5"></div>
@@ -1104,6 +1057,7 @@
       </div>
     </section>
 
+      <div id="public-modules-root" class="contents" aria-live="polite"></div>
     </div>
   </main>
 
@@ -1142,7 +1096,7 @@
       </div>
 
       <div>
-        <span class="fn-stamp-badge bg-[#FCF1DF] text-[#7A4B12] border-[#A67C52]">Wilayah Tidak Aktif</span>
+        <span class="public-status-label">Wilayah Tidak Aktif</span>
         <h3 id="modal-dpw-title" class="font-headline font-bold text-xl text-[#1B1712] mt-2">Wilayah Tidak Tersedia</h3>
       </div>
 
@@ -1169,7 +1123,7 @@
             <span id="receipt-icon" class="material-symbols-outlined text-[24px]" aria-hidden="true">confirmation_number</span>
           </div>
           <div>
-            <span id="receipt-badge" class="fn-stamp-badge bg-[#F8EAE2] text-[#9A3412] border-[#9A3412]">TIKET DITERBITKAN</span>
+            <span id="receipt-badge" class="public-status-label">TIKET DITERBITKAN</span>
             <h3 id="receipt-title" class="font-headline font-bold text-lg text-[#1B1712] mt-1">Bukti Penerimaan Tiket</h3>
           </div>
         </div>
@@ -1192,7 +1146,7 @@
           </div>
         </div>
 
-        <div id="receipt-token-wrap" class="pt-2.5 border-t border-dashed border-[#A67C52]">
+        <div id="receipt-token-wrap" class="pt-2.5 border-t border-solid border-[#A67C52]">
           <span class="text-[11px] font-semibold text-[#4A4238] block mb-1">Token Rahasia (Simpan, tidak dapat dipulihkan jika hilang):</span>
           <div class="flex items-center justify-between gap-2">
             <code id="receipt-token" class="font-mono font-bold text-sm text-[#9A3412] tabular-nums break-all"></code>
@@ -1215,9 +1169,9 @@
   <!-- Modal 4: Warta Article Reader (Scroll position preserved) -->
   <div id="modal-warta-reader" class="public-modal fixed inset-0 z-50 bg-[#1B1712]/65 hidden flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="warta-reader-title">
     <div class="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-[#FAF6EC] p-6 shadow-float flex flex-col gap-4 border-2 border-[#1B1712]">
-      <div class="flex items-start justify-between gap-3 border-b border-dashed border-[#A67C52] pb-3">
+      <div class="flex items-start justify-between gap-3 border-b border-solid border-[#A67C52] pb-3">
         <div>
-          <span id="warta-reader-tag" class="fn-stamp-badge bg-[#F8EAE2] text-[#9A3412] border-[#9A3412]">WARTA APII</span>
+          <span id="warta-reader-tag" class="public-status-label">WARTA APII</span>
           <h3 id="warta-reader-title" class="font-headline font-bold text-xl text-[#1B1712] mt-2 leading-snug"></h3>
           <p id="warta-reader-meta" class="text-xs text-[#4A4238] mt-1"></p>
         </div>
@@ -1232,6 +1186,10 @@
         <button type="button" id="btn-modal-copy-warta" data-action="copy-warta-url" data-share-url="" class="min-h-[44px] px-4 py-2 border-[1.5px] border-[#1B1712] bg-[#F2ECDC] text-[#1B1712] font-bold text-xs hover:bg-[#DCD5C2] inline-flex items-center gap-1.5">
           <span class="material-symbols-outlined text-[16px]" aria-hidden="true">link</span>
           <span>Salin Tautan</span>
+        </button>
+        <button type="button" id="btn-modal-share-warta" data-action="share-warta-url" data-share-url="" class="min-h-[44px] px-4 py-2 border-[1.5px] border-[#1B1712] bg-white text-[#1B1712] font-bold text-xs hover:bg-[#F2ECDC] inline-flex items-center gap-1.5">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">share</span>
+          <span>Bagikan</span>
         </button>
         <button type="button" data-action="close-modals" class="min-h-[44px] px-5 py-2 bg-[#9A3412] text-[#FAF6EC] border-[1.5px] border-[#1B1712] font-bold text-xs hover:bg-[#7C2D12]">
           Tutup Artikel
@@ -1250,7 +1208,7 @@
       <div class="p-5 sm:p-6 flex flex-col gap-4">
         <div class="flex items-start justify-between gap-2">
           <div>
-            <span id="qris-kantong-label" class="fn-stamp-badge bg-[#F8EAE2] text-[#9A3412] border-[#9A3412]">INFAQ DAKWAH</span>
+            <span id="qris-kantong-label" class="public-status-label">INFAQ DAKWAH</span>
             <h3 id="qris-modal-title" class="font-headline font-bold text-lg text-[#1B1712] mt-1.5">Konfirmasi Donasi dan QRIS</h3>
             <p id="qris-donor-info" class="text-xs text-[#4A4238] mt-0.5"></p>
           </div>
@@ -1314,7 +1272,7 @@
           <div class="flex items-center justify-between gap-2 bg-[#F2ECDC] border-[1.5px] border-[#1B1712] p-3">
             <div>
               <span class="text-[11px] text-[#4A4238] block">Nomor Rekening:</span>
-              <span id="qris-modal-bank-no" class="font-mono font-bold text-lg text-[#1B1712] tabular-nums">777-888-999-1</span>
+              <span id="qris-modal-bank-no" class="font-mono font-bold text-lg text-[#1B1712] tabular-nums"></span>
               <span id="qris-modal-bank-name" class="text-xs text-[#1B1712] block">a.n Yayasan Apologet Islam Indonesia</span>
             </div>
             <button type="button" id="btn-copy-qris-bank" class="min-h-[44px] px-3 py-2 bg-[#1B1712] text-[#FAF6EC] border-[1.5px] border-[#1B1712] text-xs font-bold hover:bg-[#312B23] shrink-0">Salin</button>
@@ -1334,9 +1292,9 @@
   <!-- Modal 6: Agenda RSVP Registration (Scroll position preserved) -->
   <div id="modal-agenda-rsvp" class="public-modal fixed inset-0 z-50 bg-[#1B1712]/65 hidden flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="rsvp-modal-title">
     <div class="w-full max-w-md bg-[#FAF6EC] p-6 shadow-float flex flex-col gap-4 border-2 border-[#1B1712]">
-      <div class="flex items-start justify-between gap-3 border-b border-dashed border-[#A67C52] pb-3">
+      <div class="flex items-start justify-between gap-3 border-b border-solid border-[#A67C52] pb-3">
         <div>
-          <span class="fn-stamp-badge bg-[#F8EAE2] text-[#9A3412] border-[#9A3412]">DAFTAR HADIR (RSVP)</span>
+          <span class="public-status-label">DAFTAR HADIR (RSVP)</span>
           <h3 id="rsvp-modal-title" class="font-headline font-bold text-lg text-[#1B1712] mt-1.5">Konfirmasi Kehadiran</h3>
           <p id="rsvp-agenda-subtitle" class="text-xs text-[#4A4238] mt-0.5"></p>
         </div>
@@ -1379,25 +1337,19 @@
   <!-- Global Public Toast Notification -->
   <div id="public-toast" role="status" aria-live="polite" class="fixed top-24 left-4 right-4 sm:left-auto sm:right-4 sm:max-w-md z-50 px-4 py-3 font-medium flex items-center gap-2 transition-all transform duration-200 -translate-y-4 opacity-0 pointer-events-none"></div>
 
-  <!-- Footer (Field Notes Kraft Cover) -->
-  <footer class="fn-kraft-footer pt-10 pb-8 mt-auto">
+  <!-- Public footer -->
+  <footer class="public-site-footer pt-10 pb-8 mt-auto">
     <div class="max-w-[1180px] mx-auto px-4 flex flex-col gap-8">
       <div class="grid grid-cols-1 md:grid-cols-4 gap-8">
         <!-- Col 1: Brand & Contact -->
         <div class="md:col-span-2 flex flex-col gap-3">
           <div class="flex items-start gap-3">
-            <div class="bg-[#FAF6EC] p-1 border-[1.5px] border-[#1B1712] shrink-0">
-              <img src="./logo_apii.png" alt="Logo APII" class="h-10 w-auto object-contain"/>
+            <div class="public-footer-logo-frame bg-[#FAF6EC] p-1 border-[1.5px] border-[#1B1712] shrink-0">
+              <img src="./logo_apii.png" alt="Logo APII" class="public-logo-image tenant-logo-on-dark h-10 w-auto object-contain"/>
             </div>
-            <div class="brand-lockup-dark flex flex-col gap-1.5 min-w-0">
-              <div class="brand-lockup-pair">
-                <span class="brand-chip-siap">SIAP</span>
-                <span class="brand-chip-apii">APII</span>
-              </div>
-              <div class="brand-sub-pair">
-                <span class="brand-sub-siap">Sistem Informasi Administrasi Pengurus</span>
-                <span class="brand-sub-apii">Apologet Islam Indonesia</span>
-              </div>
+            <div class="flex flex-col gap-1.5 min-w-0">
+              <strong class="public-brand-name public-brand-name-footer">Yayasan Apologet Islam Indonesia</strong>
+              <span class="text-xs text-white/75">DPP APII</span>
             </div>
           </div>
           <p id="footer-address" class="text-xs text-[#241A0E] font-medium leading-relaxed mt-1">
@@ -1414,9 +1366,9 @@
                 <span class="material-symbols-outlined text-[15px]" aria-hidden="true">chat</span>
                 <span id="footer-wa-text">WhatsApp Resmi</span>
               </a>
-              <a id="footer-email-link" href="mailto:sekretariat@apologetislamindonesia.org" class="text-[#1B1712] underline underline-offset-4 inline-flex items-center gap-1 min-h-[44px]">
+              <a id="footer-email-link" href="mailto:sekretariat@apologetislamindonesia.org" class="max-w-full text-[#1B1712] underline underline-offset-4 inline-flex items-center gap-1 min-h-[44px]">
                 <span class="material-symbols-outlined text-[15px] text-[#9A3412]" aria-hidden="true">mail</span>
-                <span id="footer-email-text">sekretariat@apologetislamindonesia.org</span>
+                <span id="footer-email-text" class="break-all">sekretariat@apologetislamindonesia.org</span>
               </a>
             </div>
             <p id="footer-contact" class="sr-only">Telp/WA: +6281358575678 | Email: sekretariat@apologetislamindonesia.org</p>
@@ -1426,18 +1378,18 @@
 
         <!-- Col 2: Navigation -->
         <div class="flex flex-col gap-1">
-          <span class="font-bold text-xs uppercase tracking-wider text-[#241A0E] border-b border-dashed border-[#A67C52] pb-1 mb-1">Menu Layanan</span>
+          <span class="font-bold text-xs uppercase tracking-wider text-[#241A0E] border-b border-solid border-[#A67C52] pb-1 mb-1">Menu Layanan</span>
           <a href="#/tentang" data-route="#/tentang" data-feature="profil" class="text-xs font-semibold text-[#241A0E] hover:underline min-h-[44px] inline-flex items-center">Profil dan Pengurus</a>
           <a href="#/warta" data-route="#/warta" data-feature="warta" class="text-xs font-semibold text-[#241A0E] hover:underline min-h-[44px] inline-flex items-center">Warta dan Maklumat</a>
           <a href="#/agenda" data-route="#/agenda" data-feature="agenda" class="text-xs font-semibold text-[#241A0E] hover:underline min-h-[44px] inline-flex items-center">Agenda Kajian</a>
           <a href="#/infaq" data-route="#/infaq" data-feature="infaq" class="text-xs font-semibold text-[#241A0E] hover:underline min-h-[44px] inline-flex items-center">Infaq dan 4 Kantong Kas</a>
-          <a href="#/daftar" data-route="#/daftar" class="text-xs font-semibold text-[#241A0E] hover:underline min-h-[44px] inline-flex items-center">Daftar KTA (Gratis)</a>
+          <a href="#/daftar" data-route="#/daftar" data-feature="daftar" class="text-xs font-semibold text-[#241A0E] hover:underline min-h-[44px] inline-flex items-center">Daftar KTA (Gratis)</a>
           <a href="#/kontak" data-route="#/kontak" data-feature="kontak" class="text-xs font-semibold text-[#241A0E] hover:underline min-h-[44px] inline-flex items-center">Kontak Resmi</a>
         </div>
 
         <!-- Col 3: Special Services & Privacy -->
         <div class="flex flex-col gap-1">
-          <span class="font-bold text-xs uppercase tracking-wider text-[#241A0E] border-b border-dashed border-[#A67C52] pb-1 mb-1">Bantuan dan Privasi</span>
+          <span class="font-bold text-xs uppercase tracking-wider text-[#241A0E] border-b border-solid border-[#A67C52] pb-1 mb-1">Bantuan dan Privasi</span>
           <a href="#/verifikasi" data-route="#/verifikasi" data-feature="verifikasi" class="hidden text-xs text-[#241A0E] underline font-bold min-h-[44px] inline-flex items-center">Verifikasi Dokumen</a>
           <a href="#/advokasi" data-route="#/advokasi" data-feature="advokasi" class="text-xs text-[#241A0E] hover:underline font-bold min-h-[44px] inline-flex items-center">Advokasi LBH APII</a>
           <a href="#/konsultasi" data-route="#/konsultasi" data-feature="konsultasi" class="text-xs font-semibold text-[#241A0E] hover:underline min-h-[44px] inline-flex items-center">Konsultasi Aqidah Rahasia</a>
@@ -1446,7 +1398,7 @@
       </div>
 
       <!-- Developer Credits & Copyright -->
-      <div class="pt-6 border-t-[1.5px] border-dashed border-[#A67C52] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#3A2A18]">
+      <div class="pt-6 border-t-[1.5px] border-solid border-[#A67C52] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#3A2A18]">
         <span>© 2026 Yayasan Apologet Islam Indonesia. Hak cipta dilindungi undang-undang.</span>
         <div class="text-left sm:text-right">
           <span>Pengembangan Sistem: </span>
@@ -1459,6 +1411,7 @@
   <!-- Scripts -->
   <script src="./env.js"></script>
   <script src="./config.js"></script>
+  <script src="./module-catalog.js"></script>
   <script src="./lib/qr.js"></script>
   <script src="./app.js"></script>
 </body>

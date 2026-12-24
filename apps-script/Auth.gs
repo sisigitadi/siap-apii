@@ -92,6 +92,46 @@ function checkRateLimit_(bucketKey, maxAttempts, windowSeconds, increment) {
   return { allowed: true, count: state.count };
 }
 
+// Resolve a canonical tenant before applying the shared public-form ceiling.
+function getPublicSubmissionTenantBucket_(payload) {
+  var requested = String(payload && payload.wilayah_id || '').trim();
+  if (!requested) return 'DPP_PUSAT';
+  return resolvePublicWilayahId_(requested) || 'UNKNOWN';
+}
+
+function getPublicAgendaSubmissionTenantBucket_(agendaId) {
+  var id = String(agendaId || '').trim();
+  if (!id) return 'UNKNOWN';
+  var row = dbFindOne('Sheet_EditorialHistory', { id: id });
+  if (!row || String(row[COL_EDITORIAL_HISTORY.KATEGORI] || '').toUpperCase() !== 'AGENDA') return 'UNKNOWN';
+  return String(row[COL_EDITORIAL_HISTORY.WILAYAH_ID] || 'DPP_PUSAT');
+}
+
+function allowPublicSubmission_(action, scope, bucketScope) {
+  var windowSeconds = 600;
+  var maxPerForm = 120;
+  try {
+    return withScriptLock_(function() {
+      var properties = PropertiesService.getScriptProperties();
+      var normalizedBucket = String(bucketScope || 'DPP_PUSAT').trim().toUpperCase() || 'DPP_PUSAT';
+      var bucketHash = sha256Hex_(normalizedBucket).substring(0, 16);
+      var key = 'PUBLIC_SUBMISSIONS_' + action + '_' + bucketHash;
+      var now = Date.now();
+      var recent = JSON.parse(properties.getProperty(key) || '[]').filter(function(timestamp) {
+        return timestamp > now - windowSeconds * 1000;
+      });
+      if (recent.length >= maxPerForm) return false;
+      if (!checkRateLimit_('pub_post:' + action + ':' + scope, 20, windowSeconds, true).allowed) return false;
+      recent.push(now);
+      properties.setProperty(key, JSON.stringify(recent));
+      return true;
+    }, 5000);
+  } catch (e) {
+    Logger.log('Public submission limit unavailable for ' + action);
+    return false;
+  }
+}
+
 function resetRateLimit_(bucketKey) {
   var key = 'RL_' + sha256Hex_(String(bucketKey || 'global')).substring(0, 24);
   delete __RATE_LIMIT_MEM_[key];
@@ -170,6 +210,46 @@ function assertRecordTenantAccess_(session, recordWilayahId) {
   return { ok: true };
 }
 
+/**
+ * Record-ID actions should not reveal whether another tenant owns the ID.
+ * Explicit tenant-scope requests keep using assertRecordTenantAccess_ so the
+ * caller can distinguish an invalid scope from a missing record.
+ */
+function assertExistingRecordTenantAccess_(session, recordWilayahId, notFoundMessage) {
+  var guard = assertRecordTenantAccess_(session, recordWilayahId);
+  if (guard.ok || guard.code !== 'FORBIDDEN_TENANT') return guard;
+  return apiErr_('NOT_FOUND', notFoundMessage || 'Data tidak ditemukan.');
+}
+
+/**
+ * Mutations on tenant-owned records stay within the actor's own tenant.
+ * National executives may oversee cross-tenant data, but only Superadmin can
+ * perform a cross-tenant write unless a handler defines a narrower delegation.
+ */
+function assertTenantRecordWriteAccess_(session, recordWilayahId, notFoundMessage) {
+  if (!session || !session.valid) return apiErr_('AUTH_EXPIRED', 'Sesi pengurus tidak valid.');
+  if (session.role === 'superadmin') return { ok: true };
+  if (!recordWilayahId || String(recordWilayahId) !== String(session.wilayahId || '')) {
+    return apiErr_('NOT_FOUND', notFoundMessage || 'Data tidak ditemukan.');
+  }
+  return { ok: true };
+}
+
+/**
+ * Transitional guard for legacy tables without a wilayah_id column.
+ * Keep these records in the DPP scope until their schema and migration add an
+ * explicit tenant key. Superadmin remains the cross-tenant control plane.
+ */
+function assertLegacyDppScope_(session, resourceLabel) {
+  if (!session || !session.valid) {
+    return apiErr_('AUTH_EXPIRED', 'Sesi pengurus tidak valid.');
+  }
+  if (session.role === 'superadmin' || String(session.wilayahId || '') === 'DPP_PUSAT') {
+    return { ok: true };
+  }
+  return apiErr_('FORBIDDEN_TENANT', 'Data ' + (resourceLabel || 'ini') + ' belum memiliki kolom wilayah dan sementara hanya dapat diakses dari lingkup DPP.');
+}
+
 function mapUserRow_(userRow) {
   var userRole = userRow[COL_USERS.ROLE] || 'anggota_divisi';
   var userWilayah = userRow[COL_USERS.WILAYAH_ID] || 'DPP_PUSAT';
@@ -198,11 +278,11 @@ function getRolePermissionsMeta_(role, divisi) {
     },
     ketua: {
       permissions: ['surat:approve', 'surat:reject', 'kas:approve_dual', 'kta:approve', 'disposisi:instruct', 'proker:approve', 'report:view_all', 'risalah:paraf'],
-      allowed_workspaces: ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'maktabah']
+      allowed_workspaces: ['dashboard', 'surat', 'disposisi', 'kas', 'proker', 'keanggotaan', 'advokasi', 'maktabah', 'sistem']
     },
     sekretaris: {
       permissions: ['surat:compose', 'surat:revisi', 'sk:generate', 'surat_masuk:manage', 'disposisi:recommend', 'kta:verify', 'arsip:manage', 'cms:write', 'risalah:compose'],
-      allowed_workspaces: ['dashboard', 'surat', 'disposisi', 'keanggotaan', 'maktabah']
+      allowed_workspaces: ['dashboard', 'surat', 'disposisi', 'keanggotaan', 'maktabah', 'publikasi', 'sistem']
     },
     bendahara: {
       permissions: ['kas:record_bkm', 'kas:submit_bkk', 'kas:verify_dual', 'kwitansi:issue', 'keuangan:closing', 'lpj:audit', 'simulator:run', 'proker:view'],
@@ -232,7 +312,10 @@ function getRolePermissionsMeta_(role, divisi) {
   var div = String(divisi || '').toLowerCase();
 
   if (role === 'ketua_divisi') {
-    if (div === 'hukum') {
+    if (div === 'humas') {
+      perms.push('cms:write');
+      workspaces.push('publikasi');
+    } else if (div === 'hukum') {
       perms.push('advokasi:manage');
       workspaces.push('advokasi');
     } else if (div === 'dakwah') {
@@ -246,7 +329,71 @@ function getRolePermissionsMeta_(role, divisi) {
   return { permissions: perms, allowed_workspaces: workspaces };
 }
 
-function handleLogin_(username, password, requestedWilayahId, meta) {
+function getActiveMandatesForUser_(userId, now) {
+  var spreadsheet = getDbSpreadsheet_();
+  if (!spreadsheet || !spreadsheet.getSheetByName('Sheet_Mandates')) return [];
+  var rows = dbFind('Sheet_Mandates', { user_id: userId }) || [];
+  var currentTime = (now instanceof Date ? now : new Date()).getTime();
+  return rows.filter(function(row) {
+    if (String(row[COL_MANDATES.STATUS] || '').trim().toUpperCase() !== 'ACTIVE') return false;
+    var role = String(row[COL_MANDATES.ROLE] || '').trim().toLowerCase();
+    var tenantId = String(row[COL_MANDATES.WILAYAH_ID] || '').trim();
+    var version = Number(row[COL_MANDATES.VERSION]);
+    if (['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas', 'ketua_divisi', 'anggota_divisi'].indexOf(role) === -1 || !tenantId) return false;
+    if (!Number.isInteger(version) || version < 1) return false;
+    if (role === 'superadmin' && tenantId !== 'DPP_PUSAT') return false;
+    var tenant = dbFindOne('Sheet_Wilayah', { id: tenantId });
+    if (!tenant || !isTrueFlag_(tenant[COL_WILAYAH.IS_ACTIVE])) return false;
+    var decisionId = String(row[COL_MANDATES.DECISION_ID] || '').trim();
+    var decision = decisionId ? dbFindOne('Sheet_MandateDecisions', { decision_id: decisionId }) : null;
+    if (!decision || String(decision[COL_MANDATE_DECISIONS.STATUS] || '').toUpperCase() !== 'APPROVED') return false;
+    if (String(decision[COL_MANDATE_DECISIONS.PROPOSED_BY] || '') !== String(row[COL_MANDATES.PROPOSED_BY] || '')) return false;
+    if (!String(decision[COL_MANDATE_DECISIONS.REFERENCE_NO] || '').trim() || !String(decision[COL_MANDATE_DECISIONS.MEETING_DATE] || '').trim() || !String(decision[COL_MANDATE_DECISIONS.SUMMARY] || '').trim() || !String(decision[COL_MANDATE_DECISIONS.EVIDENCE_FILE_ID] || '').trim() || !String(decision[COL_MANDATE_DECISIONS.EVIDENCE_SHA256] || '').trim()) return false;
+    var evidence = dbFindOne('Sheet_Vault_Files', { file_id: decision[COL_MANDATE_DECISIONS.EVIDENCE_FILE_ID], wilayah_id: 'DPP_PUSAT' });
+    if (!evidence || String(evidence[COL_VAULT_FILES.ACCESS] || '').toUpperCase() !== 'PRIVATE') return false;
+    var liveEvidenceHash = getMandateEvidenceHash_(decision[COL_MANDATE_DECISIONS.EVIDENCE_FILE_ID]);
+    if (!liveEvidenceHash || liveEvidenceHash !== String(decision[COL_MANDATE_DECISIONS.EVIDENCE_SHA256] || '')) return false;
+    var approvals = dbFind('Sheet_MandateApprovals', { decision_id: decisionId, mandate_id: row[COL_MANDATES.ID], action: 'APPROVE' }) || [];
+    var hasIndependentApproval = approvals.some(function(approval) {
+      var approverId = String(approval[COL_MANDATE_APPROVALS.APPROVER_USER_ID] || '');
+      return approverId && approverId !== String(userId) && approverId !== String(row[COL_MANDATES.PROPOSED_BY] || '') && approverId === String(row[COL_MANDATES.APPROVED_BY] || '');
+    });
+    if (!hasIndependentApproval) return false;
+    var startText = String(row[COL_MANDATES.VALID_FROM] || '').trim();
+    var endText = String(row[COL_MANDATES.VALID_UNTIL] || '').trim();
+    var startDate = startText ? parseDateString_(startText) : null;
+    var endDate = endText ? parseDateString_(endText) : null;
+    if (startText && (!startDate || isNaN(startDate.getTime()) || startDate.getTime() > currentTime)) return false;
+    if (endText) {
+      if (!endDate || isNaN(endDate.getTime())) return false;
+      var endBoundary = endDate.getTime();
+      if (!/[T ]\d{2}:\d{2}/.test(endText)) endBoundary += 24 * 60 * 60 * 1000;
+      if (endBoundary <= currentTime) return false;
+    }
+    return true;
+  });
+}
+
+function userHasMandateGovernance_(userId) {
+  var spreadsheet = getDbSpreadsheet_();
+  if (!spreadsheet || !spreadsheet.getSheetByName('Sheet_Mandates')) return false;
+  var rows = dbFind('Sheet_Mandates', { user_id: userId }) || [];
+  return rows.some(function(row) {
+    var status = String(row[COL_MANDATES.STATUS] || '').trim().toUpperCase();
+    return ['ACTIVE', 'REVOKED', 'EXPIRED', 'SUSPENDED'].indexOf(status) !== -1;
+  });
+}
+
+function mapLoginMandateOption_(row) {
+  return {
+    mandate_id: String(row[COL_MANDATES.ID] || ''),
+    role: String(row[COL_MANDATES.ROLE] || ''),
+    wilayah_id: String(row[COL_MANDATES.WILAYAH_ID] || ''),
+    divisi: String(row[COL_MANDATES.DIVISI] || '')
+  };
+}
+
+function handleLogin_(username, password, requestedWilayahId, meta, requestedMandateId) {
   if (!username || !password) {
     return apiErr_('VALIDATION', 'Username dan kata sandi wajib diisi.');
   }
@@ -273,11 +420,6 @@ function handleLogin_(username, password, requestedWilayahId, meta) {
     return apiErr_('RATE_LIMITED', 'Terlalu banyak percobaan masuk yang gagal. Silakan tunggu 10 menit sebelum mencoba lagi.');
   }
 
-  var userRole = userRow[COL_USERS.ROLE] || 'anggota_divisi';
-  if (userRole === 'kader_biasa') {
-    return apiErr_('FORBIDDEN_ROLE', 'Akses Ditolak: Akun kader non-pengurus tidak memiliki akses ke sistem SIAP APII.');
-  }
-
   if (!isTrueFlag_(userRow[COL_USERS.IS_ACTIVE])) {
     return apiErr_('AUTH_EXPIRED', 'Akun Anda dinonaktifkan oleh administrator. Silakan hubungi Sekretaris Jenderal atau Superadmin.');
   }
@@ -292,6 +434,40 @@ function handleLogin_(username, password, requestedWilayahId, meta) {
 
   resetRateLimit_(loginKey);
   if (canonicalKey !== loginKey) resetRateLimit_(canonicalKey);
+
+  var activeMandates = getActiveMandatesForUser_(userRow[COL_USERS.USER_ID], new Date());
+  var selectedMandate = null;
+  if (requestedMandateId) {
+    for (var mandateIndex = 0; mandateIndex < activeMandates.length; mandateIndex++) {
+      if (String(activeMandates[mandateIndex][COL_MANDATES.ID]) === String(requestedMandateId)) {
+        selectedMandate = activeMandates[mandateIndex];
+        break;
+      }
+    }
+    if (!selectedMandate) {
+      if (activeMandates.length) {
+        return apiErr_('MANDATE_SELECTION_REQUIRED', 'Mandat yang dipilih sudah berubah. Pilih konteks aktif yang tersedia.', {
+          mandates: activeMandates.map(mapLoginMandateOption_)
+        });
+      }
+      return apiErr_('MANDATE_INVALID', 'Mandat yang dipilih tidak aktif atau tidak lagi berlaku. Masuk ulang dan pilih mandat yang tersedia.');
+    }
+  } else if (activeMandates.length > 1) {
+    return apiErr_('MANDATE_SELECTION_REQUIRED', 'Pilih satu jabatan dan wilayah untuk sesi ini.', {
+      mandates: activeMandates.map(mapLoginMandateOption_)
+    });
+  } else if (activeMandates.length === 1) {
+    selectedMandate = activeMandates[0];
+  }
+
+  if (!selectedMandate && userHasMandateGovernance_(userRow[COL_USERS.USER_ID])) {
+    return apiErr_('MANDATE_REQUIRED', 'Tidak ada mandat aktif yang dapat dipakai. Hubungi sekretariat untuk memeriksa masa tugas atau keputusan terbaru.');
+  }
+
+  var userRole = selectedMandate ? String(selectedMandate[COL_MANDATES.ROLE] || '') : (userRow[COL_USERS.ROLE] || 'anggota_divisi');
+  if (!userRole || userRole === 'kader_biasa') {
+    return apiErr_('FORBIDDEN_ROLE', 'Akses Ditolak: akun atau mandat ini tidak memberikan akses pengurus.');
+  }
 
   if (String(storedHash || '').indexOf('v2$') !== 0) {
     var upgradedHash = hashPassword_(password);
@@ -308,8 +484,9 @@ function handleLogin_(username, password, requestedWilayahId, meta) {
   var loginAtStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
   var expireStr = Utilities.formatDate(expireDate, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
 
-  var userWilayah = userRow[COL_USERS.WILAYAH_ID] || 'DPP_PUSAT';
-  var userDivisi = userRow[COL_USERS.DIVISI] || '';
+  var userWilayah = selectedMandate ? String(selectedMandate[COL_MANDATES.WILAYAH_ID] || '') : (userRow[COL_USERS.WILAYAH_ID] || 'DPP_PUSAT');
+  if (!isWilayahPortalOpen_(userWilayah)) return apiErr_('PORTAL_CLOSED', 'Portal wilayah ini belum dibuka atau sedang dibekukan.');
+  var userDivisi = selectedMandate ? String(selectedMandate[COL_MANDATES.DIVISI] || '') : (userRow[COL_USERS.DIVISI] || '');
   var userFullname = userRow[COL_USERS.FULLNAME] || userRow[COL_USERS.USERNAME];
   var deviceLabel = (meta && meta.device) ? meta.device : 'Web Portal Browser';
   var ipAddr = (meta && meta.ipAddress) ? meta.ipAddress : 'GAS-WebApp';
@@ -325,14 +502,23 @@ function handleLogin_(username, password, requestedWilayahId, meta) {
     userFullname,
     deviceLabel,
     ipAddr,
-    loginAtStr
+    loginAtStr,
+    selectedMandate ? String(selectedMandate[COL_MANDATES.ID] || '') : '',
+    selectedMandate ? String(selectedMandate[COL_MANDATES.VERSION] || '') : ''
   ]);
 
   purgeExpiredSessions_();
 
-  logAudit(userRow[COL_USERS.USER_ID], userWilayah, 'LOGIN_SUCCESS', 'Session', sessionId, { role: userRole, divisi: userDivisi });
+  logAudit(userRow[COL_USERS.USER_ID], userWilayah, 'LOGIN_SUCCESS', 'Session', sessionId, { role: userRole, divisi: userDivisi, mandate_id: selectedMandate ? String(selectedMandate[COL_MANDATES.ID] || '') : '' });
 
   var userDto = mapUserRow_(userRow);
+  if (selectedMandate) {
+    userDto.role = userRole;
+    userDto.wilayah_id = userWilayah;
+    userDto.divisi = userDivisi;
+    userDto.mandate_id = String(selectedMandate[COL_MANDATES.ID] || '');
+    userDto.is_national_executive = ['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas'].indexOf(userRole) !== -1 && userWilayah === 'DPP_PUSAT';
+  }
   return apiOk_({
     token: token,
     session_id: sessionId,
@@ -379,6 +565,34 @@ function validateSession_(token) {
     return { valid: false, error: 'Akun telah dinonaktifkan (Demisioner).' };
   }
 
+  var sessionMandateId = String(session[COL_SESSIONS.MANDATE_ID] || '').trim();
+  var activeSessionMandate = null;
+  if (sessionMandateId) {
+    var activeMandates = getActiveMandatesForUser_(userRow[COL_USERS.USER_ID], now);
+    for (var activeMandateIndex = 0; activeMandateIndex < activeMandates.length; activeMandateIndex++) {
+      if (String(activeMandates[activeMandateIndex][COL_MANDATES.ID]) === sessionMandateId) {
+        activeSessionMandate = activeMandates[activeMandateIndex];
+        break;
+      }
+    }
+    if (!activeSessionMandate) {
+      dbDelete('Sheet_Sessions', COL_SESSIONS.TOKEN, storedTokenKey);
+      return { valid: false, error: 'Mandat sesi sudah tidak aktif atau tidak berlaku.' };
+    }
+    if (String(session[COL_SESSIONS.MANDATE_VERSION] || '') !== String(activeSessionMandate[COL_MANDATES.VERSION] || '')) {
+      dbDelete('Sheet_Sessions', COL_SESSIONS.TOKEN, storedTokenKey);
+      return { valid: false, error: 'Versi mandat berubah. Masuk kembali untuk mengesahkan konteks terbaru.' };
+    }
+  } else if (userHasMandateGovernance_(userRow[COL_USERS.USER_ID])) {
+    dbDelete('Sheet_Sessions', COL_SESSIONS.TOKEN, storedTokenKey);
+    return { valid: false, error: 'Sesi lama tanpa konteks mandat tidak lagi berlaku.' };
+  }
+
+  var sessionTenant = activeSessionMandate ? activeSessionMandate[COL_MANDATES.WILAYAH_ID] : userRow[COL_USERS.WILAYAH_ID];
+  if (!sessionTenant || sessionTenant !== session[COL_SESSIONS.WILAYAH_ID] || !isWilayahPortalOpen_(sessionTenant)) {
+    dbDelete('Sheet_Sessions', COL_SESSIONS.TOKEN, storedTokenKey);
+    return { valid: false, error: 'Akses wilayah berubah. Silakan masuk kembali.' };
+  }
   return {
     valid: true,
     token: rawToken,
@@ -387,9 +601,10 @@ function validateSession_(token) {
     userId: userRow[COL_USERS.USER_ID],
     username: userRow[COL_USERS.USERNAME],
     fullname: userRow[COL_USERS.FULLNAME] || session[COL_SESSIONS.FULLNAME] || userRow[COL_USERS.USERNAME],
-    role: userRow[COL_USERS.ROLE] || session[COL_SESSIONS.ROLE],
-    divisi: userRow[COL_USERS.DIVISI] || session[COL_SESSIONS.DIVISI] || '',
-    wilayahId: userRow[COL_USERS.WILAYAH_ID] || session[COL_SESSIONS.WILAYAH_ID],
+    role: activeSessionMandate ? String(activeSessionMandate[COL_MANDATES.ROLE] || '') : (userRow[COL_USERS.ROLE] || session[COL_SESSIONS.ROLE]),
+    divisi: activeSessionMandate ? String(activeSessionMandate[COL_MANDATES.DIVISI] || '') : (userRow[COL_USERS.DIVISI] || session[COL_SESSIONS.DIVISI] || ''),
+    wilayahId: activeSessionMandate ? String(activeSessionMandate[COL_MANDATES.WILAYAH_ID] || '') : (userRow[COL_USERS.WILAYAH_ID] || session[COL_SESSIONS.WILAYAH_ID]),
+    mandateId: sessionMandateId,
     mustChangePassword: isTrueFlag_(userRow[COL_USERS.MUST_CHANGE_PASSWORD]),
     userRow: userRow
   };
@@ -510,6 +725,13 @@ function handleGetBootstrap_(session) {
     return apiErr_('AUTH_EXPIRED', 'Data pengguna tidak ditemukan.');
   }
   var userDto = mapUserRow_(userRow);
+  if (session.mandateId) {
+    userDto.role = session.role;
+    userDto.wilayah_id = session.wilayahId;
+    userDto.divisi = session.divisi || '';
+    userDto.mandate_id = session.mandateId;
+    userDto.is_national_executive = ['superadmin', 'ketua', 'sekretaris', 'bendahara', 'pembina', 'pengawas'].indexOf(session.role) !== -1 && session.wilayahId === 'DPP_PUSAT';
+  }
   var meta = getRolePermissionsMeta_(userDto.role, userDto.divisi);
 
   var rawWilayah = dbFind('Sheet_Wilayah', { is_active: 'TRUE' });
@@ -524,10 +746,19 @@ function handleGetBootstrap_(session) {
     };
   });
 
-  var settingsRows = dbFind('Sheet_Settings', null, 500);
+  var settingsRows = dbFind('Sheet_Settings', null);
   var settings = {};
   for (var i = 0; i < settingsRows.length; i++) {
-    settings[settingsRows[i][COL_SETTINGS.KEY]] = settingsRows[i][COL_SETTINGS.VALUE];
+    var settingKey = String(settingsRows[i][COL_SETTINGS.KEY] || '');
+    var settingWilayahId = String(settingsRows[i][COL_SETTINGS.WILAYAH_ID] || 'DPP_PUSAT');
+    var tenantSettingMatch = settingKey.match(/^TENANT:([^:]+):/);
+    if (session.role !== 'superadmin' && settingWilayahId !== String(session.wilayahId || 'DPP_PUSAT')) {
+      continue;
+    }
+    if (tenantSettingMatch && session.role !== 'superadmin' && tenantSettingMatch[1] !== String(session.wilayahId || 'DPP_PUSAT')) {
+      continue;
+    }
+    settings[settingKey] = settingsRows[i][COL_SETTINGS.VALUE];
   }
 
   return apiOk_({

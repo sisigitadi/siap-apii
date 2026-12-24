@@ -1,0 +1,94 @@
+:root {
+  --tenant-primary: #155c39;
+  --tenant-accent: #c7a34a;
+  --tenant-surface: #fafaf7;
+  --tenant-secondary: #0f4a2e;
+  --tenant-font-family: 'Jost', system-ui, sans-serif;
+}
+
+.dev-theme {
+  background-color: var(--tenant-surface, #fafaf7);
+  background-image: none !important;
+  font-family: var(--tenant-font-family, 'Jost', system-ui, sans-serif) !important;
+}
+
+/* Institutional portal theme: clean surfaces and restrained borders. */
+:root {
+  --kraft: #155c39;
+  --kraft-deep: #0f4a2e;
+  --paper: #ffffff;
+  --bg: #f4f6f4;
+  --card: #ffffff;
+  --surface: #ffffff;
+  --subtle: #f3f5f3;
+  --rule: #d9e2dc;
+  --line: #d9e2dc;
+  --ink: #1f2937;
+  --dark: #1f2937;
+  --ink-soft: #4b5563;
+  --muted: #4b5563;
+  --accent: #155c39;
+  --accent-hover: #0f4a2e;
+  --accent-tint: #eaf3ed;
+  --radius-lg: 12px;
+  --radius-md: 10px;
+  --radius-sm: 6px;
+  --shadow-card: 0 8px 24px rgba(15, 74, 46, .08);
+  --shadow-btn: 0 1px 2px rgba(15, 23, 42, .12);
+  --shadow-float: 0 12px 32px rgba(15, 23, 42, .12);
+}
+
+.dev-theme { background-color: #f4f6f4; color: #1f2937; }
+#portal-topbar { background: #155c39; color: #fff; border: 0; box-shadow: 0 2px 12px rgba(15, 74, 46, .16); }
+#enterprise-drawer { background: #fff; color: #1f2937; border-right: 1px solid #d9e2dc; }
+#portal-login-screen > div { border: 1px solid #d9e2dc; border-radius: 16px; background: #fff; overflow: hidden; box-shadow: var(--shadow-float); }
+#portal-login-screen > div > div:first-child { background: #f0f5f1; color: #1f2937; border-color: #d9e2dc; }
+.portal-brand-logo { background: #fff; border-radius: 8px; }
+.dev-mode-pill { border-radius: 999px; animation: none; }
+
+
+.bg-primary,
+.bg-tertiary {
+  background-color: var(--tenant-primary, #155c39) !important;
+}
+
+.text-primary,
+.text-tertiary,
+.hover\:text-primary-container:hover {
+  color: var(--tenant-primary, #155c39) !important;
+}
+
+.border-primary,
+.focus\:ring-primary:focus {
+  border-color: var(--tenant-primary, #155c39) !important;
+  --tw-ring-color: var(--tenant-primary, #155c39) !important;
+}
+
+.hover\:bg-primary:hover,
+.hover\:bg-primary-container:hover {
+  background-color: var(--tenant-primary, #155c39) !important;
+  filter: brightness(.92);
+}
+
+.is-active-nav {
+  background-color: var(--tenant-primary, #155c39) !important;
+  border-color: var(--tenant-primary, #155c39) !important;
+}
+
+.bg-secondary {
+  background-color: var(--tenant-secondary, #0f4a2e) !important;
+}
+
+.border-secondary { border-color: var(--tenant-secondary, #0f4a2e) !important; }
+
+.portal-brand-logo {
+  background-color: var(--tenant-surface, #fafaf7);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline-color: var(--tenant-accent, #c7a34a);
+}

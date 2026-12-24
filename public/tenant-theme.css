@@ -1,0 +1,90 @@
+:root {
+  --tenant-primary: #155c39;
+  --tenant-accent: #c7a34a;
+  --tenant-surface: #fafaf7;
+  --tenant-secondary: #0f4a2e;
+  --tenant-font-family: 'Jost', system-ui, sans-serif;
+}
+
+.public-site-theme {
+  background-color: var(--tenant-surface, #fafaf7);
+  font-family: var(--tenant-font-family, 'Jost', system-ui, sans-serif) !important;
+}
+
+.public-site-header,
+.public-desktop-nav,
+#mobile-nav-drawer > div:last-child > div:first-child {
+  background-color: var(--tenant-surface, #fafaf7);
+}
+
+.public-brand-name,
+.public-nav-link.is-active,
+.public-nav-link:hover,
+#hero-tenant-headline,
+#sec-profil > div:first-child h2 {
+  color: var(--tenant-primary, #155c39);
+}
+
+.public-nav-link.is-active::after {
+  background-color: var(--tenant-accent, #c7a34a);
+}
+
+.public-pillars-band,
+.public-site-footer {
+  background-color: var(--tenant-primary, #155c39);
+}
+
+.public-pillars-band {
+  background-color: var(--tenant-secondary, #0f4a2e);
+}
+
+.public-pillars-band {
+  border-top-color: var(--tenant-accent, #c7a34a);
+}
+
+#public-content-root a.bg-\[\#9A3412\],
+#public-content-root button.bg-\[\#9A3412\] {
+  color: #fff;
+}
+
+#public-content-root .text-\[\#9A3412\],
+#public-content-root .text-\[\#7C2D12\] {
+  color: var(--tenant-primary, #155c39);
+}
+
+#public-content-root a.bg-\[\#9A3412\],
+#public-content-root button.bg-\[\#9A3412\] {
+  background-color: var(--tenant-primary, #155c39);
+  border-color: var(--tenant-primary, #155c39);
+}
+
+#public-content-root a.bg-\[\#9A3412\]:hover,
+#public-content-root button.bg-\[\#9A3412\]:hover {
+  filter: brightness(.9);
+}
+
+.public-site-header .public-logo-frame,
+.public-site-footer img {
+  background-color: var(--tenant-surface, #fafaf7);
+}
+
+.public-site-footer .public-footer-logo-frame {
+  background-color: var(--tenant-primary, #155c39);
+  border-color: var(--tenant-accent, #c7a34a);
+}
+
+body.public-tenant-host-blocked .public-site-header,
+body.public-tenant-host-blocked .public-site-footer {
+  display: none !important;
+}
+
+body.public-tenant-host-blocked #public-site-status-panel {
+  display: block;
+  min-height: 70vh;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-site-theme * {
+    scroll-behavior: auto !important;
+  }
+}

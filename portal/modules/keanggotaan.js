@@ -457,12 +457,12 @@ const KeanggotaanModule = (() => {
     return false;
   }
 
-  function getPublicKtaGate() {
+  function getPublicKtaGate(scope) {
     let status = 'BUKA';
     let message = '';
     if (typeof State !== 'undefined') {
       if (typeof State.getPublicControls === 'function') {
-        const ctrl = State.getPublicControls() || {};
+        const ctrl = State.getPublicControls(scope) || {};
         status = ctrl.ktaStatus || ctrl.kta_status || ctrl.PUBLIC_KTA_STATUS || status;
         message = ctrl.ktaMessage || ctrl.kta_message || ctrl.PUBLIC_KTA_MESSAGE || message;
       } else if (typeof State.getDb === 'function') {
@@ -533,7 +533,7 @@ const KeanggotaanModule = (() => {
 
     if (typeof DemoBackend !== 'undefined' && typeof DemoBackend.register === 'function') {
       DemoBackend.register('registerMember', (payload = {}, _session, ctx) => {
-        const gate = getPublicKtaGate();
+        const gate = getPublicKtaGate(payload.wilayah_id || 'DPP_PUSAT');
         if (!gate.ok) return gate;
         if (payload.pdp_consent_accepted !== true) {
           return {
@@ -607,31 +607,31 @@ const KeanggotaanModule = (() => {
       });
 
       DemoBackend.register('getPendaftarList', (payload = {}, session, ctx) => {
-        const authCheck = validateDemoSessionAndRole(session, null);
-        if (!authCheck.ok) return authCheck;
+        if (!session || !session.user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak valid.' };
+        if (!['superadmin', 'ketua', 'sekretaris', 'pembina', 'anggota_divisi'].includes(session.user.role)) {
+          return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Peran Anda tidak berwenang membaca data pendaftar.' };
+        }
         const db = ctx.getDb() || { anggota: [] };
         const targetWilayah = getDemoAuthorizedWilayah(session, payload.wilayah_id);
         const all = Array.isArray(db.anggota) ? db.anggota : [];
-        const matched = all.filter(a => targetWilayah === 'ALL' || !a.tenantId || a.tenantId === targetWilayah);
+        let matched = all.filter(a => targetWilayah === 'ALL' || String(a.tenantId || 'DPP_PUSAT') === targetWilayah);
         if (session && session.user && session.user.role === 'anggota_divisi') {
-          const seen = new Set(matched.map(m => m.id));
-          all.forEach((candidate) => {
-            if (candidate && !seen.has(candidate.id) && isMemberOwnedByUser(candidate, session.user)) {
-              matched.push(candidate);
-              seen.add(candidate.id);
-            }
-          });
+          matched = matched.filter(candidate => isMemberOwnedByUser(candidate, session.user));
         }
         return { ok: true, data: { list: matched.map(toServerPendaftar) } };
       });
 
       DemoBackend.register('getKtaList', (payload = {}, session, ctx) => {
-        const authCheck = validateDemoSessionAndRole(session, null);
-        if (!authCheck.ok) return authCheck;
+        if (!session || !session.user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak valid.' };
+        if (!['superadmin', 'ketua', 'sekretaris', 'pembina', 'anggota_divisi'].includes(session.user.role)) {
+          return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Peran Anda tidak berwenang membaca data KTA.' };
+        }
         const db = ctx.getDb() || { anggota: [] };
         const targetWilayah = getDemoAuthorizedWilayah(session, payload.wilayah_id);
-        const list = (db.anggota || [])
-          .filter(a => a.status === 'APPROVED' && (targetWilayah === 'ALL' || !a.tenantId || a.tenantId === targetWilayah))
+        let records = (db.anggota || [])
+          .filter(a => a.status === 'APPROVED' && (targetWilayah === 'ALL' || String(a.tenantId || 'DPP_PUSAT') === targetWilayah));
+        if (session.user.role === 'anggota_divisi') records = records.filter(a => isMemberOwnedByUser(a, session.user));
+        const list = records
           .map(toServerKta);
         return { ok: true, data: { list } };
       });

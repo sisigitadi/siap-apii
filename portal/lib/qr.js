@@ -498,8 +498,8 @@
     const o = opts && typeof opts === 'object' ? opts : {};
     const px = Number(o.size) > 0 ? Number(o.size) : 210;
     const quiet = Number.isInteger(o.quietZone) && o.quietZone >= 0 ? o.quietZone : 4;
-    const fg = String(o.fg || '#1B1712');
-    const bg = String(o.bg || '#FAF6EC');
+    const fg = String(o.fg || '#1F2937');
+    const bg = String(o.bg || '#FFFFFF');
     const label = String(o.ariaLabel || 'Kode QR Verifikasi');
 
     const qr = encodeMatrix(text);
@@ -537,8 +537,8 @@
     const width = canvas.width || 84;
     const height = canvas.height || width;
     const size = Math.min(width, height);
-    const fg = String(o.fg || '#1B1712');
-    const bg = String(o.bg || '#FAF6EC');
+    const fg = String(o.fg || '#1F2937');
+    const bg = String(o.bg || '#FFFFFF');
     const quiet = Number.isInteger(o.quietZone) && o.quietZone >= 0 ? o.quietZone : 2;
 
     const qr = encodeMatrix(text);

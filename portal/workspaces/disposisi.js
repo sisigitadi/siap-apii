@@ -300,21 +300,21 @@ window.AppWorkspaces.disposisi = (() => {
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-labelledby', 'disposisi-attachment-title');
-    modal.className = 'fixed inset-0 z-50 bg-[#1B1712]/65 hidden flex items-center justify-center p-4';
+    modal.className = 'fixed inset-0 z-50 bg-[#1F2937]/65 hidden flex items-center justify-center p-4';
     modal.innerHTML = `
-      <div class="diwan-modal-card bg-[#FAF6EC] max-w-3xl w-full shadow-float border-2 border-[#1B1712] overflow-hidden flex flex-col max-h-[90vh]">
-        <div class="p-4 bg-[#C49A6C] text-[#241A0E] border-b border-[#1B1712] flex items-center justify-between gap-2">
+      <div class="diwan-modal-card bg-[#FFFFFF] max-w-3xl w-full shadow-float border-2 border-[#1F2937] overflow-hidden flex flex-col max-h-[90vh]">
+        <div class="p-4 bg-[#155C39] text-[#1F2937] border-b border-[#1F2937] flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
             <span class="material-symbols-outlined text-[20px] text-[#9A3412]" aria-hidden="true">attachment</span>
             <h3 id="disposisi-attachment-title" class="font-display font-bold text-sm truncate">Pratinjau Lampiran Surat Masuk</h3>
           </div>
-          <button type="button" onclick="App.closeModal('modal-disposisi-attachment')" class="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[#1B1712]/10 text-[#241A0E]" aria-label="Tutup pratinjau lampiran">
+          <button type="button" onclick="App.closeModal('modal-disposisi-attachment')" class="min-w-[44px] min-h-[44px] flex items-center justify-center hover:bg-[#1F2937]/10 text-[#1F2937]" aria-label="Tutup pratinjau lampiran">
             <span class="material-symbols-outlined text-[20px]">close</span>
           </button>
         </div>
-        <div id="disposisi-attachment-body" class="p-5 overflow-y-auto flex-1 bg-[#F2ECDC]"></div>
-        <div class="p-3 bg-[#FAF6EC] border-t border-[#1B1712] flex justify-end">
-          <button type="button" onclick="App.closeModal('modal-disposisi-attachment')" class="min-h-[44px] px-4 py-2 border border-[#1B1712] bg-[#F2ECDC] hover:bg-[#DCD5C2] text-[#1B1712] font-semibold text-xs">Tutup</button>
+        <div id="disposisi-attachment-body" class="p-5 overflow-y-auto flex-1 bg-[#F3F5F3]"></div>
+        <div class="p-3 bg-[#FFFFFF] border-t border-[#1F2937] flex justify-end">
+          <button type="button" onclick="App.closeModal('modal-disposisi-attachment')" class="min-h-[44px] px-4 py-2 border border-[#1F2937] bg-[#F3F5F3] hover:bg-[#D9E2DC] text-[#1F2937] font-semibold text-xs">Tutup</button>
         </div>
       </div>
     `;
@@ -793,7 +793,6 @@ window.AppWorkspaces.disposisi = (() => {
     try {
       res = await Repo.call('saveDisposisi', {
         surat_masuk_id: smId,
-        disposisi_id: sm.disposisiId || undefined,
         tujuan_divisi_pejabat: targetDivisi.join(','),
         target_divisi: targetDivisi,
         instruksi_ketua: instruksiKetua,

@@ -26,18 +26,18 @@ const DemoAccounts = (() => {
     }
     initials = initials.replace(/[^A-Z0-9]/g, '') || 'AP';
     const palette = {
-      superadmin: '#1B1712',
+      superadmin: '#1F2937',
       ketua: '#9A3412',
       sekretaris: '#1D5C85',
       bendahara: '#7A4B12',
-      pembina: '#4A4238',
+      pembina: '#4B5563',
       pengawas: '#7C2D12',
       ketua_divisi: '#143D17',
-      anggota_divisi: '#3A2A18',
+      anggota_divisi: '#374151',
       kader_biasa: '#6A5B4B'
     };
-    const bg = palette[String(role || '').toLowerCase()] || '#1B1712';
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="${initials}"><rect width="100" height="100" rx="0" fill="${bg}"/><rect x="6" y="6" width="88" height="88" fill="none" stroke="rgba(250,246,236,0.28)" stroke-width="1.5"/><text x="50" y="57" text-anchor="middle" font-family="Jost,Arial,sans-serif" font-size="36" font-weight="700" fill="#FAF6EC" letter-spacing="1">${initials}</text></svg>`;
+    const bg = palette[String(role || '').toLowerCase()] || '#1F2937';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="${initials}"><rect width="100" height="100" rx="0" fill="${bg}"/><rect x="6" y="6" width="88" height="88" fill="none" stroke="rgba(250,246,236,0.28)" stroke-width="1.5"/><text x="50" y="57" text-anchor="middle" font-family="Jost,Arial,sans-serif" font-size="36" font-weight="700" fill="#FFFFFF" letter-spacing="1">${initials}</text></svg>`;
     return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
   }
 
@@ -550,6 +550,9 @@ const DemoAccounts = (() => {
         };
       }
 
+      if ((State.getDb().wilayah || []).some(w => w.code === acc.tenantId && (w.isActive === false || w.decision?.phase === 'PAUSED'))) {
+        return { ok: false, code: 'PORTAL_CLOSED', error: 'Portal wilayah ini belum dibuka atau sedang dibekukan.' };
+      }
       const now = new Date();
       const expires = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
       const token = 'demo_' + Math.random().toString(36).substring(2) + Date.now().toString(36);
@@ -711,12 +714,36 @@ const DemoAccounts = (() => {
       };
     });
 
+    DemoBackend.register('getMandates', (payload = {}, session) => {
+      if (!session || !session.user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak aktif.' };
+      if (session.user.role !== 'superadmin') return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Daftar mandat tidak tersedia untuk peran ini.' };
+      return { ok: true, data: { list: [], message: 'Mode demo tidak memuat atau mengesahkan mandat organisasi.' } };
+    });
+    ['proposeMandate', 'decideMandate', 'revokeMandate'].forEach((action) => {
+      DemoBackend.register(action, (payload = {}, session) => {
+        if (!session || !session.user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak aktif.' };
+        return { ok: false, code: 'MANDATE_DEMO_DISABLED', error: 'Usulan dan pengesahan mandat hanya tersedia melalui backend server dengan bukti keputusan DPP privat.' };
+      });
+    });
+
     DemoBackend.register('saveUser', (payload = {}, session) => {
       const user = session && session.user;
       if (!user) return { ok: false, code: 'AUTH_EXPIRED', error: 'Sesi pengurus tidak aktif.' };
       if (user.role !== 'superadmin') return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Hanya Superadmin Nasional yang berwenang mengelola akun.' };
+      hydrateCustomAccounts();
+      const targetId = payload.user_id || payload.id;
+      const existing = DEMO_ACCOUNTS.find(account => account.id === targetId);
+      if (!existing) {
+        return { ok: false, code: 'MANDATE_APPROVAL_REQUIRED', error: 'Akun baru dengan jabatan atau wilayah belum dapat dibuat. Tunggu alur mandat dengan keputusan dan pengesahan resmi.' };
+      }
+      const sameRole = String(payload.role ?? existing.role ?? 'anggota_divisi').trim().toLowerCase() === String(existing.role || 'anggota_divisi').trim().toLowerCase();
+      const sameTenant = String(payload.wilayah_id ?? payload.tenant_id ?? existing.tenantId ?? 'DPP_PUSAT').trim().toUpperCase() === String(existing.tenantId || 'DPP_PUSAT').trim().toUpperCase();
+      const sameDivision = String(payload.divisi ?? existing.divisi ?? '').trim().toLowerCase() === String(existing.divisi || '').trim().toLowerCase();
+      if (!sameRole || !sameTenant || !sameDivision) {
+        return { ok: false, code: 'MANDATE_APPROVAL_REQUIRED', error: 'Perubahan jabatan, divisi, atau wilayah memerlukan mandat dengan keputusan dan pengesahan resmi.' };
+      }
       const saved = saveUser({
-        id: payload.user_id || payload.id,
+        id: targetId,
         username: payload.username,
         fullName: payload.fullname || payload.full_name,
         email: payload.email,

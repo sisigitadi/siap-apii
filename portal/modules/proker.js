@@ -250,14 +250,21 @@
     DemoBackend.register('getDivisiPrograms', (payload = {}, session, { getDb }) => {
       const auth = requireDemoSession(session);
       if (!auth.ok) return auth;
+      const allowedRoles = ['superadmin', 'ketua', 'bendahara', 'pembina', 'pengawas', 'ketua_divisi'];
+      if (!allowedRoles.includes(auth.user.role)) {
+        return { ok: false, code: 'FORBIDDEN_ROLE', error: 'Peran Anda tidak berwenang melihat program kerja divisi.' };
+      }
       const db = getDb();
       const list = ensureProkerList(db);
       const targetW = resolveDemoWilayah(auth.user, payload.wilayah_id);
+      if (auth.user.role === 'ketua_divisi' && !String(auth.user.divisi || '').trim()) {
+        return { ok: false, code: 'DIVISION_FORBIDDEN', error: 'Akun Ketua Divisi belum terikat ke divisi kerja.' };
+      }
 
       const filtered = list.filter((p) => {
         const tenantMatch = targetW === 'ALL' || !p.tenantId || p.tenantId === targetW;
         if (!tenantMatch) return false;
-        if ((auth.user.role === 'ketua_divisi' || auth.user.role === 'anggota_divisi') && auth.user.divisi) {
+        if (auth.user.role === 'ketua_divisi' && auth.user.divisi) {
           return String(p.divisiKode || '').toLowerCase() === String(auth.user.divisi).toLowerCase();
         }
         return true;

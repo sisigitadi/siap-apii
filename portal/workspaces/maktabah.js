@@ -284,7 +284,7 @@ window.AppWorkspaces.maktabah = (() => {
         htmlK += tickets.map(t => {
           const isAnswered = t.status === 'TERJAWAB' && t.jawaban;
           return `
-            <div data-record-id="${escapeHtml(t.id)}" class="p-5 bg-[#FAF6EC] border border-[#1B1712] flex flex-col gap-3">
+            <div data-record-id="${escapeHtml(t.id)}" class="p-5 bg-[#FFFFFF] border border-[#1F2937] flex flex-col gap-3">
               <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-surface-container">
                 <div class="flex items-center gap-2">
                   <span class="tabular-nums font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-surface-container text-on-surface border border-surface-container">${escapeHtml(t.tiketNo)}</span>
@@ -370,7 +370,7 @@ window.AppWorkspaces.maktabah = (() => {
           const hasKetuaParaf = Boolean(m.parafKetua) || /ketua|dio pratama/i.test(m.parafPimpinan || '');
           const parafBadgeHtml = hasKetuaParaf
             ? `<span class="px-2.5 py-1 rounded-[3px] bg-[#EAF3E0] text-[#143D17] font-mono font-bold text-xs border border-[#1E6B2E]">PARAF KETUA: ${escapeHtml(m.parafKetua || m.parafPimpinan)}</span>`
-            : `<span class="px-2.5 py-1 rounded-[3px] bg-[#FCF1DF] text-[#7A4B12] font-mono font-bold text-xs border border-[#A67C52]">MENUNGGU PARAF KETUA</span>`;
+            : `<span class="px-2.5 py-1 rounded-[3px] bg-[#FCF1DF] text-[#7A4B12] font-mono font-bold text-xs border border-[#D9E2DC]">MENUNGGU PARAF KETUA</span>`;
 
           html2 += `
             <div data-record-id="${escapeHtml(m.id)}" class="p-5 rounded-lg bg-surface-container-lowest border border-surface-container shadow-sm flex flex-col gap-4">
@@ -774,12 +774,12 @@ window.AppWorkspaces.maktabah = (() => {
       const b = document.getElementById(item.btn);
       const p = document.getElementById(item.pane);
       if (item.key === tab) {
-        b?.classList.remove('bg-slate-200', 'bg-surface-container', 'bg-surface-container-high', 'bg-[#FAF6EC]', 'text-slate-900', 'text-on-surface', 'text-[#1B1712]', 'border-[#DCD5C2]', 'font-semibold');
-        b?.classList.add('bg-[#1B1712]', 'text-[#FAF6EC]', 'border-[#1B1712]', 'font-bold');
+        b?.classList.remove('bg-slate-200', 'bg-surface-container', 'bg-surface-container-high', 'bg-[#FFFFFF]', 'text-slate-900', 'text-on-surface', 'text-[#1F2937]', 'border-[#D9E2DC]', 'font-semibold');
+        b?.classList.add('bg-[#1F2937]', 'text-[#FFFFFF]', 'border-[#1F2937]', 'font-bold');
         p?.classList.remove('hidden');
       } else {
-        b?.classList.remove('bg-[#064E3B]', 'bg-primary', 'bg-[#1B1712]', 'text-white', 'text-[#FAF6EC]', 'border-[#1B1712]', 'font-bold');
-        b?.classList.add('bg-[#FAF6EC]', 'text-[#1B1712]', 'border-[#DCD5C2]', 'font-semibold');
+        b?.classList.remove('bg-[#064E3B]', 'bg-primary', 'bg-[#1F2937]', 'text-white', 'text-[#FFFFFF]', 'border-[#1F2937]', 'font-bold');
+        b?.classList.add('bg-[#FFFFFF]', 'text-[#1F2937]', 'border-[#D9E2DC]', 'font-semibold');
         p?.classList.add('hidden');
       }
     });

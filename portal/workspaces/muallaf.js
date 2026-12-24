@@ -77,13 +77,13 @@ window.AppWorkspaces.muallaf = (() => {
       const p = document.getElementById(item.pane);
       if (item.key === activeTab) {
         if (b) {
-          b.className = 'min-h-[44px] px-4 py-2 border border-[#1B1712] bg-[#1B1712] text-[#FAF6EC] font-bold text-xs transition-colors';
+          b.className = 'min-h-[44px] px-4 py-2 border border-[#1F2937] bg-[#1F2937] text-[#FFFFFF] font-bold text-xs transition-colors';
           b.setAttribute('aria-selected', 'true');
         }
         p?.classList.remove('hidden');
       } else {
         if (b) {
-          b.className = 'min-h-[44px] px-4 py-2 border border-[#DCD5C2] bg-[#FAF6EC] text-[#1B1712] font-semibold text-xs hover:bg-[#F2ECDC] transition-colors';
+          b.className = 'min-h-[44px] px-4 py-2 border border-[#D9E2DC] bg-[#FFFFFF] text-[#1F2937] font-semibold text-xs hover:bg-[#F3F5F3] transition-colors';
           b.setAttribute('aria-selected', 'false');
         }
         p?.classList.add('hidden');
@@ -219,7 +219,7 @@ window.AppWorkspaces.muallaf = (() => {
           <div data-record-id="${escapeHtml(m.id)}" class="p-5 rounded-lg bg-surface-container-lowest border border-surface-container shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <div class="flex items-center gap-2">
-                <span class="tabular-nums px-2 py-0.5 rounded-[3px] text-[11px] font-mono font-bold bg-[#F2ECDC] text-[#1B1712] border border-[#DCD5C2]">${escapeHtml(m.regNo)}</span>
+                <span class="tabular-nums px-2 py-0.5 rounded-[3px] text-[11px] font-mono font-bold bg-[#F3F5F3] text-[#1F2937] border border-[#D9E2DC]">${escapeHtml(m.regNo)}</span>
                 <span class="px-2 py-0.5 rounded-[3px] text-[11px] font-mono font-bold bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]">ISLAM</span>
               </div>
               <h4 class="font-bold text-sm text-on-surface mt-1.5">${escapeHtml(m.namaHijrah)} <span class="text-xs font-normal text-on-surface-variant">(${escapeHtml(m.namaAsli)})</span></h4>
@@ -262,7 +262,7 @@ window.AppWorkspaces.muallaf = (() => {
             <div data-record-id="${escapeHtml(att.id)}" class="p-4 rounded-lg bg-surface-container-lowest border border-surface-container flex flex-wrap items-center justify-between gap-3 text-xs">
               <div>
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="font-bold text-[#1B1712]">${escapeHtml(att.namaAnggota)}</span>
+                  <span class="font-bold text-[#1F2937]">${escapeHtml(att.namaAnggota)}</span>
                   <span class="px-2 py-0.5 rounded-[3px] text-[10px] font-mono font-bold bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]">HADIR (TERSCAN)</span>
                 </div>
                 <span class="tabular-nums font-mono text-on-surface-variant block mt-0.5">${escapeHtml(att.nia)} &bull; ${escapeHtml(att.eventNama)}</span>
@@ -325,7 +325,7 @@ window.AppWorkspaces.muallaf = (() => {
           const isBorrowed = Boolean(activeLoan) || String(ast.loanStatus || '').toUpperCase() === 'DIPINJAM';
           const statusLabel = isBorrowed ? 'DIPINJAM' : 'TERSEDIA';
           const statusClass = isBorrowed
-            ? 'bg-[#FCF1DF] text-[#7A4B12] border border-[#A67C52]'
+            ? 'bg-[#FCF1DF] text-[#7A4B12] border border-[#D9E2DC]'
             : 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]';
 
           const historyHtml = history.length === 0
@@ -333,7 +333,7 @@ window.AppWorkspaces.muallaf = (() => {
             : `<ul class="flex flex-col gap-1.5">${history.map((ln) => {
               const lnStatus = String(ln.status || '').toUpperCase();
               const lnBadge = lnStatus === 'DIPINJAM'
-                ? 'bg-[#FCF1DF] text-[#7A4B12] border border-[#A67C52]'
+                ? 'bg-[#FCF1DF] text-[#7A4B12] border border-[#D9E2DC]'
                 : 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]';
               return `
                 <li class="flex flex-wrap items-center justify-between gap-2 p-2 rounded bg-surface-container-low border border-surface-container text-[11px]">
@@ -412,6 +412,12 @@ window.AppWorkspaces.muallaf = (() => {
       cPresensi.parentNode.appendChild(rsvpBox);
     }
     if (!rsvpBox) return;
+    const allowed = typeof MuallafModule !== 'undefined' && MuallafModule.canReadRsvps(Auth.getCurrentUser());
+    rsvpBox.hidden = !allowed;
+    if (!allowed) {
+      rsvpBox.textContent = '';
+      return;
+    }
 
     const allRsvps = (typeof MuallafModule !== 'undefined' && typeof MuallafModule.getAgendaRsvpsList === 'function')
       ? MuallafModule.getAgendaRsvpsList()
@@ -423,6 +429,15 @@ window.AppWorkspaces.muallaf = (() => {
       : scopedRsvps.filter(r => r.agendaJudul === selectedRsvpAgendaFilter);
 
     const canRecord = !Auth.isReadOnly() && ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi'].includes(Auth.getCurrentUser()?.role || '');
+    const currentUser = Auth.getCurrentUser();
+    const canCancelRsvp = Boolean(currentUser && !Auth.isReadOnly() && (['superadmin', 'ketua', 'sekretaris'].includes(currentUser.role) || (currentUser.role === 'ketua_divisi' && ['dakwah', 'umum'].includes(String(currentUser.divisi || '').toLowerCase()))));
+    const canManageChangeNotice = canCancelRsvp;
+    const noticeGroups = new Map();
+    scopedRsvps.filter(r => r.noticePending && Number(r.noticeCycle) > 0).forEach(r => {
+      const key = `${r.agendaId}|${r.noticeCycle}`;
+      if (!noticeGroups.has(key)) noticeGroups.set(key, { agendaId: r.agendaId, agendaTitle: r.agendaJudul, cycle: Number(r.noticeCycle), eventState: r.eventState, eventStartAt: r.eventStartAt, note: r.changeNote, participants: [] });
+      if (!['CANCELLED'].includes(String(r.status || '').toUpperCase())) noticeGroups.get(key).participants.push(r);
+    });
 
     rsvpBox.innerHTML = `
       <div class="p-4 rounded-xl bg-surface-container-lowest border border-surface-container shadow-sm flex flex-col gap-3">
@@ -445,6 +460,19 @@ window.AppWorkspaces.muallaf = (() => {
             ` : ''}
           </div>
         </div>
+        ${noticeGroups.size ? `<section class="rounded-lg border border-amber-400 bg-amber-50 p-3" aria-label="Tugas pemberitahuan perubahan agenda">
+          <h5 class="font-bold text-sm text-amber-950">Perlu diberitahukan kepada peserta</h5>
+          <p class="mt-1 text-xs text-amber-900">Salin draf, kirim lewat kanal yang dipilih pengurus, lalu catat selesai. Portal tidak mengirim pesan otomatis.</p>
+          <div class="mt-2 grid gap-2">${Array.from(noticeGroups.values()).map(task => `<article class="rounded-md border border-amber-300 bg-white p-3">
+            <p class="font-semibold text-sm">${escapeHtml(task.agendaTitle)} · ${task.eventState === 'CANCELLED' ? 'Dibatalkan' : task.eventState === 'POSTPONED' ? 'Ditunda' : 'Jadwal diperbarui'}</p>
+            <p class="mt-1 text-xs">${task.eventStartAt ? `Jadwal: ${escapeHtml(new Date(task.eventStartAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }))} · ` : ''}${task.participants.length} peserta perlu dihubungi</p>
+            ${task.note ? `<p class="mt-1 text-xs text-on-surface-variant">${escapeHtml(task.note)}</p>` : ''}
+            <div class="mt-2 flex flex-wrap gap-2">
+              <button type="button" data-muallaf-action="copy-agenda-notice" data-agenda-id="${escapeHtml(task.agendaId)}" data-notice-cycle="${task.cycle}" class="min-h-[44px] px-3 rounded border border-primary/40 text-primary font-bold text-xs">Salin draf pemberitahuan</button>
+              ${canManageChangeNotice ? `<button type="button" data-muallaf-action="complete-agenda-notice" data-agenda-id="${escapeHtml(task.agendaId)}" data-notice-cycle="${task.cycle}" class="min-h-[44px] px-3 rounded bg-primary text-white font-bold text-xs">Catat sudah diberitahukan</button>` : ''}
+            </div>
+          </article>`).join('')}</div>
+        </section>` : ''}
         ${status.state === 'loading' && scopedRsvps.length === 0
           ? '<p class="text-xs text-on-surface-variant">Memuat daftar pendaftar RSVP...</p>'
           : (filteredRsvps.length === 0
@@ -458,11 +486,13 @@ window.AppWorkspaces.muallaf = (() => {
                     <span class="font-bold text-on-surface block">${escapeHtml(r.nama)}</span>
                     <span class="text-[11px] text-on-surface-variant">${escapeHtml(r.agendaJudul)} &bull; WA: ${escapeHtml(r.noWa || '-')}${r.nia ? ' &bull; NIA: ' + escapeHtml(r.nia) : ''}</span>
                   </div>
-                  ${canRecord ? `
+                  ${canRecord && String(r.status || 'CONFIRMED').toUpperCase() === 'CONFIRMED' ? `
                     <button type="button" ${isBusy ? 'disabled' : ''} data-muallaf-action="mark-rsvp-present" data-rsvp-id="${safeId}" data-rsvp-name="${escapeHtml(r.nama)}" data-rsvp-nia="${escapeHtml(r.nia || r.nama)}" data-rsvp-event="${escapeHtml(r.agendaJudul)}" class="min-h-[44px] px-3 py-1.5 rounded bg-primary hover:bg-primary-container text-white font-bold text-xs whitespace-nowrap disabled:opacity-50">
                       ${isBusy ? 'Mencatat...' : 'Tandai Hadir'}
                     </button>
-                  ` : '<span class="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant text-[11px] font-semibold">Terdaftar</span>'}
+                  ` : `<span class="px-2 py-0.5 rounded bg-surface-container text-on-surface-variant text-[11px] font-semibold">${String(r.status || 'CONFIRMED').toUpperCase() === 'WAITLISTED' ? 'Daftar tunggu' : String(r.status || '').toUpperCase() === 'PROMOTED_PENDING' ? 'Tawaran kursi · menunggu konfirmasi' : String(r.status || '').toUpperCase() === 'CANCELLED' ? 'Dibatalkan' : 'Terdaftar'}</span>`}
+                  ${String(r.status || '').toUpperCase() === 'PROMOTED_PENDING' && r.confirmation_deadline ? `<span class="text-[11px] text-on-surface-variant">Konfirmasi sebelum ${escapeHtml(new Date(r.confirmation_deadline).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }))}</span>` : ''}
+                  ${canCancelRsvp && ['CONFIRMED', 'WAITLISTED'].includes(String(r.status || 'CONFIRMED').toUpperCase()) ? `<button type="button" ${isBusy ? 'disabled' : ''} data-muallaf-action="cancel-rsvp" data-rsvp-id="${safeId}" class="min-h-[44px] px-3 py-1.5 rounded border border-rose-700 text-rose-800 font-bold text-xs whitespace-nowrap disabled:opacity-50">${isBusy ? 'Memproses...' : 'Batalkan RSVP'}</button>` : ''}
                 </div>
               `;
             }).join('')}</div>`)
@@ -515,6 +545,25 @@ window.AppWorkspaces.muallaf = (() => {
     }
   }
 
+  async function cancelRsvp(btn) {
+    const user = Auth.getCurrentUser();
+    const rsvpId = btn.getAttribute('data-rsvp-id') || '';
+    if (!user || Auth.isReadOnly() || !rsvpId || busyRsvpIds.has(rsvpId)) return;
+    busyRsvpIds.add(rsvpId);
+    renderMuallafWorkspace();
+    try {
+      const response = await Repo.call('cancelPublicAgendaRsvp', { rsvp_id: rsvpId, wilayah_id: user.tenantId || 'DPP_PUSAT' });
+      if (!response || !response.ok) throw new Error((response && response.error) || 'Pembatalan RSVP gagal.');
+      await reloadMuallaf();
+      App.showToast(response.data?.message || 'RSVP dibatalkan.');
+    } catch (error) {
+      App.showToast(error && error.message ? error.message : 'Pembatalan RSVP gagal.', 'error');
+    } finally {
+      busyRsvpIds.delete(rsvpId);
+      renderMuallafWorkspace();
+    }
+  }
+
   function copyRsvpWaRoster() {
     const allRsvps = (typeof MuallafModule !== 'undefined' && typeof MuallafModule.getAgendaRsvpsList === 'function')
       ? MuallafModule.getAgendaRsvpsList()
@@ -522,7 +571,7 @@ window.AppWorkspaces.muallaf = (() => {
     const list = (selectedRsvpAgendaFilter === 'ALL'
       ? allRsvps
       : allRsvps.filter(r => r.agendaJudul === selectedRsvpAgendaFilter)
-    ).filter(r => !r.wilayahId || App.util.isScopedRecordVisible(r.wilayahId));
+    ).filter(r => (!r.wilayahId || App.util.isScopedRecordVisible(r.wilayahId)) && String(r.status || 'CONFIRMED').toUpperCase() === 'CONFIRMED');
     if (list.length === 0) {
       App.showToast('Belum ada daftar peserta untuk disalin.', 'warning');
       return;
@@ -537,6 +586,39 @@ window.AppWorkspaces.muallaf = (() => {
       }).catch(() => App.showToast('Gagal menyalin daftar.', 'warning'));
     } else {
       App.showToast(`Total ${list.length} peserta siap disalin.`, 'success');
+    }
+  }
+
+  function copyAgendaChangeNotice(btn) {
+    const agendaId = btn.getAttribute('data-agenda-id') || '';
+    const cycle = Number(btn.getAttribute('data-notice-cycle'));
+    const all = (typeof MuallafModule !== 'undefined' && typeof MuallafModule.getAgendaRsvpsList === 'function') ? MuallafModule.getAgendaRsvpsList() : [];
+    const participants = all.filter(r => r.agendaId === agendaId && Number(r.noticeCycle) === cycle && r.noticePending && !['CANCELLED'].includes(String(r.status || '').toUpperCase()));
+    if (!participants.length) return App.showToast('Tidak ada peserta aktif pada siklus pemberitahuan ini.', 'warning');
+    const first = participants[0];
+    const when = first.eventStartAt ? `\nJadwal: ${new Date(first.eventStartAt).toLocaleString('id-ID', { dateStyle: 'full', timeStyle: 'short' })}` : '';
+    const state = first.eventState === 'CANCELLED' ? 'dibatalkan' : first.eventState === 'POSTPONED' ? 'ditunda' : 'diperbarui';
+    const draft = `Assalamu'alaikum ${first.nama},\n\nKami informasikan agenda *${first.agendaJudul}* ${state}.${when}\n\n${first.changeNote || ''}\n\nMohon maaf atas perubahan ini. Informasi ini disampaikan oleh pengurus APII.`;
+    const roster = participants.map(r => `${r.nama} | ${r.noWa || '-'}`).join('\n');
+    const text = `DAFTAR PENERIMA (${participants.length})\n${roster}\n\nDRAF PESAN (kirim secara personal agar data kontak peserta tidak tersebar):\n${draft}`;
+    if (!navigator.clipboard?.writeText) return App.showToast('Clipboard tidak tersedia pada perangkat ini.', 'warning');
+    navigator.clipboard.writeText(text).then(() => App.showToast('Draf dan daftar penerima disalin. Kirim secara personal melalui kanal yang disetujui.')).catch(() => App.showToast('Gagal menyalin draf pemberitahuan.', 'error'));
+  }
+
+  async function completeAgendaChangeNotice(btn) {
+    const agendaId = btn.getAttribute('data-agenda-id') || '';
+    const noticeCycle = Number(btn.getAttribute('data-notice-cycle'));
+    if (!agendaId || !noticeCycle) return;
+    btn.disabled = true;
+    try {
+      const response = await Repo.call('completeAgendaChangeNotice', { agenda_id: agendaId, notice_cycle: noticeCycle, wilayah_id: Auth.getCurrentUser()?.tenantId || 'DPP_PUSAT' });
+      if (!response || !response.ok) throw new Error(response?.error || 'Pencatatan pemberitahuan gagal.');
+      await reloadMuallaf();
+      App.showToast(response.data?.message || 'Pemberitahuan dicatat.');
+    } catch (error) {
+      App.showToast(error?.message || 'Pencatatan pemberitahuan gagal.', 'error');
+    } finally {
+      btn.disabled = false;
     }
   }
 
@@ -928,11 +1010,28 @@ window.AppWorkspaces.muallaf = (() => {
             markRsvpPresent(markPresentTarget);
             return;
           }
+          const cancelRsvpTarget = e.target && typeof e.target.closest === 'function'
+            ? e.target.closest('[data-muallaf-action="cancel-rsvp"]')
+            : null;
+          if (cancelRsvpTarget) {
+            cancelRsvp(cancelRsvpTarget);
+            return;
+          }
           const copyRsvpTarget = e.target && typeof e.target.closest === 'function'
             ? e.target.closest('[data-muallaf-action="copy-rsvp-wa"]')
             : null;
           if (copyRsvpTarget) {
             copyRsvpWaRoster();
+            return;
+          }
+          const copyNoticeTarget = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-muallaf-action="copy-agenda-notice"]') : null;
+          if (copyNoticeTarget) {
+            copyAgendaChangeNotice(copyNoticeTarget);
+            return;
+          }
+          const completeNoticeTarget = e.target && typeof e.target.closest === 'function' ? e.target.closest('[data-muallaf-action="complete-agenda-notice"]') : null;
+          if (completeNoticeTarget) {
+            completeAgendaChangeNotice(completeNoticeTarget);
           }
         });
       }

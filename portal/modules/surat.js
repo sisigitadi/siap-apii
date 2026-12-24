@@ -128,6 +128,7 @@ const SuratModule = (() => {
       pdfDriveUrl: row.pdf_drive_url || row.pdfDriveUrl || '#',
       createdBy: row.created_by || row.createdBy || '',
       createdAt: normalizeDate(row.created_at || row.createdAt || ''),
+      version: row.version || '',
       isDualSignature: Boolean(row.is_dual_signature || row.isDualSignature || kontenObj.is_dual_signature || kodePerihal === 'SK')
     };
   }

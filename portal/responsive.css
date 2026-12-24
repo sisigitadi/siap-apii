@@ -1,0 +1,29 @@
+/* Keep long dialogs usable when the viewport is short or zoomed. */
+.diwan-modal-card {
+  max-height: 90vh;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+/* Native fieldsets retain a min-content width that can overflow compact forms. */
+#publikasi-form-wrap fieldset {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-width: 100%;
+  width: 100%;
+}
+
+/* Keep the compact save indicator from covering the mobile drawer control. */
+@media (max-width: 639px) {
+  #header-save-state {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}

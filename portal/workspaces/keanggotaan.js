@@ -108,10 +108,10 @@ window.AppWorkspaces.keanggotaan = (() => {
     const step1Class = 'bg-[#EAF3E0] text-[#143D17] border-[#1E6B2E]';
     const step2Class = isRejected
       ? 'bg-[#FCEAEA] text-[#9A2121] border-[#B3261E]'
-      : (isVerified ? 'bg-[#EAF3E0] text-[#143D17] border-[#1E6B2E]' : 'bg-[#FCF1DF] text-[#7A4B12] border-[#A67C52]');
+      : (isVerified ? 'bg-[#EAF3E0] text-[#143D17] border-[#1E6B2E]' : 'bg-[#FCF1DF] text-[#7A4B12] border-[#D9E2DC]');
     const step3Class = isApproved
       ? 'bg-[#EAF3E0] text-[#143D17] border-[#1E6B2E]'
-      : (isRejected ? 'bg-[#F2ECDC] text-[#4A4238] border-[#DCD5C2]' : (isVerified ? 'bg-[#FCF1DF] text-[#7A4B12] border-[#A67C52]' : 'bg-[#F2ECDC] text-[#4A4238] border-[#DCD5C2]'));
+      : (isRejected ? 'bg-[#F3F5F3] text-[#4B5563] border-[#D9E2DC]' : (isVerified ? 'bg-[#FCF1DF] text-[#7A4B12] border-[#D9E2DC]' : 'bg-[#F3F5F3] text-[#4B5563] border-[#D9E2DC]'));
 
     const step2Label = isRejected ? '2. Verifikasi KTP: Ditolak' : (isVerified ? '2. Verifikasi KTP: Lolos' : '2. Menunggu Verifikasi Sekretaris');
     const step3Label = isApproved ? '3. KTA & NIA Sah: Aktif' : (isVerified ? '3. Menunggu Pengesahan Ketua' : '3. Pengesahan Ketua');
@@ -164,7 +164,7 @@ window.AppWorkspaces.keanggotaan = (() => {
           </div>
           <span class="material-symbols-outlined text-[#143D17] text-[26px]" aria-hidden="true">verified</span>
         </div>
-        <div class="p-3.5 bg-[#FCF1DF] border border-[#A67C52] flex items-center justify-between">
+        <div class="p-3.5 bg-[#FCF1DF] border border-[#D9E2DC] flex items-center justify-between">
           <div>
             <span class="text-xs font-semibold text-[#7A4B12] block">Dalam Proses Verifikasi / Pengesahan</span>
             <strong class="tabular-nums font-display text-lg text-[#7A4B12]">${processCount} Berkas</strong>
@@ -211,7 +211,7 @@ window.AppWorkspaces.keanggotaan = (() => {
     const styleMap = {
       1: 'bg-[#E7F2F5] text-[#1D5C85] border border-[#6FA8C9]',
       2: 'bg-[#EAF3E0] text-[#143D17] border border-[#1E6B2E]',
-      3: 'bg-[#FCF1DF] text-[#7A4B12] border border-[#A67C52]'
+      3: 'bg-[#FCF1DF] text-[#7A4B12] border border-[#D9E2DC]'
     };
     return {
       level: num,
@@ -365,9 +365,9 @@ window.AppWorkspaces.keanggotaan = (() => {
       } else if (a.status === 'REJECTED') {
         statusBadge = '<span class="inline-block px-2.5 py-1 rounded-[3px] text-[11px] font-mono font-bold bg-[#FCEAEA] text-[#9A2121] border border-[#B3261E]">BERKAS DITOLAK</span>';
       } else if (a.status === 'INACTIVE') {
-        statusBadge = '<span class="inline-block px-2.5 py-1 rounded-[3px] text-[11px] font-mono font-bold bg-[#F2ECDC] text-[#4A4238] border border-[#DCD5C2]">KTA NONAKTIF</span>';
+        statusBadge = '<span class="inline-block px-2.5 py-1 rounded-[3px] text-[11px] font-mono font-bold bg-[#F3F5F3] text-[#4B5563] border border-[#D9E2DC]">KTA NONAKTIF</span>';
       } else {
-        statusBadge = '<span class="inline-block px-2.5 py-1 rounded-[3px] text-[11px] font-mono font-bold bg-[#FCF1DF] text-[#7A4B12] border border-[#A67C52]">MENUNGGU VERIFIKASI</span>';
+        statusBadge = '<span class="inline-block px-2.5 py-1 rounded-[3px] text-[11px] font-mono font-bold bg-[#FCF1DF] text-[#7A4B12] border border-[#D9E2DC]">MENUNGGU VERIFIKASI</span>';
       }
 
       const isVerifyBusy = busyVerifyIds.has(a.id);
@@ -464,8 +464,8 @@ window.AppWorkspaces.keanggotaan = (() => {
         !safeFotoSrc.includes('unsplash.com') &&
         !safeFotoSrc.includes('dummyimage');
       const avatarHtml = hasValidPhoto
-        ? `<img src="${escapeHtml(safeFotoSrc)}" alt="Foto ${safeName}" class="w-9 h-9 rounded-full object-cover border border-[#1B1712] shrink-0"/>`
-        : `<div class="w-9 h-9 rounded-full bg-[#1B1712] text-[#FAF6EC] flex items-center justify-center font-display font-bold text-xs shrink-0">${escapeHtml(getMonogramText(a.namaLengkap))}</div>`;
+        ? `<img src="${escapeHtml(safeFotoSrc)}" alt="Foto ${safeName}" class="w-9 h-9 rounded-full object-cover border border-[#1F2937] shrink-0"/>`
+        : `<div class="w-9 h-9 rounded-full bg-[#1F2937] text-[#FFFFFF] flex items-center justify-center font-display font-bold text-xs shrink-0">${escapeHtml(getMonogramText(a.namaLengkap))}</div>`;
 
       rowsHtml += `
         <tr id="anggota-row-${safeId}" data-record-id="${safeId}" class="border-b border-surface-container hover:bg-surface-container-low transition-colors">
@@ -949,41 +949,41 @@ window.AppWorkspaces.keanggotaan = (() => {
   }
 
   function renderKtaFrontCanvas(ctx, a, licMeta, verifUrl) {
-    // Field Notes v3.5.1 Archive Paper Canvas (#FAF6EC paper, #1B1712 ink, #C49A6C kraft, #9A3412 seal)
-    ctx.fillStyle = '#FAF6EC';
+    //
+    ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, 1012, 638);
 
     // Top archival header band
-    ctx.fillStyle = '#1B1712';
+    ctx.fillStyle = '#1F2937';
     ctx.fillRect(18, 18, 976, 106);
 
-    ctx.strokeStyle = '#1B1712';
+    ctx.strokeStyle = '#1F2937';
     ctx.lineWidth = 4;
     ctx.strokeRect(18, 18, 976, 602);
 
-    ctx.strokeStyle = '#C49A6C';
+    ctx.strokeStyle = '#155C39';
     ctx.lineWidth = 2;
     ctx.strokeRect(28, 28, 956, 582);
 
-    ctx.fillStyle = '#FAF6EC';
+    ctx.fillStyle = '#FFFFFF';
     ctx.font = '700 28px "Jost", "Plus Jakarta Sans", sans-serif';
     ctx.fillText('YAYASAN APOLOGET ISLAM INDONESIA', 46, 68);
-    ctx.fillStyle = '#C49A6C';
+    ctx.fillStyle = '#155C39';
     ctx.font = '600 17px "IBM Plex Mono", monospace';
     ctx.fillText('KARTU TANDA ANGGOTA RESMI (CR80 300 DPI)', 46, 102);
 
-    ctx.fillStyle = '#F2ECDC';
+    ctx.fillStyle = '#F3F5F3';
     ctx.fillRect(46, 154, 190, 232);
-    ctx.strokeStyle = '#1B1712';
+    ctx.strokeStyle = '#1F2937';
     ctx.lineWidth = 3;
     ctx.strokeRect(46, 154, 190, 232);
-    ctx.fillStyle = '#1B1712';
+    ctx.fillStyle = '#1F2937';
     ctx.font = '700 72px "Jost", "Plus Jakarta Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(getMonogramText(a.namaLengkap), 141, 292);
     ctx.textAlign = 'left';
 
-    ctx.fillStyle = '#1B1712';
+    ctx.fillStyle = '#1F2937';
     ctx.font = '700 34px "Jost", "Plus Jakarta Sans", sans-serif';
     ctx.fillText(a.namaLengkap || '-', 266, 196, 520);
     ctx.fillStyle = '#9A3412';
@@ -994,12 +994,12 @@ window.AppWorkspaces.keanggotaan = (() => {
     ctx.fillText(a.wilayah || 'DPP Pusat (Nasional)', 266, 290, 520);
     ctx.fillText(a.keahlian || '-', 266, 330, 520);
 
-    ctx.fillStyle = '#C49A6C';
+    ctx.fillStyle = '#155C39';
     ctx.fillRect(266, 356, 440, 42);
-    ctx.strokeStyle = '#1B1712';
+    ctx.strokeStyle = '#1F2937';
     ctx.lineWidth = 2;
     ctx.strokeRect(266, 356, 440, 42);
-    ctx.fillStyle = '#1B1712';
+    ctx.fillStyle = '#1F2937';
     ctx.font = '700 17px "IBM Plex Mono", monospace';
     ctx.fillText(licMeta.name.toUpperCase(), 280, 383);
 
@@ -1007,9 +1007,9 @@ window.AppWorkspaces.keanggotaan = (() => {
     qrTmp.width = 168;
     qrTmp.height = 168;
     App.util.drawQrMatrix(qrTmp, verifUrl);
-    ctx.fillStyle = '#FAF6EC';
+    ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(800, 418, 168, 168);
-    ctx.strokeStyle = '#1B1712';
+    ctx.strokeStyle = '#1F2937';
     ctx.lineWidth = 2;
     ctx.strokeRect(800, 418, 168, 168);
     ctx.drawImage(qrTmp, 800, 418);
@@ -1023,16 +1023,16 @@ window.AppWorkspaces.keanggotaan = (() => {
   }
 
   function renderKtaBackCanvas(ctx, a, verifUrl) {
-    ctx.fillStyle = '#FAF6EC';
+    ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, 1012, 638);
-    ctx.strokeStyle = '#1B1712';
+    ctx.strokeStyle = '#1F2937';
     ctx.lineWidth = 4;
     ctx.strokeRect(18, 18, 976, 602);
-    ctx.strokeStyle = '#C49A6C';
+    ctx.strokeStyle = '#155C39';
     ctx.lineWidth = 2;
     ctx.strokeRect(28, 28, 956, 582);
 
-    ctx.fillStyle = '#1B1712';
+    ctx.fillStyle = '#1F2937';
     ctx.font = '700 24px "Jost", "Plus Jakarta Sans", sans-serif';
     ctx.fillText('5 BUTIR KODE ETIK ANGGOTA YAYASAN APII', 46, 74);
 
@@ -1053,7 +1053,7 @@ window.AppWorkspaces.keanggotaan = (() => {
           '5. Dilarang menyalahgunakan identitas KTA APII untuk kepentingan pribadi atau politik praktis.'
         ];
 
-    ctx.fillStyle = '#1B1712';
+    ctx.fillStyle = '#1F2937';
     ctx.font = '500 19px "IBM Plex Sans", sans-serif';
     ethics.forEach((line, idx) => {
       ctx.fillText(line, 46, 150 + idx * 48, 920);
@@ -1064,7 +1064,7 @@ window.AppWorkspaces.keanggotaan = (() => {
     ctx.fillStyle = '#4A3F32';
     ctx.font = '600 17px "IBM Plex Sans", sans-serif';
     ctx.fillText(isDppTenant ? 'Ketua Umum DPP APII,' : 'Ketua Wilayah APII,', 46, 476);
-    ctx.fillStyle = '#1B1712';
+    ctx.fillStyle = '#1F2937';
     ctx.font = '700 24px "Jost", "Plus Jakarta Sans", sans-serif';
     ctx.fillText(ketum.name || 'Pimpinan APII', 46, 518);
     ctx.fillStyle = '#9A3412';
@@ -1075,9 +1075,9 @@ window.AppWorkspaces.keanggotaan = (() => {
     qrTmp.width = 180;
     qrTmp.height = 180;
     App.util.drawQrMatrix(qrTmp, verifUrl);
-    ctx.fillStyle = '#FAF6EC';
+    ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(786, 410, 180, 180);
-    ctx.strokeStyle = '#1B1712';
+    ctx.strokeStyle = '#1F2937';
     ctx.lineWidth = 2;
     ctx.strokeRect(786, 410, 180, 180);
     ctx.drawImage(qrTmp, 786, 410);

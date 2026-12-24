@@ -443,6 +443,13 @@ export function createGasVmRuntime(distCodeOrOptions) {
     return sheetApi;
   }
 
+  function addMockSheet(sheetName, rows = []) {
+    const sheet = createMockSheet(sheetName);
+    for (const row of rows) sheet.appendRow(row);
+    sheetsMap.set(sheetName, sheet);
+    return sheet;
+  }
+
   const mockSpreadsheet = {
     getSheetByName: (name) => sheetsMap.get(name) || null,
     insertSheet: (name) => {
@@ -582,6 +589,7 @@ export function createGasVmRuntime(distCodeOrOptions) {
     Intl
   };
 
+  sandbox.SIAP_SYNTHETIC_RUNTIME = true;
   const context = vm.createContext(sandbox);
   vm.runInContext(distCode, context, { filename: 'build/dist_Code.gs' });
 
@@ -656,6 +664,7 @@ export function createGasVmRuntime(distCodeOrOptions) {
     setupResult,
     post,
     get,
-    createFetchShim
+    createFetchShim,
+    addMockSheet
   };
 }

@@ -7,6 +7,9 @@
  */
 
 function handleGetDisposisiList_(session, payload) {
+  var roleGuard = assertRouterRoles_(session, ['superadmin', 'ketua', 'sekretaris', 'ketua_divisi']);
+  if (!roleGuard.ok) return roleGuard;
+
   var reqWilayah = payload && payload.wilayah_id ? payload.wilayah_id : session.wilayahId;
   var wilGuard = assertAuthorizedWilayah_(session, reqWilayah);
   if (!wilGuard.ok) return wilGuard;
@@ -14,6 +17,13 @@ function handleGetDisposisiList_(session, payload) {
 
   var filter = targetWilayah === 'ALL' ? null : { wilayah_id: targetWilayah };
   var rawDisposisi = dbFind('Sheet_Disposisi', filter);
+  if (session.role === 'ketua_divisi') {
+    var requestedDivisi = String(session.divisi || '').toLowerCase();
+    if (!requestedDivisi) return apiErr_('DIVISION_FORBIDDEN', 'Akun Ketua Divisi belum terikat ke divisi kerja.');
+    rawDisposisi = rawDisposisi.filter(function(row) {
+      return String(row[COL_DISPOSISI.TUJUAN_DIVISI_PEJABAT] || '').split(',').some(function(name) { return String(name).trim().toLowerCase() === requestedDivisi; });
+    });
+  }
   var rawSm = dbFind('Sheet_Surat_Masuk', filter);
 
   var smById = {};
@@ -22,7 +32,7 @@ function handleGetDisposisiList_(session, payload) {
   }
 
   var list = rawDisposisi.map(function(dRow) {
-    var dto = mapDisposisiSummary_(dRow);
+    var dto = mapDisposisiSummaryForSession_(dRow, session);
     var sm = smById[dto.surat_masuk_id];
     if (sm) {
       dto.no_agenda = sm[COL_SURAT_MASUK.NO_AGENDA];
@@ -51,10 +61,10 @@ function handleSaveDisposisi_(session, payload) {
     }
 
     var wilayahId = smRow[COL_SURAT_MASUK.WILAYAH_ID];
-    var tenantGuard = assertRecordTenantAccess_(session, wilayahId);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, wilayahId, 'Agenda surat masuk tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
-    var disposisiId = payload.disposisi_id || ('DSP-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().substring(0, 6).toUpperCase());
+    var disposisiId = 'DSP-' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().substring(0, 6).toUpperCase();
     var now = new Date();
     var nowStr = Utilities.formatDate(now, 'Asia/Jakarta', 'dd-MM-yyyy HH:mm:ss');
     var rawDivisi = payload.tujuan_divisi_pejabat || payload.target_divisi || payload.targetDivisi;
@@ -132,7 +142,7 @@ function handleUpdateDisposisiProgress_(session, payload) {
     }
 
     var recordWilayah = dispRow ? dispRow[COL_DISPOSISI.WILAYAH_ID] : smRow[COL_SURAT_MASUK.WILAYAH_ID];
-    var tenantGuard = assertRecordTenantAccess_(session, recordWilayah);
+    var tenantGuard = assertExistingRecordTenantAccess_(session, recordWilayah, 'Data disposisi atau surat masuk tidak ditemukan.');
     if (!tenantGuard.ok) return tenantGuard;
 
     var targetStr = dispRow ? String(dispRow[COL_DISPOSISI.TUJUAN_DIVISI_PEJABAT] || '') : '';
@@ -214,7 +224,7 @@ function handleUpdateDisposisiProgress_(session, payload) {
 
     var savedDisp = dbFindOne('Sheet_Disposisi', { surat_masuk_id: suratMasukId });
     var savedSm = dbFindOne('Sheet_Surat_Masuk', { id: suratMasukId });
-    var dispDto = savedDisp ? mapDisposisiSummary_(savedDisp) : null;
+    var dispDto = savedDisp ? mapDisposisiSummaryForSession_(savedDisp, session) : null;
 
     logAudit(session.userId, recordWilayah, 'UPDATE_DISPOSISI_PROGRESS', 'Disposisi', suratMasukId, {
       divisi: divisiKode,

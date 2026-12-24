@@ -524,7 +524,7 @@ window.AppWorkspaces.surat = (() => {
     }
   }
 
-  async function approveSurat(suratId) {
+  async function approveSurat(suratId, confirmed = false, expectedVersion = '') {
     if (!Auth.hasPermission('surat:approve')) {
       App.showToast('Akses ditolak: Hanya Ketua Umum atau Ketua DPW yang berwenang mengesahkan surat dinas.', 'error');
       return;
@@ -537,6 +537,15 @@ window.AppWorkspaces.surat = (() => {
       App.showToast('Naskah surat tidak ditemukan di daftar.', 'error');
       return;
     }
+    if (!confirmed) {
+      App.openConfirmDialog(
+        'Sahkan naskah surat',
+        `Naskah ${existing.nomorSurat || existing.id} · ${existing.perihal || '(tanpa perihal)'} akan disahkan dan memperoleh nomor resmi serta tanda tangan digital.`,
+        () => approveSurat(suratId, true, existing.version || ''),
+        { tenant: existing.tenantId, object: `${existing.nomorSurat || existing.id} · ${existing.perihal || '(tanpa perihal)'}`, permission: 'surat:approve', consequence: 'Naskah menjadi resmi dan tidak dapat disahkan ulang.' }
+      );
+      return;
+    }
 
     showInlineActionError('');
     busySuratIds.add(suratId);
@@ -544,7 +553,7 @@ window.AppWorkspaces.surat = (() => {
 
     let res;
     try {
-      res = await Repo.call('approveSurat', { surat_id: suratId, is_approved: true });
+      res = await Repo.call('approveSurat', { surat_id: suratId, is_approved: true, expected_version: expectedVersion || existing.version || '' });
     } finally {
       busySuratIds.delete(suratId);
     }
