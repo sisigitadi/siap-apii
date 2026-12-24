@@ -179,16 +179,18 @@ Options -Indexes
   RewriteRule ^pengurus/logo_apii\\.png$ portal/logo_apii.png [L]
   RewriteRule ^pengurus/(.*)$ portal/$1 [L]
 
+  # Map root public SPA entrypoint before the existing-directory short-circuit
+  RewriteRule ^$ public/index.html [L]
+
   # Serve existing files inside public/ or portal/ directly
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteRule ^ - [L]
 
-  # Map root public SPA paths without breaking ./ relative assets
-  RewriteRule ^$ public/index.html [L]
-  RewriteCond %{DOCUMENT_ROOT}/public/$1 -f [OR]
-  RewriteCond %{REQUEST_URI} !^/portal/
-  RewriteRule ^([^/]+\\.(?:js|css|json|png|jpg|jpeg|webp|svg|ico|html))$ public/$1 [L]
+  # Map root and nested public SPA assets (e.g. /lib/qr.js) without breaking ./ relative paths
+  RewriteCond %{REQUEST_URI} !^/(public|portal|api|siap-demo-live)(/|$) [NC]
+  RewriteCond %{DOCUMENT_ROOT}/public/$1 -f
+  RewriteRule ^(.+)$ public/$1 [L]
 </IfModule>
 `;
 fs.writeFileSync(path.join(DIST_CPANEL, '.htaccess'), htaccess, 'utf8');
