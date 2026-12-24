@@ -2062,7 +2062,7 @@ console.log('\n--- TEST 20: Frontend Real VM Execution — Portal & Public Contr
     // Switch to Ketua -> executive workspaces and restricted IAM; hides muallaf/audit
     const swKetua = await PAuth.login('ketua', 'Demo123');
     assert.ok(swKetua.ok && swKetua.session.username === 'ketua', 'Login as ketua must succeed with Demo123');
-    assert.strictEqual(swKetua.session.user.fullName, 'Ustadz Dio Pratama', 'Ketua Umum DPP name must be Ustadz Dio Pratama (G-01)');
+    assert.strictEqual(swKetua.session.user.fullName, 'Ketua Umum DPP', 'Ketua Umum DPP name must be Ketua Umum DPP (G-01)');
     PApp.switchWorkspace('surat');
     assert.strictEqual(dom.getEl('surat-composer-panel').classList.contains('hidden'), true, 'Ketua must NOT see Sekretaris composer form in Persuratan');
     assert.strictEqual(dom.getEl('surat-executive-banner').classList.contains('hidden'), false, 'Ketua must see executive approval banner in Persuratan');

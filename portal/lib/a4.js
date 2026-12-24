@@ -270,11 +270,11 @@ const A4Lib = (() => {
 
     // Tanda Tangan & Stempel
     const isDual = cfg.modelTtd !== 'single';
-    const ketuaNama = escapeHtml(cfg.ketuaNama || cfg.ketuaUmum || 'Ustadz Dio Pratama');
+    const ketuaNama = escapeHtml(cfg.ketuaNama || cfg.ketuaUmum || 'Ketua Umum DPP');
     const ketuaJabatan = escapeHtml(cfg.ketuaJabatan || (scope === 'DPP_PUSAT' ? 'Ketua Umum DPP' : 'Ketua DPW'));
     const ketuaNia = escapeHtml(cfg.ketuaNia || 'APII-PUSAT-2026-00001');
 
-    const sekNama = escapeHtml(cfg.sekretarisNama || cfg.sekretarisJenderal || 'Ust. M. Ridwan, S.Pd.I.');
+    const sekNama = escapeHtml(cfg.sekretarisNama || cfg.sekretarisJenderal || 'Sekretaris Umum DPP');
     const sekJabatan = escapeHtml(cfg.sekretarisJabatan || (scope === 'DPP_PUSAT' ? 'Sekretaris Umum DPP' : 'Sekretaris DPW'));
     const sekNia = escapeHtml(cfg.sekretarisNia || 'APII-PUSAT-2026-00002');
 
@@ -325,7 +325,7 @@ const A4Lib = (() => {
     } else if (cfg.spesimenTtdType === 'kombinasi') {
       ttdKetuaVisual = `
         <div class="flex items-center justify-center gap-1">
-          <span class="text-[10px] text-[#1F2937] font-bold italic font-serif">${escapeHtml((cfg.ketuaNama || cfg.ketuaUmum || 'Ustadz Dio Pratama').split(',')[0])}</span>
+          <span class="text-[10px] text-[#1F2937] font-bold italic font-serif">${escapeHtml((cfg.ketuaNama || cfg.ketuaUmum || 'Ketua Umum DPP').split(',')[0])}</span>
           <span class="material-symbols-outlined text-[18px] text-[#9A3412]">verified_user</span>
         </div>`;
     } else {
@@ -591,7 +591,7 @@ const A4Lib = (() => {
       ST_ADVOKASI: {
         jenis: 'ST',
         perihal: 'Surat Tugas Pendampingan Hukum & Advokasi Keumatan LBH APII',
-        tujuan: 'Adv. M. Rizqi, S.H. & Tim Advokasi Divisi Hukum APII',
+        tujuan: 'Ketua Divisi Hukum dan Advokasi DPP & Tim LBH APII',
         lampiran: '1 Berkas Kronologi Perkara',
         isi: 'Menugaskan secara resmi nama tertera di atas untuk memberikan bantuan konsultasi dan pendampingan hukum advokasi perlindungan hak kebebasan beragama bagi saudara muallaf binaan APII.\n\nSurat tugas ini berlaku efektif selama proses pendampingan berjalan hingga perkara terselesaikan secara berkepastian hukum.'
       },

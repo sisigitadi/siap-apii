@@ -1063,9 +1063,9 @@ const State = (() => {
 
     // 17. Master Parameter Yayasan & Template KOP / Naskah / TTD / Stempel (Sheet_Settings)
     settings: {
-      ketuaUmum: 'Ustadz Dio Pratama',
-      sekretarisJenderal: 'Ust. M. Ridwan, S.Pd.I.',
-      bendaharaUmum: 'H. Syamsuddin, S.E.',
+      ketuaUmum: 'Ketua Umum DPP',
+      sekretarisJenderal: 'Sekretaris Umum DPP',
+      bendaharaUmum: 'Bendahara Umum DPP',
       kopBaris1: 'YAYASAN APOLOGET ISLAM INDONESIA (APII)',
       kopBaris2: 'DEWAN PENGURUS PUSAT (DPP NASIONAL)',
       kopAlamat: 'Gedung Pusat Dakwah APII, Jl. Kramat Raya No. 45, Senen, Jakarta Pusat 10450',

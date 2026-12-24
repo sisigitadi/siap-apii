@@ -2,7 +2,7 @@
  * SIAP APII v3.0.0 Enterprise - dist_Code.gs (Bundled Distribution)
  * Single-File Distribution untuk Google Apps Script Web App
  * 
- * Tanggal Kompilasi: 2026-12-24T14:29:48.425Z
+ * Tanggal Kompilasi: 2026-12-24T16:58:23.564Z
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Yayasan Apologet Islam Indonesia (APII)
  */
@@ -6601,7 +6601,7 @@ function setup() {
       'USR-SUPERADMIN-01',
       'DPP_PUSAT',
       'admin',
-      'Superadmin Nasional APII',
+      'Super Administrator Nasional',
       'admin@apologetislamindonesia.org',
       '6281300000001',
       passHash,
@@ -6786,26 +6786,26 @@ function seedDevFixtures_() {
 
   var roster = [
     ['USR-SUPERADMIN-01', 'DPP_PUSAT', 'admin', 'Super Administrator Nasional', 'admin@apologetislamindonesia.org', '6281300000001', demoHash, 'superadmin', 'ALL_PERMISSIONS', 'TRUE', nowStr, '', 'FALSE'],
-    ['USR-002', 'DPP_PUSAT', 'ketua', 'Ustadz Dio Pratama', 'ketua@apologetislamindonesia.org', '6281358575678', demoHash, 'ketua', 'KETUA_APPROVAL', 'TRUE', nowStr, '', 'FALSE'],
-    ['USR-003', 'DPP_PUSAT', 'sekretaris', 'Ust. M. Ridwan, S.Pd.I.', 'sekretaris@apologetislamindonesia.org', '6281298765432', demoHash, 'sekretaris', 'PERSURATAN_DISPOSISI', 'TRUE', nowStr, '', 'FALSE'],
-    ['USR-004', 'DPP_PUSAT', 'bendahara', 'H. Syamsuddin, S.E., Ak.', 'bendahara@apologetislamindonesia.org', '6281287654321', demoHash, 'bendahara', 'KAS_KEUANGAN', 'TRUE', nowStr, '', 'FALSE'],
-    ['USR-005', 'DPP_PUSAT', 'pembina', 'Prof. Dr. K.H. Ma\'ruf Syafi\'i', 'pembina@apologetislamindonesia.org', '628111222333', demoHash, 'pembina', 'READ_ONLY_MACRO', 'TRUE', nowStr, '', 'FALSE'],
-    ['USR-006', 'DPP_PUSAT', 'pengawas', 'Drs. H. Sudirman, Ak., CA', 'pengawas@apologetislamindonesia.org', '628111444555', demoHash, 'pengawas', 'READ_ONLY_AUDIT', 'TRUE', nowStr, '', 'FALSE'],
-    ['USR-007', 'DPP_PUSAT', 'kadiv_humas', 'Ilham Kurniawan, S.I.Kom.', 'humas@apologetislamindonesia.org', '6281234567801', demoHash, 'ketua_divisi', 'DIVISI_HUMAS', 'TRUE', nowStr, 'humas', 'FALSE'],
-    ['USR-008', 'DPP_PUSAT', 'kadiv_litbang', 'Ust. Dani Ramadhan, M.Ag.', 'litbang@apologetislamindonesia.org', '6281234567802', demoHash, 'ketua_divisi', 'DIVISI_LITBANG', 'TRUE', nowStr, 'litbang', 'FALSE'],
-    ['USR-009', 'DPP_PUSAT', 'kadiv_sosmed', 'Ahmad Farhan, S.Kom.', 'sosmed@apologetislamindonesia.org', '6281234567803', demoHash, 'ketua_divisi', 'DIVISI_SOSMED', 'TRUE', nowStr, 'sosmed', 'FALSE'],
-    ['USR-010', 'DPP_PUSAT', 'kadiv_dakwah', 'Ust. Yohanes Fachruddin', 'dakwah@apologetislamindonesia.org', '6281234567804', demoHash, 'ketua_divisi', 'DIVISI_DAKWAH', 'TRUE', nowStr, 'dakwah', 'FALSE'],
-    ['USR-011', 'DPP_PUSAT', 'kadiv_bisnis', 'H. Bambang Hermawan', 'bisnis@apologetislamindonesia.org', '6281234567805', demoHash, 'ketua_divisi', 'DIVISI_BISNIS', 'TRUE', nowStr, 'bisnis', 'FALSE'],
-    ['USR-012', 'DPP_PUSAT', 'kadiv_hukum', 'Adv. M. Rizqi, S.H., M.H.', 'hukum@apologetislamindonesia.org', '6281234567806', demoHash, 'ketua_divisi', 'DIVISI_HUKUM', 'TRUE', nowStr, 'hukum', 'FALSE'],
-    ['USR-013', 'DPP_PUSAT', 'kadiv_umum', 'Fathur Rahman, S.Pd.', 'umum@apologetislamindonesia.org', '6281234567807', demoHash, 'ketua_divisi', 'DIVISI_UMUM', 'TRUE', nowStr, 'umum', 'FALSE'],
-    ['USR-014', 'DPP_PUSAT', 'anggota', 'Ust. Zulkifli, S.Th.I.', 'zulkifli@apologetislamindonesia.org', '6281234567899', demoHash, 'anggota_divisi', 'STANDARD', 'TRUE', nowStr, 'dakwah', 'FALSE'],
-    ['USR-015', 'DPW_JABO', 'ketua_jabo', 'Ust. Bambang Hidayat, M.Si.', 'ketua.jabo@apologetislamindonesia.org', '6281234567891', demoHash, 'ketua', 'KETUA_APPROVAL', 'TRUE', nowStr, '', 'FALSE'],
-    ['USR-016', 'DPW_JABO', 'sekretaris_jabo', 'Ust. Irwan Setiawan, S.Pd.I.', 'sekretaris.jabo@apologetislamindonesia.org', '6281234567898', demoHash, 'sekretaris', 'PERSURATAN_DISPOSISI', 'TRUE', nowStr, '', 'FALSE'],
-    ['USR-017', 'DPW_JABO', 'bendahara_jabo', 'H. Achmad Syafi\'i, S.T.', 'bendahara.jabo@apologetislamindonesia.org', '6281234567897', demoHash, 'bendahara', 'KAS_KEUANGAN', 'TRUE', nowStr, '', 'FALSE'],
-    ['USR-018', 'DPW_JABO', 'kadiv_dakwah_jabo', 'Ust. Hendra Gunawan, S.Pd.I.', 'dakwah.jabo@apologetislamindonesia.org', '6281234567895', demoHash, 'ketua_divisi', 'DIVISI_DAKWAH', 'TRUE', nowStr, 'dakwah', 'FALSE'],
-    ['USR-019', 'DPW_JABO', 'kadiv_hukum_jabo', 'Adv. Syarif Hidayatullah, S.H.', 'hukum.jabo@apologetislamindonesia.org', '6281234567894', demoHash, 'ketua_divisi', 'DIVISI_HUKUM', 'TRUE', nowStr, 'hukum', 'FALSE'],
-    ['USR-020', 'DPW_JABO', 'anggota_jabo', 'Ust. Fajar Ramadhan, S.Sos.', 'anggota.jabo@apologetislamindonesia.org', '6281234567896', demoHash, 'anggota_divisi', 'STANDARD', 'TRUE', nowStr, 'dakwah', 'FALSE'],
-    ['KAD-001', 'DPW_JABO', 'kader_ahmad', 'Ahmad Fauzan (Kader Umum)', 'ahmad.fauzan@gmail.com', '6281299998888', demoHash, 'kader_biasa', 'NONE', 'TRUE', nowStr, '', 'FALSE']
+    ['USR-002', 'DPP_PUSAT', 'ketua', 'Ketua Umum DPP', 'ketua@apologetislamindonesia.org', '6281358575678', demoHash, 'ketua', 'KETUA_APPROVAL', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-003', 'DPP_PUSAT', 'sekretaris', 'Sekretaris Umum DPP', 'sekretaris@apologetislamindonesia.org', '6281298765432', demoHash, 'sekretaris', 'PERSURATAN_DISPOSISI', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-004', 'DPP_PUSAT', 'bendahara', 'Bendahara Umum DPP', 'bendahara@apologetislamindonesia.org', '6281287654321', demoHash, 'bendahara', 'KAS_KEUANGAN', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-005', 'DPP_PUSAT', 'pembina', 'Dewan Pembina DPP', 'pembina@apologetislamindonesia.org', '628111222333', demoHash, 'pembina', 'READ_ONLY_MACRO', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-006', 'DPP_PUSAT', 'pengawas', 'Dewan Pengawas DPP', 'pengawas@apologetislamindonesia.org', '628111444555', demoHash, 'pengawas', 'READ_ONLY_AUDIT', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-007', 'DPP_PUSAT', 'kadiv_humas', 'Ketua Divisi Humas DPP', 'humas@apologetislamindonesia.org', '6281234567801', demoHash, 'ketua_divisi', 'DIVISI_HUMAS', 'TRUE', nowStr, 'humas', 'FALSE'],
+    ['USR-008', 'DPP_PUSAT', 'kadiv_litbang', 'Ketua Divisi Litbang DPP', 'litbang@apologetislamindonesia.org', '6281234567802', demoHash, 'ketua_divisi', 'DIVISI_LITBANG', 'TRUE', nowStr, 'litbang', 'FALSE'],
+    ['USR-009', 'DPP_PUSAT', 'kadiv_sosmed', 'Ketua Divisi Sosmed dan Digital DPP', 'sosmed@apologetislamindonesia.org', '6281234567803', demoHash, 'ketua_divisi', 'DIVISI_SOSMED', 'TRUE', nowStr, 'sosmed', 'FALSE'],
+    ['USR-010', 'DPP_PUSAT', 'kadiv_dakwah', 'Ketua Divisi Dakwah dan Pendidikan DPP', 'dakwah@apologetislamindonesia.org', '6281234567804', demoHash, 'ketua_divisi', 'DIVISI_DAKWAH', 'TRUE', nowStr, 'dakwah', 'FALSE'],
+    ['USR-011', 'DPP_PUSAT', 'kadiv_bisnis', 'Ketua Divisi Bisnis dan Kaderisasi DPP', 'bisnis@apologetislamindonesia.org', '6281234567805', demoHash, 'ketua_divisi', 'DIVISI_BISNIS', 'TRUE', nowStr, 'bisnis', 'FALSE'],
+    ['USR-012', 'DPP_PUSAT', 'kadiv_hukum', 'Ketua Divisi Hukum dan Advokasi DPP', 'hukum@apologetislamindonesia.org', '6281234567806', demoHash, 'ketua_divisi', 'DIVISI_HUKUM', 'TRUE', nowStr, 'hukum', 'FALSE'],
+    ['USR-013', 'DPP_PUSAT', 'kadiv_umum', 'Ketua Divisi Umum dan Aset DPP', 'umum@apologetislamindonesia.org', '6281234567807', demoHash, 'ketua_divisi', 'DIVISI_UMUM', 'TRUE', nowStr, 'umum', 'FALSE'],
+    ['USR-014', 'DPP_PUSAT', 'anggota', 'Anggota Divisi Dakwah DPP', 'zulkifli@apologetislamindonesia.org', '6281234567899', demoHash, 'anggota_divisi', 'STANDARD', 'TRUE', nowStr, 'dakwah', 'FALSE'],
+    ['USR-015', 'DPW_JABO', 'ketua_jabo', 'Ketua DPW Jabodetabek', 'ketua.jabo@apologetislamindonesia.org', '6281234567891', demoHash, 'ketua', 'KETUA_APPROVAL', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-016', 'DPW_JABO', 'sekretaris_jabo', 'Sekretaris DPW Jabodetabek', 'sekretaris.jabo@apologetislamindonesia.org', '6281234567898', demoHash, 'sekretaris', 'PERSURATAN_DISPOSISI', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-017', 'DPW_JABO', 'bendahara_jabo', 'Bendahara DPW Jabodetabek', 'bendahara.jabo@apologetislamindonesia.org', '6281234567897', demoHash, 'bendahara', 'KAS_KEUANGAN', 'TRUE', nowStr, '', 'FALSE'],
+    ['USR-018', 'DPW_JABO', 'kadiv_dakwah_jabo', 'Ketua Divisi Dakwah DPW Jabodetabek', 'dakwah.jabo@apologetislamindonesia.org', '6281234567895', demoHash, 'ketua_divisi', 'DIVISI_DAKWAH', 'TRUE', nowStr, 'dakwah', 'FALSE'],
+    ['USR-019', 'DPW_JABO', 'kadiv_hukum_jabo', 'Ketua Divisi Hukum DPW Jabodetabek', 'hukum.jabo@apologetislamindonesia.org', '6281234567894', demoHash, 'ketua_divisi', 'DIVISI_HUKUM', 'TRUE', nowStr, 'hukum', 'FALSE'],
+    ['USR-020', 'DPW_JABO', 'anggota_jabo', 'Anggota Divisi Dakwah DPW Jabodetabek', 'anggota.jabo@apologetislamindonesia.org', '6281234567896', demoHash, 'anggota_divisi', 'STANDARD', 'TRUE', nowStr, 'dakwah', 'FALSE'],
+    ['KAD-001', 'DPW_JABO', 'kader_ahmad', 'Kader Umum DPW Jabodetabek', 'ahmad.fauzan@gmail.com', '6281299998888', demoHash, 'kader_biasa', 'NONE', 'TRUE', nowStr, '', 'FALSE']
   ];
 
   var sheetUsers = ss.getSheetByName('Sheet_Users');

@@ -595,7 +595,7 @@ const MuallafModule = (() => {
           tglSyahadat: src.tgl_syahadat || tglStr,
           tempatSyahadat: 'Sekretariat APII',
           pembimbing: src.pembimbing || session.user.fullName || session.user.username,
-          saksi1: 'Ust. Dani Ramadhan, M.Ag.',
+          saksi1: 'Ketua Divisi Litbang DPP',
           saksi2: 'Bendahara APII',
           sertifikatUrl: src.sertifikat_url || '#',
           statusZakat: nominalZakat > 0 ? 'DRAFT_BKK_ZAKAT' : 'TANPA_SANTUNAN',

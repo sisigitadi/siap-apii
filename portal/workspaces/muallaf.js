@@ -649,7 +649,7 @@ window.AppWorkspaces.muallaf = (() => {
     if (elPem) elPem.textContent = m.pembimbing || '-';
     if (elSignPem) elSignPem.textContent = m.pembimbing || '-';
     if (elKetumLabel) elKetumLabel.textContent = (!m.tenantId || m.tenantId === 'DPP_PUSAT') ? 'Ketua Umum DPP,' : `Ketua ${m.tenantId},`;
-    if (elKetumName) elKetumName.textContent = ketum.name || 'Ustadz Dio Pratama';
+    if (elKetumName) elKetumName.textContent = ketum.name || 'Ketua Umum DPP';
     if (elHash) elHash.textContent = hashVal ? `SHA-256: ${String(hashVal).slice(0, 24)}...` : '';
 
     document.getElementById('modal-syahadat-preview')?.classList.remove('hidden');

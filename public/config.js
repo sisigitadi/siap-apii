@@ -61,8 +61,8 @@ const CONFIG = {
   LEGAL_NAME: 'Yayasan Apologet Islam Indonesia',
   SERVICE_HOURS: 'Senin-Sabtu 08.00-20.00 WIB',
   LBH_PIC: {
-    name: 'Adv. M. Rizqi, S.H., M.H.',
-    role: 'Ketua Divisi Hukum & Advokasi LBH APII',
+    name: 'Ketua Divisi Hukum dan Advokasi LBH APII',
+    role: 'Ketua Divisi Hukum dan Advokasi LBH APII',
     phone: '6281358575678',
     sla: 'Jam Layanan Sekretariat LBH: Senin-Sabtu 08.00-20.00 WIB (respon awal maks. 1x24 jam kerja)'
   },
@@ -100,11 +100,11 @@ const CONFIG = {
       lng: 106.8456,
       zoom: 14,
       pimpinan: {
-        ketua: 'Ustadz Dio Pratama (Ketua Umum)',
-        sekretaris: 'Ust. M. Ridwan, S.Pd.I. (Sekretaris Umum)',
-        bendahara: 'H. Syamsuddin, S.E., Ak. (Bendahara Umum)',
-        pembina: 'Prof. Dr. K.H. Ma\'ruf Syafi\'i (Ketua Dewan Pembina)',
-        pengawas: 'Drs. H. Sudirman, Ak., CA (Ketua Dewan Pengawas)'
+        ketua: 'Ketua Umum DPP',
+        sekretaris: 'Sekretaris Umum DPP',
+        bendahara: 'Bendahara Umum DPP',
+        pembina: 'Dewan Pembina DPP',
+        pengawas: 'Dewan Pengawas DPP'
       },
       crowdfunding: {
         title: 'Pembangunan Studio Multimedia Dakwah & Pusat Riset Manuskrip Kuno APII',
@@ -131,7 +131,7 @@ const CONFIG = {
           title: 'Kajian Komparatif: Membedah Otentisitas Manuskrip Kuno & Argumentasi Teologis Islam',
           summary: 'Telaah kritis terhadap naskah Sinaiticus, Vaticanus, dan papirus awal dibandingkan tradisi mutawatir Al-Qur’an.',
           date: '05 November 2026',
-          author: 'Ust. Dani Ramadhan, M.Ag.'
+          author: 'Ketua Divisi Litbang DPP'
         }
       ],
       agenda: [
@@ -140,7 +140,7 @@ const CONFIG = {
           month: 'NOV',
           category: 'SAFARI NASIONAL',
           title: 'Dialog Teologi & Kristologi Komparatif Nasional 2026',
-          speaker: 'Ust. Dani Ramadhan, M.Ag. & Tim Asatidz DPP',
+          speaker: 'Ketua Divisi Litbang DPP & Tim Asatidz DPP',
           location: 'Auditorium Jakarta Islamic Centre (JIC), Koja'
         },
         {
@@ -170,11 +170,11 @@ const CONFIG = {
       lng: 106.7949,
       zoom: 13,
       pimpinan: {
-        ketua: 'Ust. Bambang Hidayat, M.Si. (Ketua DPW)',
-        sekretaris: 'Ust. Irwan Setiawan, S.Pd.I. (Sekretaris DPW)',
-        bendahara: 'H. Achmad Syafi’i, S.T. (Bendahara DPW)',
-        pembina: 'Drs. K.H. Syukron Ma’mun (Pembina Wilayah)',
-        pengawas: 'H. Faisal Rizal, S.E., M.M. (Pengawas Wilayah)'
+        ketua: 'Ketua DPW Jabodetabek',
+        sekretaris: 'Sekretaris DPW Jabodetabek',
+        bendahara: 'Bendahara DPW Jabodetabek',
+        pembina: 'Dewan Pembina DPW Jabodetabek',
+        pengawas: 'Dewan Pengawas DPW Jabodetabek'
       },
       crowdfunding: {
         title: 'Operasional Shelter Darurat & Pembinaan 50 Muallaf Urban Jabodetabek',
@@ -203,7 +203,7 @@ const CONFIG = {
           month: 'NOV',
           category: 'KAJIAN PERKANTORAN',
           title: 'Kupas Tuntas Syubhat Akidah Modern & Teologi Rasional',
-          speaker: 'Ust. Bambang Hidayat, M.Si.',
+          speaker: 'Ketua DPW Jabodetabek',
           location: 'Masjid Nurul Hidayah, SCBD Sudirman, Jakarta Selatan'
         }
       ]

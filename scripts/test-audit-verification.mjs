@@ -950,10 +950,10 @@ function killProcessTree(proc) {
     assert.ok(risalahNavCheck.dispVisible && risalahNavCheck.smCountAfterNav, 'Lampiran A: Clicking "Buka Disposisi" navigates without creating duplicate');
     logPass('B-LampA', 'Lampiran A Risalah confirm-before-create & Buka Disposisi navigation verified');
 
-    // Login as Ketua Umum DPP (Ustadz Dio Pratama)
+    // Login as Ketua Umum DPP
     await loginPortalInBrowser(rolePage, baseUrl, 'ketua', 'Demo123');
     const ketumName = await rolePage.eval(() => document.getElementById('header-user-name')?.textContent?.trim());
-    assert.strictEqual(ketumName, 'Ustadz Dio Pratama', 'G-01: Ketua Umum header name must be Ustadz Dio Pratama');
+    assert.strictEqual(ketumName, 'Ketua Umum DPP', 'G-01: Ketua Umum header name must be Ketua Umum DPP');
 
     // #10 (F-25): Clicking Action Inbox button lands directly on & highlights target record
     await rolePage.waitFor((id) => Boolean(document.querySelector(`#dashboard-action-inbox [data-inbox-id="${id}"] button`)), 8000, newSuratId);
@@ -1088,7 +1088,7 @@ function killProcessTree(proc) {
         el.textContent.trim() === "SIAP APII V3.6.0" && getComputedStyle(el).whiteSpace === "nowrap");
 
       return {
-        hasDioPratama: bodyTxt.includes('Ustadz Dio Pratama'),
+        hasDioPratama: bodyTxt.includes('Ketua Umum DPP'),
         hasAddress: bodyTxt.includes('Jl. Kramat Raya No. 45, Senen, Jakarta Pusat 10450'),
         hasEmail: bodyTxt.includes('sekretariat@apologetislamindonesia.org'),
         hasSk: skRe.test(bodyTxt),
@@ -1105,7 +1105,7 @@ function killProcessTree(proc) {
         hasAmpInSysName: /Sistem Informasi Administrasi\s*&\s*Pengurus/i.test(bodyTxt)
       };
     });
-    assert.ok(pubHomeInfo.hasDioPratama, 'G-01: Public home must display Ustadz Dio Pratama');
+    assert.ok(pubHomeInfo.hasDioPratama, 'G-01: Public home must display Ketua Umum DPP');
     assert.ok(pubHomeInfo.hasAddress && pubHomeInfo.hasEmail, 'G-06/G-07: Public home must match official DPP address and email');
     assert.strictEqual(pubHomeInfo.hasSk, false, 'v3.4.0: SK Kemenkumham / AHU-0014970 must be ABSENT from Website Publik');
     assert.strictEqual(pubHomeInfo.hasPublicTenantSelect, false, 'v3.4.0: #public-tenant-select must be ABSENT from Website Publik');
@@ -1218,7 +1218,7 @@ function killProcessTree(proc) {
     });
     assert.ok(daftarCheck.errVisibleWhenUnchecked && daftarCheck.modalSuccessVisible, 'W-04/G-03: #/daftar must require PDP consent checkbox & KTP watermark and submit cleanly');
 
-    // W-05: #/advokasi shows Adv. M. Rizqi, S.H., M.H., SLA, destination, and confirmation ticket
+    // W-05: #/advokasi shows Ketua Divisi Hukum dan Advokasi LBH APII, SLA, destination, and confirmation ticket
     await publicPage.eval(() => { window.location.hash = '#/advokasi'; });
     await publicPage.sleep(300);
     const advCheck = await publicPage.eval(async () => {
@@ -1230,7 +1230,7 @@ function killProcessTree(proc) {
       await window.PublicApp.submitAdvokasiCrisis();
       const confCard = document.getElementById('adv-confirmation-card');
       const result = {
-        hasPic: txt.includes('Adv. M. Rizqi, S.H., M.H.'),
+        hasPic: txt.includes('Ketua Divisi Hukum dan Advokasi LBH APII'),
         hasSla: txt.includes('Senin-Sabtu') || txt.includes('08.00-20.00'),
         hasDest: txt.includes('LBH APII'),
         confVisible: confCard && !confCard.classList.contains('hidden'),

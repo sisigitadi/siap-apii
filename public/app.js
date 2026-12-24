@@ -5735,7 +5735,7 @@ const PublicApp = (() => {
     const t = getActiveTenant();
     const lbhPic = (typeof CONFIG !== 'undefined' && CONFIG.LBH_PIC) ? CONFIG.LBH_PIC : {};
     const cleanPhone = String(lbhPic.phone || t.phone || '6281358575678').replace(/\D/g, '');
-    const waUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(`Assalamualaikum Adv. M. Rizqi / LBH APII, saya mengonfirmasi laporan advokasi tiket #${recordId} (${tiketNo}) a.n. ${namaDai}.`)}`;
+    const waUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(`Assalamualaikum PIC LBH APII, saya mengonfirmasi laporan advokasi tiket #${recordId} (${tiketNo}) a.n. ${namaDai}.`)}`;
     const ticketLabel = recordId ? `#${recordId} (${tiketNo})` : `#${tiketNo}`;
 
     card.classList.remove('hidden');
@@ -5752,14 +5752,14 @@ const PublicApp = (() => {
         <strong class="block text-[#143D17]">Langkah Selanjutnya:</strong>
         <ol class="list-decimal pl-4 space-y-0.5 text-[#1B1712]">
           <li>Simpan nomor tiket <strong>${escapeHtml(ticketLabel)}</strong> sebagai bukti pelaporan resmi.</li>
-          <li>PIC <strong>Adv. M. Rizqi, S.H., M.H.</strong> (Ketua Divisi Hukum &amp; Advokasi LBH APII) akan menelaah laporan pada jam layanan <strong>Senin-Sabtu 08.00-20.00 WIB</strong> (respon awal maks. 1x24 jam kerja).</li>
+          <li>PIC <strong>Ketua Divisi Hukum dan Advokasi LBH APII</strong> akan menelaah laporan pada jam layanan <strong>Senin-Sabtu 08.00-20.00 WIB</strong> (respon awal maks. 1x24 jam kerja).</li>
           <li>Tim LBH menghubungi nomor WhatsApp Anda (<strong>${escapeHtml(kontak)}</strong>) untuk koordinasi pendampingan dan penerbitan surat tugas advokat.</li>
         </ol>
       </div>
       <div class="flex flex-wrap gap-2">
         <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="min-h-[44px] px-4 py-2 bg-[#1B1712] text-[#FAF6EC] border-[1.5px] border-[#1B1712] font-bold text-xs inline-flex items-center gap-1.5 hover:bg-[#312B23]">
           <span class="material-symbols-outlined text-[16px]" aria-hidden="true">chat</span>
-          <span>Konfirmasi ke PIC Adv. M. Rizqi via WhatsApp</span>
+          <span>Konfirmasi ke PIC LBH APII via WhatsApp</span>
         </a>
       </div>
     `;
@@ -5821,7 +5821,7 @@ const PublicApp = (() => {
         showTicketReceiptModal({
           badge: `MODUL ADVOKASI LBH (${urgensi})`,
           title: 'Laporan Krisis Hukum Diterima',
-          subtitle: `Laporan atas nama ${namaDai} diterima langsung di Modul Advokasi LBH SIAP APII (PIC: Adv. M. Rizqi, S.H., M.H.).`,
+          subtitle: `Laporan atas nama ${namaDai} diterima langsung di Modul Advokasi LBH SIAP APII (PIC: Ketua Divisi Hukum dan Advokasi LBH APII).`,
           ticketNo: `#${recordId} (${tiketNo})`,
           token: null,
           extraInfo: `Jam Layanan Sekretariat LBH: Senin-Sabtu 08.00-20.00 WIB (respon awal maks. 1x24 jam kerja) ke WhatsApp ${kontak}.`,
@@ -5850,7 +5850,7 @@ const PublicApp = (() => {
       urgensi: urgensi,
       buktiUrl: '#',
       status: 'MENUNGGU_TELAAH',
-      catatanLbh: 'Laporan masuk via website publik. Menunggu telaah Adv. M. Rizqi, S.H., M.H.',
+      catatanLbh: 'Laporan masuk via website publik. Menunggu telaah Ketua Divisi Hukum dan Advokasi LBH APII.',
       updatedAt: formatWaktu()
     });
     saveSharedDb(sharedDb);

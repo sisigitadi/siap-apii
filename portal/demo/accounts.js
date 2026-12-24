@@ -85,210 +85,210 @@ const DemoAccounts = (() => {
       id: 'USR-002',
       username: 'ketua',
       password: DEFAULT_PASSWORD,
-      fullName: 'Ustadz Dio Pratama',
+      fullName: 'Ketua Umum DPP',
       role: 'ketua',
       category: 'Ketua Umum DPP',
       tenantId: 'DPP_PUSAT',
       phone: '6281358575678',
       email: 'ketua@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('Ustadz Dio Pratama', 'ketua')
+      avatar: buildMonogramAvatar('Ketua Umum DPP', 'ketua')
     },
     {
       id: 'USR-003',
       username: 'sekretaris',
       password: DEFAULT_PASSWORD,
-      fullName: 'Ust. M. Ridwan, S.Pd.I.',
+      fullName: 'Sekretaris Umum DPP',
       role: 'sekretaris',
       category: 'Sekretaris Umum DPP',
       tenantId: 'DPP_PUSAT',
       phone: '6281298765432',
       email: 'sekretaris@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('Ust. M. Ridwan, S.Pd.I.', 'sekretaris')
+      avatar: buildMonogramAvatar('Sekretaris Umum DPP', 'sekretaris')
     },
     {
       id: 'USR-004',
       username: 'bendahara',
       password: DEFAULT_PASSWORD,
-      fullName: 'H. Syamsuddin, S.E., Ak.',
+      fullName: 'Bendahara Umum DPP',
       role: 'bendahara',
       category: 'Bendahara Umum DPP',
       tenantId: 'DPP_PUSAT',
       phone: '6281287654321',
       email: 'bendahara@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('H. Syamsuddin, S.E., Ak.', 'bendahara')
+      avatar: buildMonogramAvatar('Bendahara Umum DPP', 'bendahara')
     },
     {
       id: 'USR-005',
       username: 'pembina',
       password: DEFAULT_PASSWORD,
-      fullName: 'Prof. Dr. K.H. Ma\'ruf Syafi\'i',
+      fullName: 'Dewan Pembina DPP',
       role: 'pembina',
       category: 'Dewan Pembina (Executive Read-Only)',
       tenantId: 'DPP_PUSAT',
       phone: '628111222333',
       email: 'pembina@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('Prof. Dr. K.H. Ma\'ruf Syafi\'i', 'pembina')
+      avatar: buildMonogramAvatar('Dewan Pembina DPP', 'pembina')
     },
     {
       id: 'USR-006',
       username: 'pengawas',
       password: DEFAULT_PASSWORD,
-      fullName: 'Drs. H. Sudirman, Ak., CA',
+      fullName: 'Dewan Pengawas DPP',
       role: 'pengawas',
       category: 'Dewan Pengawas (Forensic Audit Read-Only)',
       tenantId: 'DPP_PUSAT',
       phone: '628111444555',
       email: 'pengawas@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('Drs. H. Sudirman, Ak., CA', 'pengawas')
+      avatar: buildMonogramAvatar('Dewan Pengawas DPP', 'pengawas')
     },
     {
       id: 'USR-007',
       username: 'kadiv_humas',
       password: DEFAULT_PASSWORD,
-      fullName: 'Ilham Kurniawan, S.I.Kom.',
+      fullName: 'Ketua Divisi Humas DPP',
       role: 'ketua_divisi',
       divisi: 'humas',
       category: 'Ketua Divisi 1: Humas',
       tenantId: 'DPP_PUSAT',
       phone: '6281234567801',
       email: 'humas@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('Ilham Kurniawan, S.I.Kom.', 'ketua_divisi')
+      avatar: buildMonogramAvatar('Ketua Divisi Humas DPP', 'ketua_divisi')
     },
     {
       id: 'USR-008',
       username: 'kadiv_litbang',
       password: DEFAULT_PASSWORD,
-      fullName: 'Ust. Dani Ramadhan, M.Ag.',
+      fullName: 'Ketua Divisi Litbang DPP',
       role: 'ketua_divisi',
       divisi: 'litbang',
       category: 'Ketua Divisi 2: Litbang Teologi',
       tenantId: 'DPP_PUSAT',
       phone: '6281234567802',
       email: 'litbang@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('Ust. Dani Ramadhan, M.Ag.', 'ketua_divisi')
+      avatar: buildMonogramAvatar('Ketua Divisi Litbang DPP', 'ketua_divisi')
     },
     {
       id: 'USR-009',
       username: 'kadiv_sosmed',
       password: DEFAULT_PASSWORD,
-      fullName: 'Ahmad Farhan, S.Kom.',
+      fullName: 'Ketua Divisi Sosmed dan Digital DPP',
       role: 'ketua_divisi',
       divisi: 'sosmed',
       category: 'Ketua Divisi 3: Sosmed & Digital',
       tenantId: 'DPP_PUSAT',
       phone: '6281234567803',
       email: 'sosmed@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('Ahmad Farhan, S.Kom.', 'ketua_divisi')
+      avatar: buildMonogramAvatar('Ketua Divisi Sosmed dan Digital DPP', 'ketua_divisi')
     },
     {
       id: 'USR-010',
       username: 'kadiv_dakwah',
       password: DEFAULT_PASSWORD,
-      fullName: 'Ust. Yohanes Fachruddin',
+      fullName: 'Ketua Divisi Dakwah dan Pendidikan DPP',
       role: 'ketua_divisi',
       divisi: 'dakwah',
       category: 'Ketua Divisi 4: Dakwah & Pendidikan',
       tenantId: 'DPP_PUSAT',
       phone: '6281234567804',
       email: 'dakwah@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('Ust. Yohanes Fachruddin', 'ketua_divisi')
+      avatar: buildMonogramAvatar('Ketua Divisi Dakwah dan Pendidikan DPP', 'ketua_divisi')
     },
     {
       id: 'USR-011',
       username: 'kadiv_bisnis',
       password: DEFAULT_PASSWORD,
-      fullName: 'H. Bambang Hermawan',
+      fullName: 'Ketua Divisi Bisnis dan Kaderisasi DPP',
       role: 'ketua_divisi',
       divisi: 'bisnis',
       category: 'Ketua Divisi 5: Bisnis & Kaderisasi',
       tenantId: 'DPP_PUSAT',
       phone: '6281234567805',
       email: 'bisnis@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('H. Bambang Hermawan', 'ketua_divisi')
+      avatar: buildMonogramAvatar('Ketua Divisi Bisnis dan Kaderisasi DPP', 'ketua_divisi')
     },
     {
       id: 'USR-012',
       username: 'kadiv_hukum',
       password: DEFAULT_PASSWORD,
-      fullName: 'Adv. M. Rizqi, S.H., M.H.',
+      fullName: 'Ketua Divisi Hukum dan Advokasi DPP',
       role: 'ketua_divisi',
       divisi: 'hukum',
       category: 'Ketua Divisi 6: Hukum & Advokasi (LBH)',
       tenantId: 'DPP_PUSAT',
       phone: '6281234567806',
       email: 'hukum@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('Adv. M. Rizqi, S.H., M.H.', 'ketua_divisi')
+      avatar: buildMonogramAvatar('Ketua Divisi Hukum dan Advokasi DPP', 'ketua_divisi')
     },
     {
       id: 'USR-013',
       username: 'kadiv_umum',
       password: DEFAULT_PASSWORD,
-      fullName: 'Fathur Rahman, S.Pd.',
+      fullName: 'Ketua Divisi Umum dan Aset DPP',
       role: 'ketua_divisi',
       divisi: 'umum',
       category: 'Ketua Divisi 7: Umum & Aset',
       tenantId: 'DPP_PUSAT',
       phone: '6281234567807',
       email: 'umum@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('Fathur Rahman, S.Pd.', 'ketua_divisi')
+      avatar: buildMonogramAvatar('Ketua Divisi Umum dan Aset DPP', 'ketua_divisi')
     },
     {
       id: 'USR-014',
       username: 'anggota',
       password: DEFAULT_PASSWORD,
-      fullName: 'Ust. Zulkifli, S.Th.I.',
+      fullName: 'Anggota Divisi Dakwah DPP',
       role: 'anggota_divisi',
       divisi: 'dakwah',
       category: 'Kader Da\'i Muda (Lisensi Tingkat 1)',
       tenantId: 'DPP_PUSAT',
       phone: '6281234567899',
       email: 'zulkifli@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('Ust. Zulkifli, S.Th.I.', 'anggota_divisi')
+      avatar: buildMonogramAvatar('Anggota Divisi Dakwah DPP', 'anggota_divisi')
     },
     {
       id: 'USR-015',
       username: 'ketua_jabo',
       password: DEFAULT_PASSWORD,
-      fullName: 'Ust. Bambang Hidayat, M.Si.',
+      fullName: 'Ketua DPW Jabodetabek',
       role: 'ketua',
       isPengurus: true,
       category: 'Ketua DPW Jabodetabek',
       tenantId: 'DPW_JABO',
       phone: '6281234567891',
       email: 'ketua.jabo@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('Ust. Bambang Hidayat, M.Si.', 'ketua')
+      avatar: buildMonogramAvatar('Ketua DPW Jabodetabek', 'ketua')
     },
     {
       id: 'USR-016',
       username: 'sekretaris_jabo',
       password: DEFAULT_PASSWORD,
-      fullName: 'Ust. Irwan Setiawan, S.Pd.I.',
+      fullName: 'Sekretaris DPW Jabodetabek',
       role: 'sekretaris',
       isPengurus: true,
       category: 'Sekretaris DPW Jabodetabek',
       tenantId: 'DPW_JABO',
       phone: '6281234567898',
       email: 'sekretaris.jabo@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('Ust. Irwan Setiawan, S.Pd.I.', 'sekretaris')
+      avatar: buildMonogramAvatar('Sekretaris DPW Jabodetabek', 'sekretaris')
     },
     {
       id: 'USR-017',
       username: 'bendahara_jabo',
       password: DEFAULT_PASSWORD,
-      fullName: 'H. Achmad Syafi\'i, S.T.',
+      fullName: 'Bendahara DPW Jabodetabek',
       role: 'bendahara',
       isPengurus: true,
       category: 'Bendahara DPW Jabodetabek',
       tenantId: 'DPW_JABO',
       phone: '6281234567897',
       email: 'bendahara.jabo@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('H. Achmad Syafi\'i, S.T.', 'bendahara')
+      avatar: buildMonogramAvatar('Bendahara DPW Jabodetabek', 'bendahara')
     },
     {
       id: 'USR-018',
       username: 'kadiv_dakwah_jabo',
       password: DEFAULT_PASSWORD,
-      fullName: 'Ust. Hendra Gunawan, S.Pd.I.',
+      fullName: 'Ketua Divisi Dakwah DPW Jabodetabek',
       role: 'ketua_divisi',
       divisi: 'dakwah',
       isPengurus: true,
@@ -296,13 +296,13 @@ const DemoAccounts = (() => {
       tenantId: 'DPW_JABO',
       phone: '6281234567895',
       email: 'dakwah.jabo@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('Ust. Hendra Gunawan, S.Pd.I.', 'ketua_divisi')
+      avatar: buildMonogramAvatar('Ketua Divisi Dakwah DPW Jabodetabek', 'ketua_divisi')
     },
     {
       id: 'USR-019',
       username: 'kadiv_hukum_jabo',
       password: DEFAULT_PASSWORD,
-      fullName: 'Adv. Syarif Hidayatullah, S.H.',
+      fullName: 'Ketua Divisi Hukum DPW Jabodetabek',
       role: 'ketua_divisi',
       divisi: 'hukum',
       isPengurus: true,
@@ -310,13 +310,13 @@ const DemoAccounts = (() => {
       tenantId: 'DPW_JABO',
       phone: '6281234567894',
       email: 'hukum.jabo@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('Adv. Syarif Hidayatullah, S.H.', 'ketua_divisi')
+      avatar: buildMonogramAvatar('Ketua Divisi Hukum DPW Jabodetabek', 'ketua_divisi')
     },
     {
       id: 'USR-020',
       username: 'anggota_jabo',
       password: DEFAULT_PASSWORD,
-      fullName: 'Ust. Fajar Ramadhan, S.Sos.',
+      fullName: 'Anggota Divisi Dakwah DPW Jabodetabek',
       role: 'anggota_divisi',
       divisi: 'dakwah',
       isPengurus: true,
@@ -324,20 +324,20 @@ const DemoAccounts = (() => {
       tenantId: 'DPW_JABO',
       phone: '6281234567896',
       email: 'anggota.jabo@apologetislamindonesia.org',
-      avatar: buildMonogramAvatar('Ust. Fajar Ramadhan, S.Sos.', 'anggota_divisi')
+      avatar: buildMonogramAvatar('Anggota Divisi Dakwah DPW Jabodetabek', 'anggota_divisi')
     },
     {
       id: 'KAD-001',
       username: 'kader_ahmad',
       password: DEFAULT_PASSWORD,
-      fullName: 'Ahmad Fauzan (Kader Umum)',
+      fullName: 'Kader Umum DPW Jabodetabek',
       role: 'kader_biasa',
       isPengurus: false,
       category: 'Kader Biasa (Bukan Pengurus - Akses Ditolak)',
       tenantId: 'DPW_JABO',
       phone: '6281299998888',
       email: 'ahmad.fauzan@gmail.com',
-      avatar: buildMonogramAvatar('Ahmad Fauzan (Kader Umum)', 'kader_biasa'),
+      avatar: buildMonogramAvatar('Kader Umum DPW Jabodetabek', 'kader_biasa'),
       isActive: true
     }
   ];
