@@ -232,6 +232,8 @@
     }
   ],
   "rewrites": [
+    { "source": "/pengurus/module-catalog.js", "destination": "/public/module-catalog.js" },
+    { "source": "/portal/module-catalog.js", "destination": "/public/module-catalog.js" },
     {
       "source": "/pengurus/",
       "destination": "/portal/index.html"

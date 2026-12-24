@@ -220,10 +220,10 @@ const Auth = (() => {
       banner.innerHTML = `
         <div class="flex items-center gap-2 min-w-0">
           <span class="px-2 py-0.5 rounded-[3px] bg-[#9A3412] text-[#FFFFFF] text-[11px] font-mono font-bold tracking-wide shrink-0">MODE DEMO</span>
-          <span class="leading-snug">Simulasi lokal aktif: data tersimpan di peramban ini dan bukan data server produksi.</span>
+          <span class="leading-snug">Data contoh tersimpan di browser ini.</span>
         </div>
         <button type="button" id="btn-exit-demo-mode" class="min-h-[44px] px-3 py-1.5 bg-[#FFFFFF] border border-[#1F2937] text-[#7A4B12] hover:bg-[#F3F5F3] font-bold text-xs focus:outline-none focus:ring-2 focus:ring-[#9A3412]">
-          Kembali ke Mode Server
+          Mode server
         </button>
       `;
       if (typeof document.body.insertBefore === 'function' && document.body.firstChild) {
@@ -257,6 +257,17 @@ const Auth = (() => {
       }
     }
 
+    if (!document.getElementById('demo-public-link') && banner.querySelector) {
+      const link = document.createElement('a');
+      link.id = 'demo-public-link';
+      link.textContent = 'Lihat web publik';
+      link.href = window.location.hostname === 'apologetislamindonesia.web.id'
+        ? '/siap-demo-live/public/?demo=1' : '../public/?demo=1';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.className = 'font-bold underline';
+      banner.appendChild(link);
+    }
     const exitBtn = document.getElementById('btn-exit-demo-mode');
     if (exitBtn) {
       const host = (typeof window !== 'undefined' && window.location && window.location.hostname)
@@ -621,7 +632,12 @@ const Auth = (() => {
     currentSession.tenantId = tenantCode;
     saveSessionToStorage(currentSession);
     if (typeof Repo !== 'undefined' && typeof Repo.loadWorkspace === 'function') {
-      const res = await Repo.loadWorkspace(activeWorkspace || 'dashboard', { tenant: tenantCode });
+      let res;
+      try {
+        res = await Repo.loadWorkspace(activeWorkspace || 'dashboard', { tenant: tenantCode });
+      } catch (error) {
+        res = { ok: false, error: 'Gagal memuat wilayah kerja.' };
+      }
       if (res && res.ok === false) {
         user.tenantId = prevTenant;
         user.wilayahId = prevTenant;

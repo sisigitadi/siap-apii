@@ -176,6 +176,9 @@ function getFilePath(pathname) {
   if (pathname === '/' || pathname === '') {
     return path.join(ROOT_DIR, 'public', 'index.html');
   }
+  if (pathname === '/portal/module-catalog.js') {
+    return path.join(ROOT_DIR, 'public', 'module-catalog.js');
+  }
   if (pathname === '/portal/') {
     return path.join(ROOT_DIR, 'portal', 'index.html');
   }

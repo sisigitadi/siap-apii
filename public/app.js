@@ -964,7 +964,6 @@ const PublicApp = (() => {
   };
 
   function isDemoMode() {
-    if (typeof window !== 'undefined' && window.location && /^\/siap-demo-live(?:\/|$)/.test(window.location.pathname)) return true;
     if (typeof Config !== 'undefined' && typeof Config.isDemoMode === 'function') {
       return Config.isDemoMode();
     }
@@ -977,7 +976,8 @@ const PublicApp = (() => {
   function renderDemoModeBanner() {
     const banner = document.getElementById('public-demo-mode-banner');
     if (!banner) return;
-    if (!isDemoMode()) {
+    const isPublishedSyntheticDemo = typeof window !== 'undefined' && /^\/siap-demo-live(?:\/|$)/.test(window.location.pathname);
+    if (!isDemoMode() && !isPublishedSyntheticDemo) {
       banner.classList.add('hidden');
       if (banner.style) banner.style.display = 'none';
       return;
@@ -986,9 +986,8 @@ const PublicApp = (() => {
     banner.classList.remove('hidden');
     if (banner.style) banner.style.display = 'flex';
 
-    const isPublishedSyntheticDemo = typeof window !== 'undefined' && /^\/siap-demo-live(?:\/|$)/.test(window.location.pathname);
     const message = document.getElementById('public-demo-mode-message');
-    if (message && isPublishedSyntheticDemo) {
+    if (message && isPublishedSyntheticDemo && !isDemoMode()) {
       message.textContent = 'Demo publik · Seluruh data contoh bersifat sintetis dan bukan informasi operasional yang telah diverifikasi.';
     }
 

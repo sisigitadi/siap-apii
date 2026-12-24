@@ -391,7 +391,7 @@ const App = (() => {
     if (typeof window !== 'undefined' && window.location) {
       const origin = (window.location.origin && window.location.origin !== 'null') ? window.location.origin : '';
       if (origin || window.location.pathname) {
-        return origin + (window.location.pathname || '');
+        return origin + (window.location.pathname || '') + (Config.isDemoMode() ? '?demo=1' : '');
       }
     }
     return '';
@@ -519,6 +519,10 @@ const App = (() => {
   function syncAuthVisibility(isAuthed) {
     const loginScreen = document.getElementById('portal-login-screen');
     const appShell = document.getElementById('portal-app-shell');
+    const demoBanner = document.getElementById('portal-demo-banner');
+    if (demoBanner && /^\/(?:siap-demo-live|pengurus)(?:\/|$)/.test(window.location.pathname)) {
+      demoBanner.classList.toggle('hidden', isAuthed || Config.isDemoMode());
+    }
     if (isAuthed) {
       if (loginScreen) {
         loginScreen.classList.add('hidden');
@@ -610,6 +614,10 @@ const App = (() => {
     let res;
     try {
       res = await Auth.login(username, password, mandateId);
+    } catch (err) {
+      if (pwdInput) pwdInput.value = '';
+      document.getElementById('portal-load-error').hidden = false;
+      return false;
     } finally {
       if (submitBtn) {
         submitBtn.disabled = false;
@@ -654,8 +662,11 @@ const App = (() => {
     const form = document.getElementById('portal-login-form');
     if (!form) return;
     if (form.dataset && form.dataset.boundSubmit === '1') return;
+    if (typeof Auth === 'undefined' || typeof Repo === 'undefined' || typeof Config === 'undefined') return;
     if (form.dataset) form.dataset.boundSubmit = '1';
     form.addEventListener('submit', handleLoginSubmit);
+    const loadError = document.getElementById('portal-load-error');
+    if (loadError) loadError.hidden = true;
   }
 
   function resetTransientUiState(session) {
@@ -704,7 +715,11 @@ const App = (() => {
   async function init() {
     const demoBanner = document.getElementById('portal-demo-banner');
     if (demoBanner && /^\/(?:siap-demo-live|pengurus)(?:\/|$)/.test(window.location.pathname)) {
-      demoBanner.classList.remove('hidden');
+      demoBanner.classList.toggle('hidden', Config.isDemoMode());
+      const home = document.getElementById('portal-home-link');
+      if (home && window.location.hostname === 'apologetislamindonesia.web.id') {
+        home.href = '/siap-demo-live/public/' + (Config.isDemoMode() ? '?demo=1' : '');
+      }
     }
     drawer = document.getElementById('enterprise-drawer');
     backdrop = document.getElementById('drawer-backdrop');
@@ -735,7 +750,7 @@ const App = (() => {
 
     if (typeof Repo !== 'undefined' && typeof Repo.subscribe === 'function') {
       Repo.subscribe((detail) => {
-        if (detail && detail.workspace === activeWorkspace && Auth.isAuthenticated() && detail.status !== 'loading') {
+        if (detail && detail.workspace === activeWorkspace && Auth.isAuthenticated() && (detail.status !== 'loading' || activeWorkspace === 'dashboard')) {
           if (typeof Repo.getModule === 'function' && Repo.getModule(detail.workspace)) {
             renderCurrentWorkspace();
             if (activeDeepLinkRecord && activeDeepLinkRecord.workspace === activeWorkspace) {
@@ -802,7 +817,7 @@ const App = (() => {
 
     const currentUser = Auth.getCurrentUser();
     if (!currentUser) {
-      onSessionLoggedOut({ skipToast: true });
+      onSessionLoggedOut({ skipToast: true, preserveInput: true });
       return;
     }
 
@@ -1039,7 +1054,7 @@ const App = (() => {
     if (drawerTitleEl) {
       const roleLabel = CONFIG.ROLES[user.role]?.label || user.role;
       if (user.role === 'superadmin') {
-        drawerTitleEl.textContent = '10 Ruang Kerja (Akses Superadmin)';
+        drawerTitleEl.textContent = visibleCount + ' Ruang Kerja (Akses Superadmin)';
       } else {
         drawerTitleEl.textContent = `${visibleCount} Ruang Kerja Mandat (${roleLabel})`;
       }
@@ -1078,8 +1093,9 @@ const App = (() => {
       root.style.setProperty('--tenant-font-family', branding.font_family === 'Source Serif 4' ? "'Source Serif 4', Georgia, serif" : "'Jost', system-ui, sans-serif");
     }
 
-    const candidate = String(branding.logo_url || branding.logoUrl || './logo_apii.png').trim();
-    let logo = './logo_apii.png';
+    const defaultLogo = './logo_apii.png?v=20261224r1';
+    const candidate = String(branding.logo_url || branding.logoUrl || '').trim();
+    let logo = defaultLogo;
     if (/^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(candidate) && !/(^|\/)\.\.(?:\/|$)/.test(candidate) && !candidate.startsWith('//')) {
       logo = candidate;
     } else {
@@ -1088,12 +1104,13 @@ const App = (() => {
         if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) logo = parsed.href;
       } catch (_e) {}
     }
+    if (logo === './logo_apii.png') logo = defaultLogo;
     document.querySelectorAll('.portal-brand-logo').forEach((img) => {
       if (img.getAttribute('src') !== logo) img.setAttribute('src', logo);
       img.alt = `Logo APII ${scope}`;
       img.onerror = () => {
         img.onerror = null;
-        if (img.getAttribute('src') !== './logo_apii.png') img.setAttribute('src', './logo_apii.png');
+        if (img.getAttribute('src') !== defaultLogo) img.setAttribute('src', defaultLogo);
       };
     });
     const rawDarkLogoCandidate = String(branding.logo_dark_url || branding.logoDarkUrl || '').trim();
@@ -1112,7 +1129,7 @@ const App = (() => {
     }
     const favicon = document.querySelector('link[rel~="icon"]');
     const faviconCandidate = String(branding.favicon_url || branding.faviconUrl || logo).trim();
-    if (favicon && (/^https:\/\//i.test(faviconCandidate) || /^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(faviconCandidate)) && !/(^|\/)\.\.(?:\/|$)/.test(faviconCandidate)) favicon.setAttribute('href', faviconCandidate);
+    if (favicon && (faviconCandidate === defaultLogo || /^https:\/\//i.test(faviconCandidate) || /^(?:\.\/|\/)[A-Za-z0-9._~!$&'()*+,;=:@/-]+$/.test(faviconCandidate)) && !/(^|\/)\.\.(?:\/|$)/.test(faviconCandidate)) favicon.setAttribute('href', faviconCandidate);
   }
 
   function updateHeaderContext() {
@@ -1237,8 +1254,8 @@ const App = (() => {
     clearLoginError();
     const pwdInput = document.getElementById('login-password');
     const userInput = document.getElementById('login-username');
-    if (pwdInput) pwdInput.value = '';
-    if (userInput) {
+    if (pwdInput && !opts.preserveInput) pwdInput.value = '';
+    if (userInput && !opts.preserveInput) {
       userInput.value = '';
       if (!opts.skipFocus) {
         try { userInput.focus(); } catch (e) {}
@@ -1468,7 +1485,6 @@ const App = (() => {
     }
 
     const prevTenantId = user.tenantId;
-    user.tenantId = tenantCode;
     if (typeof Auth !== 'undefined' && typeof Auth.onTenantChanged === 'function') {
       try {
         const result = await Auth.onTenantChanged(tenantCode, activeWorkspace);
@@ -1487,6 +1503,7 @@ const App = (() => {
         return;
       }
     } else if (typeof Repo !== 'undefined' && typeof Repo.loadWorkspace === 'function') {
+      user.tenantId = tenantCode;
       Promise.resolve(Repo.loadWorkspace(activeWorkspace, { tenant: tenantCode })).catch(() => {});
     }
     updateHeaderContext();

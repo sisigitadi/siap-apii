@@ -17,9 +17,9 @@
     href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200"
     rel="stylesheet" />
 
-  <link rel="icon" type="image/png" href="./logo_apii.png" />
+  <link rel="icon" type="image/png" href="./logo_apii.png?v=20261224r1" />
   <link rel="stylesheet" href="./styles.css?v=20261224-layout-fix" />
-  <link rel="stylesheet" href="./tenant-theme.css?v=20261224-layout-fix" />
+  <link rel="stylesheet" href="./tenant-theme.css?v=20261224r4" />
   <link rel="stylesheet" href="./responsive.css?v=20261223-mobile-menu-fix" />
 </head>
 
@@ -43,7 +43,7 @@
           </div>
           <div class="flex items-start gap-3">
             <div class="bg-[#FFFFFF] p-1.5 border-[1.5px] border-[#1F2937] shrink-0">
-              <img src="./logo_apii.png" alt="Logo Resmi APII" class="portal-brand-logo h-11 w-auto object-contain" />
+              <img src="./logo_apii.png?v=20261224r1" alt="Logo Resmi APII" class="portal-brand-logo h-11 w-auto object-contain" />
             </div>
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
@@ -86,7 +86,7 @@
         </div>
 
         <div class="pt-4 border-t border-dashed border-[#D9E2DC] flex items-center justify-between gap-3">
-          <a href="../"
+          <a id="portal-home-link" href="../"
             class="min-h-[44px] inline-flex items-center gap-1.5 text-xs font-bold text-[#1F2937] hover:underline underline-offset-4">
             <span class="material-symbols-outlined text-[16px]">arrow_back</span>
             <span>Beranda APII</span>
@@ -114,8 +114,11 @@
           </div>
         </div>
 
-        <form id="portal-login-form" class="flex flex-col gap-4"
-          onsubmit="if (typeof App === 'undefined') { event.preventDefault(); } return false;" novalidate>
+        <div id="portal-load-error" role="alert" hidden>
+          Portal belum siap. Periksa koneksi Anda lalu <a href="./" class="underline">muat ulang halaman</a>.
+        </div>
+        <form method="post" id="portal-login-form" class="flex flex-col gap-4"
+          onsubmit="event.preventDefault(); if (!this.dataset.boundSubmit) document.getElementById('portal-load-error').hidden = false;" novalidate>
           <div>
             <label for="login-username" class="block text-xs font-bold uppercase tracking-wider text-[#1F2937] mb-1.5">Username Jabatan</label>
             <div class="relative">
@@ -143,6 +146,10 @@
             </div>
           </div>
 
+          <div id="login-mandate-context-wrap" class="hidden">
+            <label for="login-mandate-context" class="block text-xs font-bold mb-1.5">Jabatan dan wilayah</label>
+            <select id="login-mandate-context" class="w-full min-h-[46px] border px-3"></select>
+          </div>
           <button type="submit" id="btn-login-submit"
             class="min-h-[48px] w-full bg-[#9A3412] hover:bg-[#7C2D12] text-[#FFFFFF] font-bold text-sm shadow-btn flex items-center justify-center gap-2 transition-colors mt-1 border-[1.5px] border-[#1F2937]">
             <span class="material-symbols-outlined text-[18px]">login</span>
@@ -234,11 +241,11 @@
 
   <div id="portal-app-shell" data-sidebar-collapsed="false" class="hidden flex-1 flex flex-col">
 
-    <!-- Topbar Header (
+    <!-- Topbar Header -->
     <header id="portal-topbar"
       class="fixed top-0 left-0 lg:left-[260px] right-0 z-40 bg-[#155C39] text-[#1F2937] h-16 flex items-center justify-between gap-2 px-3 sm:px-4 lg:px-6 transition-[left] duration-200 ">
       <div class="flex items-center gap-2 sm:gap-3 min-w-0">
-        <button type="button" onclick="App.openDrawer()"
+        <button type="button" id="btn-open-mobile-drawer" aria-controls="enterprise-drawer" aria-expanded="false" onclick="App.openDrawer()"
           class="lg:hidden shrink-0 min-w-[44px] min-h-[44px] flex items-center justify-center border-[1.5px] border-[#1F2937] bg-[#FFFFFF] hover:bg-[#F3F5F3] text-[#1F2937] transition-colors"
           title="Buka Menu" aria-label="Buka Menu Navigasi">
           <span class="material-symbols-outlined text-[24px]">menu</span>
@@ -246,7 +253,7 @@
 
         <div class="hidden min-[380px]:flex items-center gap-2 lg:hidden min-w-0">
           <div class="bg-[#FFFFFF] p-1 border-[1.5px] border-[#1F2937] flex items-center justify-center shrink-0">
-            <img src="./logo_apii.png" alt="Logo Resmi APII" class="h-8 w-auto object-contain" />
+            <img src="./logo_apii.png?v=20261224r1" alt="Logo Resmi APII" class="h-8 w-auto object-contain" />
           </div>
           <div class="hidden sm:flex flex-col min-w-0 brand-lockup-compact">
             <div class="flex items-center gap-1.5">
@@ -343,7 +350,7 @@
         <div id="drawer-header-row" class="flex items-center justify-between gap-2">
           <div id="drawer-brand-link" class="flex items-start gap-2.5 min-w-0">
             <div class="bg-[#FFFFFF] p-1 border-[1.5px] border-[#1F2937] shrink-0">
-              <img src="./logo_apii.png" alt="Logo APII" class="portal-brand-logo h-8 w-auto object-contain" />
+              <img src="./logo_apii.png?v=20261224r1" alt="Logo APII" class="portal-brand-logo h-8 w-auto object-contain" />
             </div>
             <div id="drawer-brand-meta" class="flex flex-col min-w-0 brand-lockup-compact">
               <div class="flex flex-wrap items-center gap-1.5">
@@ -445,7 +452,7 @@
             class="min-h-[44px] border border-transparent flex items-center gap-2.5 px-2.5 py-2 text-left text-xs font-medium text-[#1F2937] hover:bg-[#155C39]/30 transition-colors"
             title="Muallaf, Presensi &amp; Aset">
             <span class="material-symbols-outlined text-[#9A3412] text-[18px] shrink-0">diversity_1</span>
-            <span class="sidebar-label truncate">8. Muallaf, Presensi &amp; Aset</span>
+            <span class="sidebar-label truncate">7. Muallaf, Presensi &amp; Aset</span>
           </button>
 
           <span
@@ -455,7 +462,7 @@
             class="min-h-[44px] border border-transparent flex items-center gap-2.5 px-2.5 py-2 text-left text-xs font-medium text-[#1F2937] hover:bg-[#155C39]/30 transition-colors"
             title="Advokasi LBH &amp; Tabayyun">
             <span class="material-symbols-outlined text-[#9A3412] text-[18px] shrink-0">gavel</span>
-            <span class="sidebar-label truncate">7. Advokasi LBH &amp; Tabayyun</span>
+            <span class="sidebar-label truncate">8. Advokasi LBH &amp; Tabayyun</span>
           </button>
 
           <button type="button" id="nav-maktabah" data-workspace="maktabah"
@@ -469,21 +476,21 @@
             class="hidden min-h-[44px] border border-transparent flex items-center gap-2.5 px-2.5 py-2 text-left text-xs font-medium text-[#1F2937] hover:bg-[#155C39]/30 transition-colors"
             title="Audit &amp; Kepatuhan">
             <span class="material-symbols-outlined text-[#9A3412] text-[18px] shrink-0">verified_user</span>
-            <span class="sidebar-label truncate">Audit &amp; Kepatuhan</span>
+            <span class="sidebar-label truncate">10. Audit &amp; Kepatuhan</span>
           </button>
 
           <button type="button" id="nav-publikasi" data-workspace="publikasi"
             class="hidden min-h-[44px] border border-transparent flex items-center gap-2.5 px-2.5 py-2 text-left text-xs font-medium text-[#1F2937] hover:bg-[#155C39]/30 transition-colors"
             title="Publikasi Situs Wilayah">
             <span class="material-symbols-outlined text-[#9A3412] text-[18px] shrink-0">edit_square</span>
-            <span class="sidebar-label truncate">Publikasi Situs</span>
+            <span class="sidebar-label truncate">11. Publikasi Situs</span>
           </button>
 
           <button type="button" id="nav-sistem" data-workspace="sistem"
             class="min-h-[44px] border border-transparent flex items-center gap-2.5 px-2.5 py-2 text-left text-xs font-medium text-[#1F2937] hover:bg-[#155C39]/30 transition-colors"
             title="Pengaturan, Berita &amp; Arsip">
             <span class="material-symbols-outlined text-[#9A3412] text-[18px] shrink-0">admin_panel_settings</span>
-            <span class="sidebar-label truncate">10. Pengaturan, Berita &amp; Arsip</span>
+            <span class="sidebar-label truncate">12. Pengaturan, Berita &amp; Arsip</span>
           </button>
         </nav>
       </div>
@@ -519,10 +526,7 @@
           <div class="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-x-2 gap-y-1 mb-2">
-                <span
-                  class=" bg-[#9A3412] text-[#FFFFFF] border-[#9A3412]">OTORITAS
-                  PIMPINAN</span>
-                <span class="text-xs text-[#4B5563] font-mono">Sesi Terverifikasi 7-Hari</span>
+                <span class="text-xs text-[#4B5563] font-mono">Demo · Data sintetis</span>
               </div>
               <h1 class="font-display font-bold text-2xl sm:text-3xl text-[#1F2937]">Beranda Pengurus APII</h1>
               <p class="font-reading text-sm text-[#4B5563] mt-1">Ringkasan persuratan, keuangan 4 kas syar'i, dan tugas harian Anda.</p>
@@ -753,7 +757,7 @@
                 <!-- KOP Header with Official Logo -->
                 <div class="a4-kop-row flex items-center gap-4 pb-3 border-b-2 border-black">
                   <div class="a4-kop-logo bg-white p-1 rounded-lg shrink-0">
-                    <img src="./logo_apii.png" alt="Logo KOP" class="w-20 h-20 object-contain" />
+                    <img src="./logo_apii.png?v=20261224r1" alt="Logo KOP" class="w-20 h-20 object-contain" />
                   </div>
                   <div class="a4-kop-text flex-1 text-center">
                     <h3 id="a4-kop-title"
@@ -2053,7 +2057,7 @@
             <div class="flex items-center justify-between pb-1 border-b border-emerald-500/30">
               <div class="flex items-center gap-2">
                 <div class="bg-white p-0.5 rounded shadow-sm">
-                  <img src="./logo_apii.png" alt="Logo KTA" class="h-6 w-auto object-contain" />
+                  <img src="./logo_apii.png?v=20261224r1" alt="Logo KTA" class="h-6 w-auto object-contain" />
                 </div>
                 <div class="flex flex-col">
                   <span class="font-display font-bold text-[9px] leading-tight tracking-wider uppercase">YAYASAN
@@ -3011,7 +3015,7 @@
             <div>
               <div class="flex items-center justify-between border-b-2 border-emerald-900 pb-2">
                 <div class="flex items-center gap-2">
-                  <img src="./logo_apii.png" alt="Logo APII" class="h-10 w-auto object-contain" />
+                  <img src="./logo_apii.png?v=20261224r1" alt="Logo APII" class="h-10 w-auto object-contain" />
                   <div>
                     <h4 class="font-display font-extrabold text-sm text-emerald-950 uppercase">YAYASAN APOLOGET ISLAM
                       INDONESIA</h4>
@@ -3497,14 +3501,21 @@
     Notifikasi
   </div>
 
-  <script src="./env.js"></script>
-  <script src="../public/module-catalog.js"></script>
-  <script src="./config.js"></script>
-  <script src="./lib/wilayah.js"></script>
-  <script src="./lib/payment-destinations.js"></script>
-  <script src="./state.js"></script>
-  <script src="./repo.js"></script>
-  <script src="./adapters.js" data-portal-boot="1"></script>
+  <script src="./env.js?v=20261224r4"></script>
+  <script src="./module-catalog.js?v=20261224r4"></script>
+  <script src="./config.js?v=20261224r4"></script>
+  <script src="./lib/wilayah.js?v=20261224r4"></script>
+  <script src="./lib/payment-destinations.js?v=20261224r4"></script>
+  <script src="./state.js?v=20261224r4"></script>
+  <script src="./repo.js?v=20261224r4"></script>
+  <script src="./adapters.js?v=20261224r4" data-portal-boot="1"></script>
+  <script>
+    window.addEventListener('load', () => {
+      if (!document.getElementById('portal-login-form').dataset.boundSubmit) {
+        document.getElementById('portal-load-error').hidden = false;
+      }
+    });
+  </script>
 </body>
 
 </html>

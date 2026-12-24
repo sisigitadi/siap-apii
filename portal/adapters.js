@@ -280,7 +280,7 @@ const Adapters = (() => {
       fileId: id,
       tenantId,
       wilayahId: tenantId,
-      homeTenantId: u.homeTenantId || u.homeWilayahId || tenantId,
+      homeTenantId: raw.homeTenantId || raw.home_tenant_id || raw.homeWilayahId || raw.home_wilayah_id || tenantId,
       folder: String(raw.category || raw.folder || '01_SURAT_KELUAR').trim(),
       nama: String(raw.name || raw.nama || 'berkas').trim(),
       mimeType: String(raw.mime_type || raw.mimeType || 'application/octet-stream').trim(),
@@ -346,6 +346,7 @@ if (typeof window !== 'undefined') {
       return;
     }
     const isDemo = typeof Config !== 'undefined' && typeof Config.isDemoMode === 'function' && Config.isDemoMode();
+    const version = new URL(document.currentScript.src).search;
     const list = [];
     if (isDemo) {
       list.push('./demo/core.js', './demo/accounts.js');
@@ -382,7 +383,7 @@ if (typeof window !== 'undefined') {
     if (!targetParent) return;
     list.forEach((src) => {
       const s = document.createElement('script');
-      s.src = src;
+      s.src = src + version;
       s.async = false;
       targetParent.appendChild(s);
     });

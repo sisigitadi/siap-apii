@@ -3,17 +3,17 @@
  * Network-First caching for same-origin assets with offline navigation fallback
  */
 
-const CACHE_NAME = 'siap-apii-public-redesign-v4';
+const CACHE_NAME = 'siap-apii-public-20261224r3';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './tenant-theme.css',
   './env.js',
-  './config.js',
+  './config.js?v=20261224r3',
   './module-catalog.js',
   './lib/qr.js',
-  './app.js',
+  './app.js?v=20261224r3',
   './manifest.json',
   './logo_apii.png'
 ];
@@ -21,7 +21,7 @@ const STATIC_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS);
+      return cache.addAll(STATIC_ASSETS.map(path => new Request(path, { cache: 'reload' })));
     }).catch((err) => {
       console.error('PWA public precache failed:', err);
       throw err;
@@ -34,7 +34,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+        keys.filter((key) => key.startsWith('siap-apii-public-') && key !== CACHE_NAME).map((key) => caches.delete(key))
       );
     })
   );
@@ -64,10 +64,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  if (!event.request.url.startsWith(self.registration.scope)) return;
+  if (/^\/(?:pengurus|portal)(?:\/|$)/.test(url.pathname) && new URL(self.registration.scope).pathname === '/') return;
+  const isAsset = /\.(?:js|css|png|json)$/.test(url.pathname);
+  if (!isAsset && event.request.mode !== 'navigate') return;
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-cache' })
       .then((response) => {
-        if (response && response.status === 200 && response.type === 'basic') {
+        if (response && response.status === 200 && response.type === 'basic' && !(isAsset && /text\/html/i.test(response.headers.get('content-type') || ''))) {
           const responseToCache = response.clone();
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(event.request, responseToCache);
@@ -76,12 +80,13 @@ self.addEventListener('fetch', (event) => {
         return response;
       })
       .catch(async () => {
-        const cachedResponse = await caches.match(event.request, { ignoreSearch: true });
+        const cache = await caches.open(CACHE_NAME);
+        const cachedResponse = await cache.match(event.request);
         if (cachedResponse) {
           return cachedResponse;
         }
         if (event.request.mode === 'navigate') {
-          return caches.match('./index.html');
+          return cache.match('./index.html');
         }
         return new Response('', { status: 503, statusText: 'Offline' });
       })

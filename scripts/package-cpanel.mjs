@@ -101,6 +101,10 @@ for (const file of PORTAL_EXACT_FILES) {
   }
 }
 
+// Keep the /pengurus alias independent of any older public site on the same host.
+fs.copyFileSync(path.join(ROOT_DIR, 'public', 'module-catalog.js'), path.join(DIST_CPANEL, 'portal', 'module-catalog.js'));
+copied++;
+
 for (const sub of PORTAL_SUBDIRS) {
   copied += copyDirJs(path.join(ROOT_DIR, 'portal', sub), path.join(DIST_CPANEL, 'portal', sub));
 }
@@ -172,7 +176,7 @@ Options -Indexes
   # Direct portal routing
   RewriteRule ^portal/?$ portal/index.html [L]
   RewriteRule ^pengurus/?$ portal/index.html [L]
-  RewriteRule ^pengurus/logo_apii\.png$ portal/logo_apii.png [L]
+  RewriteRule ^pengurus/logo_apii\\.png$ portal/logo_apii.png [L]
   RewriteRule ^pengurus/(.*)$ portal/$1 [L]
 
   # Serve existing files inside public/ or portal/ directly

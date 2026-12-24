@@ -3,56 +3,56 @@
  * Network-First caching for same-origin assets with offline navigation fallback
  */
 
-const CACHE_NAME = 'siap-apii-portal-v3.6.4';
+const CACHE_NAME = 'siap-apii-portal-20261224r4';
 const STATIC_ASSETS = [
   './index.html',
-  './styles.css',
-  './tenant-theme.css',
+  './styles.css?v=20261224-layout-fix',
+  './tenant-theme.css?v=20261224r4',
   './responsive.css?v=20261223-mobile-menu-fix',
-  './lib/wilayah.js',
-  './lib/payment-destinations.js',
-  './env.js',
-  './config.js',
-  '../public/module-catalog.js',
-  './state.js',
-  './repo.js',
-  './adapters.js',
-  './demo/core.js',
-  './demo/accounts.js',
-  './modules/dashboard.js',
-  './modules/surat.js',
-  './modules/disposisi.js',
-  './modules/kas.js',
-  './modules/proker.js',
-  './modules/keanggotaan.js',
-  './modules/advokasi.js',
-  './modules/muallaf.js',
-  './modules/maktabah.js',
-  './modules/sistem.js',
-  './lib/qr.js',
-  './lib/a4.js',
-  './auth.js',
-  './workspaces/dashboard.js',
-  './workspaces/surat.js',
-  './workspaces/disposisi.js',
-  './workspaces/kas.js',
-  './workspaces/proker.js',
-  './workspaces/keanggotaan.js',
-  './workspaces/advokasi.js',
-  './workspaces/muallaf.js',
-  './workspaces/maktabah.js',
-  './workspaces/publikasi.js',
-  './workspaces/audit.js',
-  './workspaces/sistem.js',
-  './app.js',
+  './lib/wilayah.js?v=20261224r4',
+  './lib/payment-destinations.js?v=20261224r4',
+  './env.js?v=20261224r4',
+  './config.js?v=20261224r4',
+  './module-catalog.js?v=20261224r4',
+  './state.js?v=20261224r4',
+  './repo.js?v=20261224r4',
+  './adapters.js?v=20261224r4',
+  './demo/core.js?v=20261224r4',
+  './demo/accounts.js?v=20261224r4',
+  './modules/dashboard.js?v=20261224r4',
+  './modules/surat.js?v=20261224r4',
+  './modules/disposisi.js?v=20261224r4',
+  './modules/kas.js?v=20261224r4',
+  './modules/proker.js?v=20261224r4',
+  './modules/keanggotaan.js?v=20261224r4',
+  './modules/advokasi.js?v=20261224r4',
+  './modules/muallaf.js?v=20261224r4',
+  './modules/maktabah.js?v=20261224r4',
+  './modules/sistem.js?v=20261224r4',
+  './lib/qr.js?v=20261224r4',
+  './lib/a4.js?v=20261224r4',
+  './auth.js?v=20261224r4',
+  './workspaces/dashboard.js?v=20261224r4',
+  './workspaces/surat.js?v=20261224r4',
+  './workspaces/disposisi.js?v=20261224r4',
+  './workspaces/kas.js?v=20261224r4',
+  './workspaces/proker.js?v=20261224r4',
+  './workspaces/keanggotaan.js?v=20261224r4',
+  './workspaces/advokasi.js?v=20261224r4',
+  './workspaces/muallaf.js?v=20261224r4',
+  './workspaces/maktabah.js?v=20261224r4',
+  './workspaces/publikasi.js?v=20261224r4',
+  './workspaces/audit.js?v=20261224r4',
+  './workspaces/sistem.js?v=20261224r4',
+  './app.js?v=20261224r4',
   './manifest.json',
-  './logo_apii.png'
+  './logo_apii.png?v=20261224r1'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS);
+      return cache.addAll(STATIC_ASSETS.map(path => new Request(path, { cache: 'reload' })));
     }).catch((err) => {
       console.error('PWA portal precache failed:', err);
       throw err;
@@ -65,7 +65,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+        keys.filter((key) => key.startsWith('siap-apii-portal-') && key !== CACHE_NAME).map((key) => caches.delete(key))
       );
     })
   );
@@ -92,10 +92,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  if (!event.request.url.startsWith(self.registration.scope)) return;
+  const isAsset = /\.(?:js|css|png|json)$/.test(url.pathname);
+  if (!isAsset && event.request.mode !== 'navigate') return;
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-cache' })
       .then((response) => {
-        if (response && response.status === 200 && response.type === 'basic') {
+        if (response && response.status === 200 && response.type === 'basic' && !(isAsset && /text\/html/i.test(response.headers.get('content-type') || ''))) {
           const responseToCache = response.clone();
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(event.request, responseToCache);
@@ -104,12 +107,13 @@ self.addEventListener('fetch', (event) => {
         return response;
       })
       .catch(async () => {
-        const cachedResponse = await caches.match(event.request, { ignoreSearch: true });
+        const cache = await caches.open(CACHE_NAME);
+        const cachedResponse = await cache.match(event.request);
         if (cachedResponse) {
           return cachedResponse;
         }
         if (event.request.mode === 'navigate') {
-          return caches.match('./index.html');
+          return cache.match('./index.html');
         }
         return new Response('', { status: 503, statusText: 'Offline' });
       })

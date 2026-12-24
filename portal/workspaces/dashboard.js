@@ -20,7 +20,7 @@ window.AppWorkspaces.dashboard = (() => {
 
   function isInUserTenant(recTenantId, user) {
     const targetTenant = (user && user.tenantId) || 'DPP_PUSAT';
-    return !recTenantId || recTenantId === targetTenant;
+    return targetTenant === 'ALL' || (user.role === 'superadmin' && targetTenant === 'DPP_PUSAT') || (recTenantId || 'DPP_PUSAT') === targetTenant;
   }
 
   function getNormalizedLaporanMap(raw) {
@@ -209,7 +209,7 @@ window.AppWorkspaces.dashboard = (() => {
 
     if (role === 'superadmin') {
       const deadlockQueue = (typeof App !== 'undefined' && App.util && typeof App.util.getDeadlockQueue === 'function')
-        ? App.util.getDeadlockQueue(user)
+        ? App.util.getDeadlockQueue(user).filter(item => isInUserTenant(item.tenantId, user))
         : [];
       deadlockQueue.forEach((dq) => {
         const ws = dq.workspace || (dq.type === 'kta' ? 'keanggotaan' : (dq.type || 'dashboard'));
@@ -678,7 +678,7 @@ window.AppWorkspaces.dashboard = (() => {
     const tenantId = user.tenantId || 'DPP_PUSAT';
     const wilayahList = App.util.getWilayahOptionsSafe();
     const activeWilayahMeta = wilayahList.find(w => w.code === tenantId || w.id === tenantId);
-    const scopeLabel = user.role === 'superadmin'
+    const scopeLabel = user.role === 'superadmin' && tenantId === 'DPP_PUSAT'
       ? 'Nasional (Semua Wilayah)'
       : (activeWilayahMeta ? activeWilayahMeta.name : tenantId);
     const simpleMode = user.role !== 'superadmin';
@@ -851,7 +851,7 @@ window.AppWorkspaces.dashboard = (() => {
     const totalKasEl = document.getElementById('dash-total-kas');
     if (totalKasEl) totalKasEl.textContent = balances.length ? 'Rp ' + totalKas.toLocaleString('id-ID') : 'Belum tersedia';
 
-    const scopedSurat = suratList.filter(s => App.util.isScopedRecordVisible(s.tenantId));
+    const scopedSurat = suratList.filter(s => isInUserTenant(s.tenantId, user) && App.util.isScopedRecordVisible(s.tenantId));
     const hasSuratData = repoState.state === 'ready' || suratList.length > 0;
     const scopedSuratCount = hasSuratData
       ? scopedSurat.length
@@ -866,7 +866,7 @@ window.AppWorkspaces.dashboard = (() => {
       }
     }
 
-    const scopedAnggota = anggotaList.filter(a => App.util.isScopedRecordVisible(a.tenantId));
+    const scopedAnggota = anggotaList.filter(a => isInUserTenant(a.tenantId, user) && App.util.isScopedRecordVisible(a.tenantId));
     const hasAnggotaData = repoState.state === 'ready' || anggotaList.length > 0;
     const scopedAnggotaCount = hasAnggotaData
       ? scopedAnggota.length
@@ -881,7 +881,7 @@ window.AppWorkspaces.dashboard = (() => {
       }
     }
 
-    const dpwList = wilayahList.filter(w => w.code !== 'DPP_PUSAT' && w.id !== 'DPP_PUSAT');
+    const dpwList = wilayahList.filter(w => (w.code || w.id) !== 'DPP_PUSAT' && (tenantId === 'DPP_PUSAT' || tenantId === 'ALL' || (w.code || w.id) === tenantId));
     const totalWilayahEl = document.getElementById('dash-total-wilayah');
     const wilayahCaptionEl = document.getElementById('dash-wilayah-caption');
     if (totalWilayahEl) totalWilayahEl.textContent = `${dpwList.length} DPW`;
@@ -894,7 +894,7 @@ window.AppWorkspaces.dashboard = (() => {
     if (saSummaryEl) {
       if (user.role === 'superadmin' || user.role === 'ketua') {
         const deadlockQueue = (typeof App !== 'undefined' && App.util && typeof App.util.getDeadlockQueue === 'function')
-          ? App.util.getDeadlockQueue(user)
+          ? App.util.getDeadlockQueue(user).filter(item => isInUserTenant(item.tenantId, user))
           : [];
         const deadlockTotal = deadlockQueue.length;
         const firstDeadlock = deadlockQueue[0] || null;

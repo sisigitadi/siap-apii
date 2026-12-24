@@ -303,6 +303,10 @@ const Config = (() => {
           return 'demo';
         }
         const search = String(window.location.search || '');
+        // Hosted previews keep their mode in the URL so a plain /pengurus/ always uses GAS.
+        if (/^\/(?:pengurus|siap-demo-live)(?:\/|$)/.test(window.location.pathname || '')) {
+          return new URLSearchParams(search).get('demo') === '1' ? 'demo' : 'server';
+        }
         if (search) {
           const params = new URLSearchParams(search);
           const demoParam = params.get('demo');
@@ -350,11 +354,14 @@ const Config = (() => {
   }
 
   function getDefaultTimeoutMs(action) {
+    // Apps Script can queue concurrent reads during the first dashboard load.
+    if (/^https:\/\/script\.google\.com\//.test(CONFIG.API_URL || '') && /^(?:get|login$|ping$)/.test(action)) return 35000;
     return isUploadAction(action) ? 30000 : 10000;
   }
 
   // Initialize CONFIG.RUNTIME_MODE immediately on script load
   CONFIG.RUNTIME_MODE = resolveRuntimeMode();
+  if (CONFIG.RUNTIME_MODE === 'demo') CONFIG.SESSION_STORAGE_KEY += '_demo';
 
   return {
     resolveRuntimeMode,
