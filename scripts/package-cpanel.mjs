@@ -172,6 +172,7 @@ Options -Indexes
   # Direct portal routing
   RewriteRule ^portal/?$ portal/index.html [L]
   RewriteRule ^pengurus/?$ portal/index.html [L]
+  RewriteRule ^pengurus/logo_apii\.png$ portal/logo_apii.png [L]
   RewriteRule ^pengurus/(.*)$ portal/$1 [L]
 
   # Serve existing files inside public/ or portal/ directly
