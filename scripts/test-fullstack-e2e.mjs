@@ -610,6 +610,18 @@ async function test(name, fn) {
     assert.strictEqual(loginRes.ok, true, 'Ketua login must succeed');
     const activeToken = loginRes.session.token;
 
+    // Regression: Sheets auto-coerced slash date formats & unpadded hours must parse cleanly
+    const parseD = gas.context.parseDateString_;
+    assert.strictEqual(parseD('1/1/2027 0:20:58')?.toISOString(), '2026-12-31T17:20:58.000Z', 'parseDateString_ must parse M/d/yyyy H:mm:ss');
+    assert.strictEqual(parseD('31/12/2026 23:59:59')?.toISOString(), '2026-12-31T16:59:59.000Z', 'parseDateString_ must parse dd/MM/yyyy HH:mm:ss');
+    assert.strictEqual(parseD('12/31/2026 0:05:09')?.toISOString(), '2026-12-30T17:05:09.000Z', 'parseDateString_ must parse MM/dd/yyyy H:mm:ss');
+    assert.strictEqual(parseD('01-01-2027 0:20:58')?.toISOString(), '2026-12-31T17:20:58.000Z', 'parseDateString_ must parse dd-MM-yyyy H:mm:ss');
+    gas.context.dbUpdate('Sheet_Sessions', gas.context.COL_SESSIONS.TOKEN, gas.context.sha256Hex_(activeToken), {
+      [gas.context.COL_SESSIONS.EXPIRES_AT]: '1/1/2027 0:20:58'
+    });
+    const slashSessCheck = gas.context.validateSession_(activeToken);
+    assert.strictEqual(slashSessCheck.valid, true, 'Session with Sheets-coerced expires_at "1/1/2027 0:20:58" must stay valid');
+
     // Expire hashed token directly inside Sheet_Sessions (set expires_at to past date 01-01-2020)
     gas.context.dbUpdate('Sheet_Sessions', gas.context.COL_SESSIONS.TOKEN, gas.context.sha256Hex_(activeToken), {
       [gas.context.COL_SESSIONS.EXPIRES_AT]: '01-01-2020 00:00:00'

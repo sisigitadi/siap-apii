@@ -2,7 +2,7 @@
  * SIAP APII v3.0.0 Enterprise - dist_Code.gs (Bundled Distribution)
  * Single-File Distribution untuk Google Apps Script Web App
  * 
- * Tanggal Kompilasi: 2026-12-24T16:58:23.564Z
+ * Tanggal Kompilasi: 2026-12-24T17:23:57.100Z
  * Pengembang: Sigit Adi Irianto (https://sigitadi.id | 0813-5857-5678)
  * Yayasan Apologet Islam Indonesia (APII)
  */
@@ -441,7 +441,31 @@ function dbInsert(tableName, rowArray) {
   return withScriptLock_(function() {
     try {
       var sheet = getTableSheet_(tableName);
-      sheet.appendRow(sanitizeSheetRow_(tableName, rowArray));
+      var sanitized = sanitizeSheetRow_(tableName, rowArray);
+      if (!sanitized.length) {
+        sheet.appendRow(sanitized);
+        SpreadsheetApp.flush();
+        return true;
+      }
+      var nextRow = sheet.getLastRow() + 1;
+      if (typeof sheet.getMaxRows === 'function' && nextRow > sheet.getMaxRows() && typeof sheet.insertRowsAfter === 'function') {
+        sheet.insertRowsAfter(sheet.getMaxRows(), 100);
+      }
+      var targetRange = sheet.getRange(nextRow, 1, 1, sanitized.length);
+      var formats = [];
+      for (var c = 0; c < sanitized.length; c++) {
+        formats.push(typeof sanitized[c] === 'string' ? '@' : 'General');
+      }
+      if (typeof targetRange.setNumberFormats === 'function') {
+        targetRange.setNumberFormats([formats]);
+      } else if (typeof targetRange.setNumberFormat === 'function') {
+        for (var cf = 0; cf < sanitized.length; cf++) {
+          if (typeof sanitized[cf] === 'string') {
+            sheet.getRange(nextRow, cf + 1, 1, 1).setNumberFormat('@');
+          }
+        }
+      }
+      targetRange.setValues([sanitized]);
       SpreadsheetApp.flush();
       return true;
     } catch (err) {
@@ -507,6 +531,7 @@ function dbUpdate(tableName, keyColOrFilter, keyValOrMap, maybeUpdatedMap) {
         }
 
         if (isMatch) {
+          var stringColsToFormat = [];
           for (var colKey in updatedColMap) {
             var trimmedKey = String(colKey).trim();
             var isNumKey = trimmedKey !== '' && !isNaN(Number(colKey)) && String(Number(colKey)) === trimmedKey;
@@ -516,6 +541,15 @@ function dbUpdate(tableName, keyColOrFilter, keyValOrMap, maybeUpdatedMap) {
                 values[i].push('');
               }
               values[i][targetColIdx] = sanitizeSheetCell_(updatedColMap[colKey], schema[targetColIdx]);
+              if (typeof values[i][targetColIdx] === 'string') {
+                stringColsToFormat.push(targetColIdx);
+              }
+            }
+          }
+          for (var sc = 0; sc < stringColsToFormat.length; sc++) {
+            var cellRange = sheet.getRange(i + 2, stringColsToFormat[sc] + 1, 1, 1);
+            if (typeof cellRange.setNumberFormat === 'function') {
+              cellRange.setNumberFormat('@');
             }
           }
           sheet.getRange(i + 2, 1, 1, values[i].length).setValues([values[i]]);
@@ -677,19 +711,74 @@ function parseDateString_(str) {
   if (str instanceof Date) return isNaN(str.getTime()) ? null : str;
   var s = String(str).trim();
   if (!s) return null;
-  var m = s.match(/^(\d{1,2})-(\d{1,2})-(\d{4})(.*)$/);
-  if (m) {
-    var dd = ('0' + m[1]).slice(-2);
-    var mm = ('0' + m[2]).slice(-2);
-    var rest = m[4] ? m[4].trim().replace(' ', 'T') : 'T00:00:00';
-    if (rest.charAt(0) !== 'T') rest = 'T' + rest;
-    var hasTz = /[zZ]$|[+-]\d{2}:\d{2}$/.test(rest);
-    return new Date(m[3] + '-' + mm + '-' + dd + rest + (hasTz ? '' : '+07:00'));
+
+  function pad2(n) {
+    return ('0' + Number(n)).slice(-2);
   }
+
+  function buildIsoTime(timePart) {
+    var t = String(timePart || '').trim();
+    if (!t) return 'T00:00:00+07:00';
+    var tzMatch = t.match(/([zZ]|[+-]\d{2}:\d{2})$/);
+    var tz = tzMatch ? tzMatch[1].toUpperCase() : '+07:00';
+    if (tzMatch) t = t.slice(0, -tzMatch[1].length).trim();
+    t = t.replace(/^[tT]/, '').trim();
+    var ampmMatch = t.match(/\s*(AM|PM)$/i);
+    var ampm = ampmMatch ? ampmMatch[1].toUpperCase() : '';
+    if (ampmMatch) t = t.slice(0, -ampmMatch[0].length).trim();
+    var tm = t.match(/^(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.(\d+))?)?$/);
+    if (!tm) return null;
+    var hh = Number(tm[1]);
+    var mm = Number(tm[2]);
+    var ss = tm[3] !== undefined ? Number(tm[3]) : 0;
+    if (ampm === 'AM' && hh === 12) hh = 0;
+    if (ampm === 'PM' && hh < 12) hh += 12;
+    if (hh > 23 || mm > 59 || ss > 59) return null;
+    var frac = tm[4] ? '.' + tm[4] : '';
+    return 'T' + pad2(hh) + ':' + pad2(mm) + ':' + pad2(ss) + frac + tz;
+  }
+
+  function makeDate(year, month, day, timePart) {
+    var y = Number(year);
+    var mo = Number(month);
+    var d = Number(day);
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    var isoTime = buildIsoTime(timePart);
+    if (!isoTime) return null;
+    var parsed = new Date(String(y) + '-' + pad2(mo) + '-' + pad2(d) + isoTime);
+    return isNaN(parsed.getTime()) ? null : parsed;
+  }
+
+  // 1. Canonical dash format: dd-MM-yyyy [H:mm[:ss]]
+  var mDmy = s.match(/^(\d{1,2})-(\d{1,2})-(\d{4})(?:[T ](.+))?$/);
+  if (mDmy) {
+    return makeDate(mDmy[3], mDmy[2], mDmy[1], mDmy[4]);
+  }
+
+  // 2. ISO / slash year-first format: yyyy-MM-dd or yyyy/MM/dd [H:mm[:ss]]
+  var mYmd = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[T ](.+))?$/);
+  if (mYmd) {
+    return makeDate(mYmd[1], mYmd[2], mYmd[3], mYmd[4]);
+  }
+
+  // 3. Legacy Google Sheets auto-coerced slash format: M/d/yyyy or dd/MM/yyyy [H:mm[:ss] [AM|PM]]
+  var mSlash = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[T ](.+))?$/);
+  if (mSlash) {
+    var p1 = Number(mSlash[1]);
+    var p2 = Number(mSlash[2]);
+    // Disambiguate: p1 > 12 => dd/MM, p2 > 12 => MM/dd, otherwise default Sheets US locale MM/dd
+    var month = p1 > 12 ? p2 : p1;
+    var day = p1 > 12 ? p1 : p2;
+    return makeDate(mSlash[3], month, day, mSlash[4]);
+  }
+
+  // 4. Explicit timezone fallback
   if (/[zZ]$|[+-]\d{2}:\d{2}$/.test(s)) {
-    return new Date(s);
+    var tzDate = new Date(s);
+    return isNaN(tzDate.getTime()) ? null : tzDate;
   }
-  return new Date((s.indexOf(' ') !== -1 ? s.replace(' ', 'T') : (s.indexOf('T') !== -1 ? s : s + 'T00:00:00')) + '+07:00');
+  var fallback = new Date((s.indexOf(' ') !== -1 ? s.replace(' ', 'T') : (s.indexOf('T') !== -1 ? s : s + 'T00:00:00')) + '+07:00');
+  return isNaN(fallback.getTime()) ? null : fallback;
 }
 
 /**
